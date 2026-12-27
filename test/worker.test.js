@@ -4,10 +4,10 @@ import worker from "../src/index.js";
 
 import { queryOverview } from "../src/overview/fixtures.js";
 
-function request(path, method = "GET") {
+function request(path, method = "GET", context) {
   return worker.fetch(new Request("https://example.test" + path, { method }), {
     ASSETS: { fetch: (request) => new Response(request.method === "HEAD" ? null : "<title>Terminal</title>") },
-  });
+  }, context);
 }
 
 test("health reports Worker availability independently of feeds", async () => {
@@ -76,4 +76,39 @@ test("a history request depends only on its instrument's provider", async t => {
   assert.equal(short.unit, "USD/bbl");
   assert.equal(all.state, "available");
   assert.equal(calls.length, 2);
+});
+
+test("expired chart history is served immediately and survives a failed refresh", async t => {
+  let now = Date.UTC(2026, 11, 27, 17);
+  t.mock.method(Date, "now", () => now);
+  let cached;
+  t.mock.method(globalThis, "fetch", async () => new Response(
+    "observation_date,DCOILWTICO\n1986-01-02,25.56\n2026-12-23,84.34"));
+  Object.defineProperty(globalThis, "caches", {
+    configurable: true,
+    value: { default: {
+      match: async () => cached?.clone(),
+      put: async (_key, response) => { cached = response; },
+    } },
+  });
+  t.after(() => { delete globalThis.caches; });
+  const pending = [];
+  const context = { waitUntil: task => pending.push(task) };
+  const path = "/api/history?id=WTI&range=ALL";
+  const first = await (await request(path, "GET", context)).json();
+  const savedAt = now;
+  now += 181_000;
+  let finishRefresh;
+  globalThis.fetch = () => new Promise(resolve => { finishRefresh = resolve; });
+  const stale = await request(path, "GET", context);
+  const body = await stale.json();
+  assert.equal(stale.headers.get("Cache-Control"), "no-store");
+  assert.equal(body.retainedAt, savedAt);
+  assert.deepEqual(body.points, first.points);
+
+  finishRefresh(new Response(null, { status: 503 }));
+  // WTI retries through its quote adapter after the archive fails.
+  globalThis.fetch = async () => new Response(null, { status: 503 });
+  await Promise.all(pending);
+  assert.equal((await cached.json()).savedAt, savedAt);
 });

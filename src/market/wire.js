@@ -5,7 +5,7 @@ const maxBytes = 512 * 1024;
 const globalVoicesLicense = { name: "CC BY 3.0", url: "https://creativecommons.org/licenses/by/3.0/" };
 const fields = new Map([
   ["title", "title"], ["link", "link"], ["description", "description"],
-  ["category", "categories"], ["pubDate", "pubDate"], ["guid", "guid"],
+  ["category", "categories"], ["pubDate", "pubDate"], ["guid", "guid"], ["comments", "comments"],
   ["source", "source"], ["copyright", "copyright"], ["license", "license"],
   ["dc:creator", "author"], ["content:encoded", "body"],
 ]);
@@ -24,7 +24,7 @@ function plainText(input = "") {
 }
 
 function itemFromEntry(entry, publisher) {
-  const link = URL.parse(entry.link?.trim() ?? "");
+  const link = URL.parse((publisher.referenceField === "comments" ? entry.comments : entry.link)?.trim() ?? "");
   const publishedAt = Date.parse(entry.pubDate ?? "");
   const title = plainText(entry.title);
   if (link?.origin !== publisher.origin || !publisher.path.test(link.pathname) ||
@@ -32,12 +32,14 @@ function itemFromEntry(entry, publisher) {
 
   const rights = publisher.rights?.(entry, link);
   if (rights === null) return null;
+  const queryId = publisher.queryId ? link.searchParams.get("id") : null;
+  if (publisher.queryId && !/^\d+$/.test(queryId ?? "")) return null;
 
-  const description = plainText(entry.description);
+  const description = publisher.headlinesOnly ? "" : plainText(entry.description);
   const sourceCategories = [...new Set(entry.categories.map(category => plainText(category)).filter(Boolean))];
-  const sourceUrl = link.origin + link.pathname;
+  const sourceUrl = link.origin + link.pathname + (queryId ? "?id=" + queryId : "");
   return {
-    id: publisher.id + ":" + (rights?.itemId ?? link.pathname.split("/").filter(Boolean).at(-1).replace(/\.htm$/, "")),
+    id: publisher.id + ":" + (rights?.itemId ?? queryId ?? link.pathname.split("/").filter(Boolean).at(-1).replace(/\.htm$/, "")),
     source: publisher.name, sourceUrl, publishedAt, observedAt: null,
     category: publisher.category, sourceCategory: sourceCategories[0] ?? "",
     title, summary: description && description !== title ? description : null, instruments: [],
@@ -75,7 +77,7 @@ function globalVoicesRights(entry, link) {
 const publishers = [
   {
     id: "fed", name: "Federal Reserve Board", origin: "https://www.federalreserve.gov",
-    feeds: ["https://www.federalreserve.gov/feeds/press_monetary.xml"],
+    feeds: ["https://www.federalreserve.gov/feeds/press_monetary.xml"], limit: 8,
     path: /^\/newsevents\/pressreleases\/monetary[a-z0-9]+\.htm$/i, category: "Markets",
   },
   {
@@ -97,6 +99,16 @@ const publishers = [
       "https://globalvoices.org/-/world/middle-east-north-africa/feed/",
     ],
     path: /^\/\d{4}\/\d{2}\/\d{2}\/[^/]+\/$/, category: null, rights: globalVoicesRights,
+  },
+  {
+    id: "hn", name: "Hacker News", origin: "https://news.ycombinator.com",
+    feeds: ["https://news.ycombinator.com/rss"], path: /^\/item$/, limit: 8,
+    referenceField: "comments", queryId: true, headlinesOnly: true, category: null,
+  },
+  {
+    id: "eia", name: "U.S. Energy Information Administration", origin: "https://www.eia.gov",
+    feeds: ["https://www.eia.gov/rss/todayinenergy.xml"], path: /^\/todayinenergy\/detail\.php$/i,
+    queryId: true, headlinesOnly: true, limit: 6, category: null, encoding: "iso-8859-1",
   },
 ];
 
@@ -153,7 +165,7 @@ export function parseOfficialWire(xml) {
   return parseRss(xml, publishers[0]);
 }
 
-async function readFeed(response) {
+async function readFeed(response, encoding = "utf-8") {
   if (!response.ok || !response.body) throw new Error("News RSS HTTP " + response.status);
   if (Number(response.headers.get("Content-Length")) > maxBytes) {
     await response.body.cancel();
@@ -161,7 +173,7 @@ async function readFeed(response) {
   }
 
   const reader = response.body.getReader();
-  const decoder = new TextDecoder();
+  const decoder = new TextDecoder(encoding);
   let size = 0;
   let xml = "";
   try {
@@ -186,7 +198,7 @@ async function queryPublisher(publisher) {
       headers: { Accept: "application/rss+xml, application/xml, text/xml" },
       signal: AbortSignal.timeout(5000),
     });
-    return parseRss(await readFeed(response), publisher);
+    return parseRss(await readFeed(response, publisher.encoding), publisher);
   }));
   const available = feeds.filter(feed => feed.status === "fulfilled");
   return {

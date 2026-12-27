@@ -470,6 +470,11 @@ main {
 .chart-source dd { margin: 0; color: var(--ink); }
 .chart-empty { grid-row: 1 / -1; display: grid; place-content: center; justify-items: center; gap: 8px; text-align: center; }
 .chart-empty button { background: var(--soft); }
+.chart-loading {
+  background: repeating-linear-gradient(to bottom, transparent 0 calc(25% - 1px),
+    var(--chart-grid) calc(25% - 1px) 25%) left center / calc(100% - 48px) 66% no-repeat;
+}
+.chart-loading span { padding: 4px 8px; background: var(--panel); }
 .token-stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

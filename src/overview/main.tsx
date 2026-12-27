@@ -110,24 +110,46 @@ type History = {
 
 const dailyHistory = new Set(["US10Y", "WTI"]);
 
+function historyKey(id: string, range: ChartRange) {
+  return `terminal-history-v1:${id}:${range}`;
+}
+
+function savedHistory(id: string, range: ChartRange | null, unit: string): History | null {
+  if (!range) return null;
+  try {
+    const item = JSON.parse(localStorage.getItem(historyKey(id, range)) ?? "null");
+    if (item?.id === id && item.range === range && item.unit === unit &&
+        item.coverage && Array.isArray(item.points) && item.points.length &&
+        item.points.every((point: { at: number; value: number }) =>
+          Number.isFinite(point?.at) && Number.isFinite(point?.value))) return item;
+  } catch {
+    // Storage may be disabled or contain an older record.
+  }
+  return null;
+}
+
 function Chart({ quote }: { quote: Quote }) {
   const isTendies = quote.id === tendies.id;
   const daily = dailyHistory.has(quote.id);
   const supported = Object.hasOwn(providers, quote.id);
   const [range, setRange] = useState<ChartRange | null>(() => supported ? daily ? "1M" : "1W" : null);
-  const [history, setHistory] = useState<History | "error" | null>(null);
+  const unit = isTendies ? "WETH" : quote.unit;
+  const [history, setHistory] = useState<History | "error" | null>(() => savedHistory(quote.id, range, unit));
   const [attempt, setAttempt] = useState(0);
   const [refreshFailed, setRefreshFailed] = useState(false);
+  const [refreshing, setRefreshing] = useState(range !== null);
 
   useEffect(() => {
     if (!range) return;
     const controller = new AbortController();
     const params = new URLSearchParams({ id: quote.id, range });
-    const unit = isTendies ? "WETH" : quote.unit;
     let timer: number;
+    let recheckedStale = false;
     async function load() {
+      let delay = 60_000;
       try {
         if (document.hidden) return;
+        setRefreshing(true);
         const response = await fetch("/api/history?" + params, { signal: controller.signal });
         if (!response.ok) throw new Error("History is unavailable");
         const result: History = await response.json();
@@ -135,7 +157,22 @@ function Chart({ quote }: { quote: Quote }) {
             !result.coverage || !Array.isArray(result.points)) throw new Error("Unexpected history response");
         if (result.emptyReason === "feed" && !result.points.length) throw new Error("History feed is unavailable");
         if (!controller.signal.aborted) {
-          setHistory(result);
+          const saved = savedHistory(quote.id, range, unit);
+          const useSaved = saved && (!result.points.length ||
+            ((result.coverage.observedTo ?? 0) <= (saved.coverage.observedTo ?? 0) &&
+              (result.points.length < saved.points.length || result.retainedAt)));
+          setHistory(useSaved ? { ...saved, retainedAt: saved.retainedAt ?? saved.coverage.requestedTo } : result);
+          if (!useSaved && result.points.length) {
+            try {
+              localStorage.setItem(historyKey(quote.id, range), JSON.stringify(result));
+            } catch {
+              // The current chart remains usable without persistent storage.
+            }
+          }
+          if (result.retainedAt && !recheckedStale) {
+            recheckedStale = true;
+            delay = 4_000;
+          }
           setRefreshFailed(false);
         }
       } catch {
@@ -145,7 +182,10 @@ function Chart({ quote }: { quote: Quote }) {
           setRefreshFailed(true);
         }
       } finally {
-        if (!controller.signal.aborted) timer = window.setTimeout(load, 60_000);
+        if (!controller.signal.aborted) {
+          setRefreshing(false);
+          timer = window.setTimeout(load, delay);
+        }
       }
     }
     void load();
@@ -153,23 +193,28 @@ function Chart({ quote }: { quote: Quote }) {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [quote.id, quote.unit, isTendies, range, attempt]);
+  }, [quote.id, unit, range, attempt]);
 
   function selectRange(next: ChartRange | null) {
     if (next === range) return;
-    setHistory(null);
+    setHistory(savedHistory(quote.id, next, unit));
     setRefreshFailed(false);
+    setRefreshing(next !== null);
     setRange(next);
   }
 
   const current = history !== "error" && history?.id === quote.id && history.range === range ? history : null;
-  const points = range ? current?.points ?? [] : quote.points;
+  const preview = range !== null && !current?.points.length && !isTendies &&
+    (history === null || history === "error") && quote.points.length > 0;
+  const points = !range || preview ? quote.points : current?.points ?? [];
   const coverage = current?.coverage;
   const loading = range !== null && history === null;
   const unavailable = history === "error" || current?.emptyReason === "feed";
   const statusMessage = isTendies ? "TENDIES / WETH" : daily ? "Daily observations" : null;
-  const partialMessage = current?.retainedAt || (refreshFailed && points.length && range)
-    ? "Last-known history" : current?.state === "partial" ? "Partial history" : null;
+  const partialMessage = preview ? (unavailable ? "Recent observations · range unavailable" : "Recent observations · loading range") :
+    current?.retainedAt || (refreshFailed && points.length && range) ? "Last-known history" :
+      refreshing && current?.points.length ? "Saved history · updating" :
+        current?.state === "partial" ? "Partial history" : null;
   const basis = current?.kind === "swap" ? "Pool price after sampled swaps, in WETH per TENDIES." :
     current?.kind === "oracle" ? "Sampled reference-price updates from the active Chainlink feed phase." :
       current?.kind === "daily" && range === "ALL" ? "Published daily observations sampled to retain highs and lows." :
@@ -217,9 +262,9 @@ function Chart({ quote }: { quote: Quote }) {
       </div>
     </div>}
     <div className="chart-viewport">
-      {points.length > 0 ? <ChartPlot key={range ?? "recent"} points={points} quote={quote}
+      {points.length > 0 ? <ChartPlot key={preview ? "preview" : range ?? "recent"} points={points} quote={quote}
         unit={current?.unit ?? quote.unit} daily={daily} coverage={coverage}/> :
-        <div className="empty chart-empty" role="status">
+        <div className={loading ? "empty chart-empty chart-loading" : "empty chart-empty"} role="status">
           <span>{loading ? "Loading history…" : unavailable ? "History is temporarily unavailable." :
             range ? "No observations in this range." : quote.state === "loading" ? "Retrieving observations…" :
               "No observations available for " + quote.name + "."}</span>

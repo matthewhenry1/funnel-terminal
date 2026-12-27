@@ -20,6 +20,8 @@ const wireOrigins = new Map([
   ["bea", "https://www.bea.gov"],
   ["gv", "https://globalvoices.org"],
   ["whitehouse", "https://www.whitehouse.gov"],
+  ["hn", "https://news.ycombinator.com"],
+  ["eia", "https://www.eia.gov"],
 ]);
 
 export const resourceUris = {

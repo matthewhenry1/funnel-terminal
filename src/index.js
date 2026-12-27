@@ -8,7 +8,7 @@ import { queryCompanyValuations } from "./market/company-valuations.js";
 
 async function marketData(request, context) {
   const cache = globalThis.caches?.default;
-  const key = new Request(new URL("/api/market-data?schema=4", request.url));
+  const key = new Request(new URL("/api/market-data?schema=5", request.url));
   const cached = await cache?.match(key);
   if (cached) return cached;
 
@@ -30,17 +30,41 @@ async function marketHistory(request, context, params) {
   }
 
   const cache = globalThis.caches?.default;
-  const key = new Request(new URL(`/api/history?id=${id}&range=${range}&schema=3`, request.url));
-  const cached = await cache?.match(key);
-  if (cached) return cached;
+  const key = new Request(new URL(`/api/history?id=${id}&range=${range}&schema=4`, request.url));
+  const cached = await cache?.match(key).catch(() => undefined);
+  const saved = cached ? await cached.json() : null;
 
-  const history = await queryMarketHistory(id, range);
-  const maxAge = history.state === "available" ? 180 : history.state === "partial" ? 45 : 0;
-  const response = Response.json(history, { headers: {
+  async function refresh() {
+    const history = await queryMarketHistory(id, range);
+    // Keep the saved series when the provider returns fewer observations without advancing it.
+    if (saved && (history.retainedAt || !history.points.length ||
+        (history.coverage.observedTo <= saved.history.coverage.observedTo &&
+         history.points.length < saved.history.points.length))) return history;
+    if (cache && context && history.points.length && !history.retainedAt) {
+      await cache.put(key, Response.json({ history, savedAt: Date.now() }, {
+        headers: { "Cache-Control": "public, max-age=604800" },
+      })).catch(() => {});
+    }
+    return history;
+  }
+
+  if (saved) {
+    const freshFor = saved.history.state === "available" ? 180 : 45;
+    const remaining = freshFor - Math.floor((Date.now() - saved.savedAt) / 1000);
+    if (remaining > 0) {
+      return Response.json(saved.history, { headers: { "Cache-Control": `public, max-age=${remaining}` } });
+    }
+    if (context) context.waitUntil(refresh().catch(() => {}));
+    return Response.json({ ...saved.history, retainedAt: saved.savedAt }, {
+      headers: { "Cache-Control": "no-store" },
+    });
+  }
+
+  const history = await refresh();
+  const maxAge = history.retainedAt ? 0 : history.state === "available" ? 180 : history.state === "partial" ? 45 : 0;
+  return Response.json(history, { headers: {
     "Cache-Control": maxAge ? `public, max-age=${maxAge}` : "no-store",
   } });
-  if (cache && context && maxAge) context.waitUntil(cache.put(key, response.clone()));
-  return response;
 }
 
 export default {
