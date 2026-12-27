@@ -6,7 +6,7 @@ Status — The deployed Overview displays source-backed observations. The determ
 
 Build a permissionless, read-only experience for people and MCP clients. Someone opening the page should be able to scan market observations and the latest reporting from selected publishers within five seconds. An MCP client should be able to query the same permitted source records and subscribe to changes without opening a browser.
 
-See the [Overview redesign plan](OVERVIEW-REDESIGN.md) for the visual and interaction changes and the review criteria.
+See the [Overview redesign plan](OVERVIEW-REDESIGN.md) for visual changes and review criteria. The [desktop header and watchlist design](DESIGN.md#interaction-and-review) defines the reference-movers ribbon and optional type filter.
 
 ## First milestone
 

@@ -4,6 +4,7 @@ import { AssetMark } from "./AssetMark.js";
 
 type Instrument = { id: string; name: string; group: string };
 type Sort = "manual" | "symbol" | "change";
+type InstrumentType = "all" | "equity" | "crypto" | "private";
 type Drag = { id: string; pointerId: number; startY: number; y: number; active: boolean };
 const orderKey = "terminal-watchlist-order";
 
@@ -16,17 +17,17 @@ function readOrder(): string[] {
   }
 }
 
-export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, compareChange, changeGroup, renderPrice, renderChange, renderTrend }: {
+export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, compareChange, renderPrice, renderChange, renderTrend }: {
   items: T[];
   selectedId: string;
   onSelect: (id: string, moveFocus: boolean) => void;
   compareChange: (a: T, b: T) => number;
-  changeGroup: (item: T) => string;
   renderPrice: (item: T) => ReactNode;
   renderChange: (item: T) => ReactNode;
   renderTrend: (item: T) => ReactNode;
 }) {
   const [sort, setSort] = useState<Sort>("manual");
+  const [type, setType] = useState<InstrumentType>("all");
   const [order, setOrder] = useState(readOrder);
   const [activeDrag, setActiveDrag] = useState<{ id: string; index: number } | null>(null);
   const [moveMenu, setMoveMenu] = useState<string | null>(null);
@@ -37,18 +38,11 @@ export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, c
   const frame = useRef(0);
   const droppedAt = useRef(-Infinity);
   const positions = new Map(order.map((id, index) => [id, index]));
-  const rows = [...items];
-  if (sort === "symbol") rows.sort((a, b) => a.id.localeCompare(b.id));
-  else if (sort === "change") rows.sort(compareChange);
-  else rows.sort((a, b) => (positions.get(a.id) ?? Infinity) - (positions.get(b.id) ?? Infinity));
-
-  const groups = new Map<string, T[]>();
-  for (const item of rows) {
-    const label = sort === "change" ? changeGroup(item) : "";
-    const group = groups.get(label);
-    if (group) group.push(item);
-    else groups.set(label, [item]);
-  }
+  const ordered = [...items];
+  if (sort === "symbol") ordered.sort((a, b) => a.id.localeCompare(b.id));
+  else if (sort === "change") ordered.sort(compareChange);
+  else ordered.sort((a, b) => (positions.get(a.id) ?? Infinity) - (positions.get(b.id) ?? Infinity));
+  const rows = type === "all" ? ordered : ordered.filter(item => item.group === type);
 
   function focusGrip(id: string) {
     requestAnimationFrame(() => document.getElementById("move-" + id)?.focus());
@@ -61,8 +55,12 @@ export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, c
     if (previous < 0 || destination === previous) {
       setAnnouncement(`${id} is already at position ${previous + 1} of ${rows.length}.`);
     } else {
-      const next = rows.map(item => item.id).filter(item => item !== id);
-      next.splice(destination, 0, id);
+      const visibleOrder = rows.map(item => item.id).filter(item => item !== id);
+      visibleOrder.splice(destination, 0, id);
+      let visibleIndex = 0;
+      // Filtered reorders only replace the slots occupied by visible instruments.
+      const next = ordered.map(item =>
+        type === "all" || item.group === type ? visibleOrder[visibleIndex++] : item.id);
       setOrder(next);
       try { localStorage.setItem(orderKey, JSON.stringify(next)); } catch {}
       setAnnouncement(`${id} moved to position ${destination + 1} of ${rows.length}.`);
@@ -133,22 +131,37 @@ export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, c
   return <section id="watchlist" className="panel watchlist" aria-labelledby="watch-title">
     <div className="section-head">
       <h2 id="watch-title" tabIndex={-1}>Watchlist</h2>
-      <label>Sort <select value={sort} onChange={event => {
-        finishDrag();
-        setMoveMenu(null);
-        setSort(event.target.value as Sort);
-      }}>
-        <option value="manual">My order</option><option value="symbol">Symbol</option><option value="change">Change</option>
-      </select></label>
+      <div className="watch-controls">
+        <select aria-label="Instrument type" value={type} onChange={event => {
+          finishDrag();
+          setMoveMenu(null);
+          setType(event.target.value as InstrumentType);
+          scrollArea.current?.scrollTo(0, 0);
+        }}>
+          <option value="all">All types</option>
+          <option value="equity">Equities</option>
+          <option value="crypto">Crypto</option>
+          <option value="private">Private marks</option>
+        </select>
+        <label>Sort <select aria-label="Sort" value={sort} onChange={event => {
+          finishDrag();
+          setMoveMenu(null);
+          setSort(event.target.value as Sort);
+          scrollArea.current?.scrollTo(0, 0);
+        }}>
+          <option value="manual">Custom</option><option value="symbol">Symbol</option><option value="change">Change</option>
+        </select></label>
+      </div>
     </div>
-    {sort === "change" && <p className="watch-sort-note">Comparison periods vary by instrument.</p>}
     <p id="watchlist-reorder-help" className="visually-hidden">Drag to reorder, press Alt and an arrow key, or open move options.</p>
     <p className="visually-hidden" role="status" aria-live="polite">{announcement}</p>
     <div className="watchlist-scroll" ref={scrollArea}>
-    <table><thead><tr><th scope="col">Instrument</th><th scope="col">Value (USD)</th><th scope="col">Change</th><th scope="col" className="trend">7D trend</th></tr></thead>
-      {[...groups].map(([label, group]) => <tbody key={label} ref={sort === "manual" ? body : undefined}>
-        {label && <tr className="watch-change-group"><th scope="rowgroup" colSpan={4}>{label}</th></tr>}
-        {group.map((item, index) => <tr key={item.id} data-instrument={item.id}
+    <table><thead><tr>
+      <th scope="col">Instrument</th><th scope="col">Value (USD)</th>
+      <th scope="col" aria-sort={sort === "change" ? "descending" : undefined} title="Comparison periods vary by instrument">Change</th>
+      <th scope="col" className="trend">7D trend</th>
+    </tr></thead>
+      <tbody ref={body}>{rows.map((item, index) => <tr key={item.id} data-instrument={item.id}
         className={item.id === selectedId ? "selected" : ""}
         onClick={event => {
           if (!(event.target instanceof Element) || event.target.closest("button, a, .watch-reorder")) return;
@@ -201,9 +214,9 @@ export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, c
           </button>
         </div></th>
         <td>{renderPrice(item)}</td><td>{renderChange(item)}</td><td className="trend">{renderTrend(item)}</td>
-        </tr>)}
-      </tbody>)}
+      </tr>)}</tbody>
     </table>
+    {rows.length === 0 && <p className="empty" role="status">No instruments of this type.</p>}
     </div>
   </section>;
 }

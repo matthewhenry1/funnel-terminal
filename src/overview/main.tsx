@@ -87,17 +87,9 @@ function quoteMetadata(quote: Quote, compact = false) {
 }
 const providers: Record<string, string> = liveSources;
 
-const watchlistGroups = ["Equities", "Crypto", "Private"] as const;
-function watchlistGroup(quote: Quote) {
-  if (quote.group === "private" || quote.id === "ANT") return "Private";
-  return quote.group === "crypto" ? "Crypto" : "Equities";
-}
-
 function compareChange(a: Quote, b: Quote) {
-  const groupOrder = watchlistGroups.indexOf(watchlistGroup(a)) - watchlistGroups.indexOf(watchlistGroup(b));
-  if (groupOrder) return groupOrder;
   if (a.change === null || b.change === null) return Number(a.change === null) - Number(b.change === null);
-  return a.changeUnit.localeCompare(b.changeUnit) || b.change - a.change;
+  return b.change - a.change;
 }
 
 function Change({ quote }: { quote: Quote }) {
@@ -113,6 +105,23 @@ function Change({ quote }: { quote: Quote }) {
   return <span className={change >= 0 ? "up" : "down"}>
     {change >= 0 ? "+" : "−"}{Math.abs(change).toFixed(digits)}{changeUnit === "bp" ? " bp" : "%"}
   </span>;
+}
+
+function ReferenceMoves({ quotes, onSelect }: { quotes: Quote[]; onSelect: (id: string) => void }) {
+  const ranked = quotes.filter(quote => quote.state === "available" &&
+    quote.observation?.observedAt != null && !quote.observation.isStale &&
+    quote.change !== null && quote.changeUnit === "%" && quote.comparison === "Previous oracle update")
+    .sort(compareChange);
+  const moves = [ranked.find(quote => (quote.change ?? 0) > 0), ranked.findLast(quote => (quote.change ?? 0) < 0)];
+  if (!moves.some(Boolean)) return null;
+  return <div className="reference-moves" role="group" aria-label="Reference moves since each instrument’s previous oracle update">
+    <span title="Change since each instrument’s previous oracle update">Reference moves</span>
+    {moves.map(quote => quote && <button type="button" key={quote.id}
+      title={quote.name + " · " + quote.comparison + " · " + observationLabel(quote)}
+      onClick={() => onSelect(quote.id)}>
+      {quote.id} <Change quote={quote}/>
+    </button>)}
+  </div>;
 }
 
 const chartRanges = ["1D", "1W", "1M", "ALL"] as const;
@@ -672,7 +681,10 @@ function App() {
         aria-keyshortcuts="Meta+K Control+K" aria-label="Find a ticker" onClick={() => setSearchOpen(true)}>
         <SearchIcon/><span>Find a ticker</span><kbd>{shortcut}K</kbd>
       </button>
-      <Appearance theme={theme} onChange={setTheme}/>
+      <div className="bar-actions">
+        <ReferenceMoves quotes={tracked} onSelect={focusInstrument}/>
+        <Appearance theme={theme} onChange={setTheme}/>
+      </div>
     </div></header>
     {searchOpen && <TickerSearch instruments={quotes.filter(item => item.state !== "unconnected" || item.disclosure)}
       onClose={closeSearch} onSelect={id => { setSearchOpen(false); focusInstrument(id); }}/> }
@@ -704,7 +716,7 @@ function App() {
             data-instrument={quote.id} tabIndex={0}>
             <div className="instrument-top">
               <div className="instrument-title"><AssetMark id={quote.id}/><div>
-                <span className="eyebrow">{disclosure ? "Private" : quote.id === tendies.id ? tendies.chain : quote.id}</span>
+                <span className="eyebrow">{disclosure ? "Private" : quote.id}</span>
                 <h2 id="instrument-name" tabIndex={-1}>{quote.name}</h2></div></div>
               <div className="instrument-actions">
                 <button type="button" className="expand-toggle" aria-controls="watchlist" aria-pressed={!sidebarOpen}
@@ -751,23 +763,25 @@ function App() {
               {quoteMetadata(quote)}
               {quote.value !== null && quote.change === null && " · Comparison unavailable"}
             </p>
-            {quote.id === tendies.id && <dl className="token-stats">
-              <div><dt>Pool</dt><dd>{quote.market?.pair ?? "—"}</dd></div>
-              <div><dt>{quote.source === "DEX Screener" ? "Pool liquidity" : "Pool value (est.)"}</dt>
-                <dd>{quote.market?.liquidity == null ? "—" : usd.format(quote.market.liquidity)}</dd></div>
-              <div><dt>{quote.source === "DEX Screener" ? "24h volume" : "24h volume (est.)"}</dt>
-                <dd>{quote.market?.volume24h == null ? "—" : usd.format(quote.market.volume24h)}</dd></div>
-              <div className="contract-detail"><dt>Contract</dt><dd><code>{tendies.contract}</code></dd></div>
-            </dl>}
             {listedSymbols[quote.id] && quote.source !== "Massive"
               ? <ListedChart quote={quote} symbol={listedSymbols[quote.id]} theme={theme}/>
               : <Chart quote={quote}/>}
+            {quote.id === tendies.id && <details className="token-details">
+              <summary>Pool details · {tendies.chain}</summary>
+              <dl className="token-stats">
+                <div><dt>Pool</dt><dd>{quote.market?.pair ?? "—"}</dd></div>
+                <div><dt>{quote.source === "DEX Screener" ? "Pool liquidity" : "Pool value (est.)"}</dt>
+                  <dd>{quote.market?.liquidity == null ? "—" : usd.format(quote.market.liquidity)}</dd></div>
+                <div><dt>{quote.source === "DEX Screener" ? "24h volume" : "24h volume (est.)"}</dt>
+                  <dd>{quote.market?.volume24h == null ? "—" : usd.format(quote.market.volume24h)}</dd></div>
+                <div className="contract-detail"><dt>Contract</dt><dd><code>{tendies.contract}</code></dd></div>
+              </dl>
+            </details>}
 
             </>}
             {hasCompanyNews(quote.id) && <CompanyNews id={quote.id}/>}
           </section>
           <Watchlist items={tracked} selectedId={instrument} compareChange={compareChange}
-            changeGroup={watchlistGroup}
             onSelect={(id, moveFocus) => moveFocus || !sidebarOpen ? focusInstrument(id) : setInstrument(id)}
             renderPrice={item => item.shareMark ? number.format(item.shareMark.sharePriceUsd) :
               item.disclosure ? valuationLabel(item.disclosure.valuationUsd) : value(item)}
