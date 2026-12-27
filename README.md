@@ -15,10 +15,10 @@ See [PLAN.md](./PLAN.md) for milestones and [AGENTS.md](./AGENTS.md) for enginee
 ## Local development
 
 Run `npm ci`, then `npm run dev` to start the Cloudflare Worker with cf and Vite.
-Open the root route for source-backed observations and the sample session. Use Play session to replay a quote change,
-a wire headline and a token launch. The browser and `GET /api/overview?cursor=0` share
-the same query. Cursors 0 through 3 select deterministic fixture snapshots. `GET /api/market-data` returns
-source-backed watchlist observations independently of replay. `GET /health` checks the Worker.
+Open the root route for source-backed observations. Instruments without a connected
+provider show no quote. `GET /api/market-data` returns the observations used by the browser.
+`GET /api/overview?cursor=0` still serves deterministic test fixtures at cursors 0 through 3.
+`GET /health` checks the Worker.
 
 The market-data route identifies upstream failures and unavailable values per instrument.
 Source attribution is visible in the instrument detail. The browser checks for updates
@@ -27,9 +27,13 @@ every minute.
 - U.S. Treasury and EIA WTI daily data use their published observation dates. WTI uses FRED
   with an attributed public-domain DataHub fallback.
 - Tendies price, liquidity and volume come from the most liquid DEX Screener pool with
-  Tendies as the base token on Robinhood Chain. The pool snapshot carries a retrieval time.
+  Tendies as the base token on Robinhood Chain. If the indexer is unavailable, the app
+  derives the USD estimate from a verified Uniswap pool and the Chainlink ETH/USD reference
+  read at the same Robinhood Chain block. Each source has its own timestamp and metrics.
 - Chainlink USD reference feeds on HyperEVM cover BTC, ETH, SOL and HYPE. Changes are measured
   against the previous oracle update. Chart points are available oracle rounds.
+- Chainlink reference feeds on BNB Chain cover the seven tracked U.S. equities and spot
+  gold. Equity values are oracle references, with the oracle update timestamp.
 - The official wire displays Federal Reserve Board releases and the publisher's summary
   when the feed includes one.
 

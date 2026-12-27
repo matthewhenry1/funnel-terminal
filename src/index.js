@@ -3,7 +3,7 @@ import { queryMarketData } from "./market/sources.js";
 
 async function marketData(request, context) {
   const cache = globalThis.caches?.default;
-  const key = new Request(new URL("/api/market-data", request.url));
+  const key = new Request(new URL("/api/market-data?schema=2", request.url));
   const cached = await cache?.match(key);
   if (cached) return cached;
 

@@ -2,7 +2,7 @@
 
 **What is happening in financial markets right now, and what information might explain it?**
 
-Status — Overview combines a deterministic sample session with source-backed watchlist observations. The U.S. Treasury supplies the daily 10-year yield, and EIA via FRED supplies the daily WTI spot price. DEX Screener supplies the Tendies pool snapshot on Robinhood Chain. Chainlink reference feeds on HyperEVM supply BTC, ETH, SOL and HYPE. The Federal Reserve Board supplies official wire items. Broader market and news coverage remains fixture-backed until sources are selected and display rights are verified.
+Status — The deployed Overview displays source-backed observations. The deterministic fixture API remains available for testing. The U.S. Treasury supplies the daily 10-year yield, and EIA via FRED supplies the daily WTI spot price. DEX Screener supplies the Tendies pool snapshot on Robinhood Chain. Chainlink reference feeds on HyperEVM supply BTC, ETH, SOL and HYPE. The Federal Reserve Board supplies official wire items. Chainlink reference feeds on BNB Chain cover the seven tracked equities and spot gold. Additional benchmarks and news need sources with public-display rights.
 
 Build a permissionless, read-only experience for people and MCP clients. Someone opening the page should be able to identify the main moves, inspect their timing and find relevant reporting within five seconds. An MCP client should be able to obtain the same evidence and subscribe to changes without opening a browser. Present possible context without implying causation.
 

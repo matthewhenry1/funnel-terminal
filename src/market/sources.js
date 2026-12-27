@@ -1,6 +1,8 @@
 import { tendies } from "./instruments.js";
 import { wtiQuote, wtiSource } from "./macro.js";
 import { queryOfficialWire } from "./wire.js";
+import { queryTendiesPool } from "./tendies.js";
+import { queryEquityReferences } from "./equities.js";
 import { cryptoIds, cryptoSource, queryCryptoQuotes } from "./crypto.js";
 
 const treasurySource = "U.S. Treasury";
@@ -9,8 +11,8 @@ const treasurySourceUrl = "https://home.treasury.gov/treasury-daily-interest-rat
 const dexSourceUrl = "https://docs.dexscreener.com/api/reference";
 const day = 86_400_000;
 
-async function read(url, format) {
-  const response = await fetch(url, { signal: AbortSignal.timeout(5000) });
+async function read(url, format, timeout = 5000) {
+  const response = await fetch(url, { signal: AbortSignal.timeout(timeout) });
   if (!response.ok) throw new Error("Upstream HTTP " + response.status);
   return response[format]();
 }
@@ -79,8 +81,8 @@ export function selectTendiesPool(pools) {
     .sort((a, b) => Number(b.liquidity.usd) - Number(a.liquidity.usd))[0];
 }
 
-async function tendiesQuote() {
-  const pools = await read("https://api.dexscreener.com/token-pairs/v1/robinhood/" + tendies.contract, "json");
+async function dexTendiesQuote() {
+  const pools = await read("https://api.dexscreener.com/token-pairs/v1/robinhood/" + tendies.contract, "json", 2000);
   const pool = selectTendiesPool(pools);
   if (!pool) return { id: tendies.id, state: "no-market", source: dexSource, sourceUrl: dexSourceUrl };
   return {
@@ -94,6 +96,17 @@ async function tendiesQuote() {
   };
 }
 
+async function tendiesQuote() {
+  const dex = await dexTendiesQuote().catch(() => null);
+  if (dex?.state === "available") return dex;
+  try {
+    return await queryTendiesPool();
+  } catch (error) {
+    if (dex) return dex;
+    throw error;
+  }
+}
+
 const quoteSources = [
   { id: "US10Y", source: treasurySource, sourceUrl: treasurySourceUrl, load: treasuryQuote },
   { id: "WTI", source: wtiSource, sourceUrl: "https://fred.stlouisfed.org/series/DCOILWTICO", load: wtiQuote },
@@ -101,7 +114,7 @@ const quoteSources = [
 ];
 
 export async function queryMarketData() {
-  const [individualQuotes, cryptoQuotes, wire] = await Promise.all([
+  const [individualQuotes, cryptoQuotes, equityQuotes, wire] = await Promise.all([
     Promise.all(quoteSources.map(async ({ load, ...metadata }) => {
       try {
         return await load();
@@ -111,7 +124,8 @@ export async function queryMarketData() {
       }
     })),
     queryCryptoQuotes().catch(() => cryptoIds.map(id => ({ id, source: cryptoSource, state: "unavailable" }))),
+    queryEquityReferences(),
     queryOfficialWire(),
   ]);
-  return { simulated: false, quotes: [...individualQuotes, ...cryptoQuotes], wire };
+  return { simulated: false, quotes: [...individualQuotes, ...cryptoQuotes, ...equityQuotes], wire };
 }

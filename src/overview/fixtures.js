@@ -1,31 +1,31 @@
+import { instruments } from "../market/instruments.js";
+
 export const sessionStart = Date.UTC(2026, 11, 21, 15);
 export const minute = 60_000;
 export const finalCursor = 3;
 export const source = "Synthetic market session";
 
-const instruments = [
-  ["SPX", "S&P 500", "macro", "pts", 6812.45, 6800],
-  ["NDX", "Nasdaq-100", "macro", "pts", 25136.18, 25012],
-  ["DJI", "Dow Jones", "macro", "pts", 48018.22, 48110],
-  ["XAU", "Gold · spot", "macro", "USD/oz", 4356.60, 4327],
-  ["WTI", "WTI crude", "macro", "USD/bbl", 58.42, 57.31],
-  ["US10Y", "US Treasury 10Y", "macro", "%", 4.18, 4.15],
-  ["DXY", "US Dollar Index", "macro", "pts", 98.47, 98.69],
-  ["VIX", "Volatility Index", "macro", "pts", 16.38, 15.90],
-  ["NVDA", "NVIDIA", "equity", "USD", 182.64, 179.16],
-  ["AAPL", "Apple", "equity", "USD", 271.84, 272.16],
-  ["MSFT", "Microsoft", "equity", "USD", 482.31, 478.80],
-  ["AMZN", "Amazon", "equity", "USD", 229.33, 230.48],
-  ["GOOGL", "Alphabet", "equity", "USD", 306.18, 304.55],
-  ["META", "Meta Platforms", "equity", "USD", 657.29, 653.47],
-  ["TSLA", "Tesla", "equity", "USD", null, 451.32],
-  ["BTC", "Bitcoin", "crypto", "USD", 89412.6, 88162.3],
-  ["ETH", "Ethereum", "crypto", "USD", 3057.32, 3090],
-  ["SOL", "Solana", "crypto", "USD", 128.72, 125.82],
-  ["HYPE", "Hyperliquid", "crypto", "USD", 25.14, 24.82],
-].map(([id, name, group, unit, value, baseline]) => ({ id: String(id), name: String(name),
-  group: String(group), unit: String(unit), value: typeof value === "number" ? value : null,
-  baseline: Number(baseline) }));
+const fixtureValues = {
+  SPX: [6812.45, 6800],
+  NDX: [25136.18, 25012],
+  DJI: [48018.22, 48110],
+  XAU: [4356.60, 4327],
+  WTI: [58.42, 57.31],
+  US10Y: [4.18, 4.15],
+  DXY: [98.47, 98.69],
+  VIX: [16.38, 15.90],
+  NVDA: [182.64, 179.16],
+  AAPL: [271.84, 272.16],
+  MSFT: [482.31, 478.80],
+  AMZN: [229.33, 230.48],
+  GOOGL: [306.18, 304.55],
+  META: [657.29, 653.47],
+  TSLA: [null, 451.32],
+  BTC: [89412.6, 88162.3],
+  ETH: [3057.32, 3090],
+  SOL: [128.72, 125.82],
+  HYPE: [25.14, 24.82],
+};
 
 const news = [
   { id: "wire-1", at: -17, category: "Crypto", title: "Bitcoin trades above $89,000 in early US hours", instruments: ["BTC", "ETH"] },
@@ -53,7 +53,8 @@ export function queryOverview(cursor = 0) {
   return {
     cursor, asOf, simulated: true, source,
     quotes: instruments.map((instrument, index) => {
-      const { id, value: initial, baseline } = instrument;
+      const { id } = instrument;
+      const [initial, baseline] = fixtureValues[id];
       const changed = cursor >= 1 && (id === "SPX" || id === "NVDA");
       const value = changed ? (id === "SPX" ? 6833.87 : 185.10) : initial;
       const observation = value === null ? null : metadata(
@@ -73,7 +74,7 @@ export function queryOverview(cursor = 0) {
             value: step === 30 ? (initial ?? value) : baseline + (initial - baseline) * progress + baseline * wave };
         });
       if (changed) points.push({ at: observation.observedAt, value });
-      return { ...instrument, value, change, changeUnit: id === "US10Y" ? "bp" : "%",
+      return { ...instrument, baseline, value, change, changeUnit: id === "US10Y" ? "bp" : "%",
         comparison: id === "US10Y" ? "Previous daily observation" : "Previous session reference",
         observation, points };
     }),

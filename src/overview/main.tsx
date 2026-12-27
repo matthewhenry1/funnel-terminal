@@ -1,14 +1,12 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { finalCursor, queryOverview } from "./fixtures.js";
-import { liveSources, tendies } from "../market/instruments.js";
+import { instruments, liveSources, tendies } from "../market/instruments.js";
 import { SearchIcon, SidebarIcon, TickerSearch } from "./TickerSearch.js";
 import { AssetMark } from "./AssetMark.js";
 import { Wire } from "./Wire.js";
 import type { OfficialWire } from "./Wire.js";
 import "./style.css";
 
-type Snapshot = ReturnType<typeof queryOverview>;
 type Market = {
   pool: string;
   pair: string;
@@ -20,14 +18,12 @@ type Quote = {
   value: number | null; change: number | null; changeUnit: string; comparison: string;
   points: { at: number; value: number }[];
   observation: { source: string; observedAt: number | null; freshness: string; isStale: boolean; retrievedAt?: number } | null;
-  state?: "available" | "unavailable" | "no-market" | "loading";
+  state?: "available" | "unavailable" | "no-market" | "loading" | "unconnected";
   source?: string;
   market?: Market;
 };
 type LiveQuote = Pick<Quote, "id" | "state" | "source"> & Partial<Pick<Quote,
   "value" | "change" | "changeUnit" | "comparison" | "points" | "observation" | "market">>;
-const tendiesQuote: Quote = { ...tendies, value: null, change: null, changeUnit: "%",
-  comparison: "Rolling 24 hours", observation: null, points: [] };
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const tokenPrice = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 6 });
 const number = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -37,10 +33,16 @@ const time = (at: number) => clock.format(at);
 const value = (quote: Quote, amount = quote.value) => amount === null ? "—" :
   quote.unit === "%" ? number.format(amount) + "%" :
     quote.id === tendies.id ? tokenPrice.format(amount) : number.format(amount);
-const status = (quote: Quote) => quote.state === "loading" ? "Loading" :
+const status = (quote: Quote) => quote.state === "unconnected" ? "No feed" : quote.state === "loading" ? "Loading" :
   quote.state === "no-market" ? "No active pool" : !quote.observation ? "Unavailable" :
     quote.observation.isStale ? "Stale" : quote.observation.freshness === "live" ? "Intraday" : quote.observation.freshness;
-const sample = (quote: Quote) => !quote.state;
+function watchlistTime(at: number, daily: boolean) {
+  if (daily) return date.format(at);
+  const day = date.format(at);
+  const today = date.format(Date.now());
+  return (day === today ? "" : day + " · ") + time(at) + " UTC";
+}
+
 function observationLabel(quote: Quote) {
   const observed = quote.observation;
   if (!observed) return status(quote);
@@ -54,8 +56,6 @@ function observationLabel(quote: Quote) {
 const providers: Record<string, string> = liveSources;
 
 function compareChange(a: Quote, b: Quote) {
-  const coverage = Number(sample(a)) - Number(sample(b));
-  if (coverage) return coverage;
   if (a.change === null || b.change === null) return Number(a.change === null) - Number(b.change === null);
   const basis = a.changeUnit.localeCompare(b.changeUnit) || a.comparison.localeCompare(b.comparison);
   return basis || b.change - a.change;
@@ -74,7 +74,7 @@ function Chart({ quote }: { quote: Quote }) {
   const [pointIndex, setPointIndex] = useState<number | null>(null);
   const points = quote.points;
   if (!points.length) return <div className="empty chart-empty">
-    {quote.value !== null ? "Price history is unavailable for this pool." :
+    {quote.value !== null ? "Price history is unavailable." :
       quote.state === "loading" ? "Retrieving observations…" : "No observations available for " + quote.name + "."}
   </div>;
   const daily = quote.observation?.freshness === "daily";
@@ -130,10 +130,7 @@ function Sparkline({ quote }: { quote: Quote }) {
 }
 
 function App() {
-  const [cursor, setCursor] = useState(0);
-  const [playing, setPlaying] = useState(false);
   const [instrument, setInstrument] = useState("US10Y");
-  const [wireMode, setWireMode] = useState<"official" | "sample">("official");
   const [officialWire, setOfficialWire] = useState<OfficialWire | null>(null);
   const [sort, setSort] = useState("default");
   const [theme, setTheme] = useState(() => localStorage.getItem("market-theme") ?? "system");
@@ -141,17 +138,16 @@ function App() {
   const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem("market-sidebar") !== "closed");
   const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl ";
   const [live, setLive] = useState<LiveQuote[] | null>(null);
-  const snapshot = queryOverview(cursor);
-  const quotes = [...snapshot.quotes, tendiesQuote].map<Quote>(item => {
+  const quotes = [...instruments, tendies].map<Quote>(item => {
     const result = live?.find(entry => entry.id === item.id);
     const source = result?.source ?? providers[item.id];
-    if (!source) return item;
-    return { ...item, value: null, change: null, observation: null, points: [],
-      source, state: live ? "unavailable" : "loading", ...result };
+    return { ...item, value: null, change: null, changeUnit: item.unit === "%" ? "bp" : "%",
+      comparison: "", observation: null, points: [], source,
+      state: source ? (live ? "unavailable" : "loading") : "unconnected", ...result };
   });
   const quote = quotes.find(item => item.id === instrument)!;
   const timeFrame = quote.observation?.freshness === "daily" ? "Daily observations" :
-    quote.id === tendies.id ? "Pool snapshot" : sample(quote) ? "Intraday replay" : quote.comparison;
+    quote.id === tendies.id && quote.value !== null ? "Pool snapshot" : quote.comparison;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -184,15 +180,6 @@ function App() {
     void refresh();
     return () => { controller.abort(); window.clearTimeout(timer); };
   }, []);
-
-  useEffect(() => {
-    if (!playing || cursor === finalCursor) return;
-    const timer = window.setTimeout(() => {
-      setCursor(cursor + 1);
-      if (cursor + 1 === finalCursor) setPlaying(false);
-    }, 4500);
-    return () => window.clearTimeout(timer);
-  }, [playing, cursor]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -231,6 +218,7 @@ function App() {
   }
 
   const tracked = quotes.filter(item => item.group !== "macro");
+  if (sort === "default") tracked.sort((a, b) => Number(a.state === "unconnected") - Number(b.state === "unconnected"));
   if (sort === "symbol") tracked.sort((a, b) => a.id.localeCompare(b.id));
   if (sort === "change") tracked.sort(compareChange);
 
@@ -255,27 +243,13 @@ function App() {
     </div></header>
     {searchOpen && <TickerSearch instruments={quotes} onClose={closeSearch} onSelect={id => { setSearchOpen(false); focusInstrument(id); }}/>}
     <main>
-      <div className="session">
-        <div><strong>Sample session</strong><span className="session-time" aria-live="polite">{date.format(snapshot.asOf)} · {time(snapshot.asOf)} UTC</span></div>
-        <div className="controls">
-          <button onClick={() => { setCursor(0); setInstrument("SPX"); setWireMode("sample"); setPlaying(true); }} disabled={cursor === 0 && !playing}>Restart</button>
-          <button className="primary" onClick={() => {
-            if (cursor === finalCursor) setCursor(0);
-            if (!playing) {
-              if (cursor === 0 || cursor === finalCursor) setInstrument("SPX");
-              setWireMode("sample");
-            }
-            setPlaying(!playing);
-          }}>{playing ? "Pause" : cursor === finalCursor ? "Replay session" : cursor === 0 ? "Play session" : "Resume"}</button>
-        </div>
-      </div>
       <section aria-label="Macro markets" className="macro">
-        {quotes.filter(item => item.group === "macro").map(item =>
+        {quotes.filter(item => item.group === "macro" && item.state !== "unconnected").map(item =>
           <button key={item.id} aria-pressed={instrument === item.id} onClick={() => setInstrument(item.id)}>
             <span className="macro-label muted"><span>{item.name}</span><b>{item.id}</b></span>
             <strong>{value(item)} {item.value !== null && item.unit !== "%" && <small>{item.unit}</small>}</strong>
             <span className="macro-meta"><Change quote={item}/>
-              <small>{sample(item) ? "Sample" : item.observation?.observedAt != null
+              <small>{item.observation?.observedAt != null
                 ? date.format(item.observation.observedAt).slice(0, 6) : status(item)}</small></span>
           </button>)}
       </section>
@@ -285,12 +259,12 @@ function App() {
             <div className="instrument-title"><AssetMark id={quote.id}/><div>
               <span className="eyebrow">{quote.id === tendies.id ? tendies.chain : quote.group + " / " + quote.id}</span>
               <h2 id="instrument-name" tabIndex={-1}>{quote.name}</h2></div></div>
-            <span className="pill">{sample(quote) ? "Sample · " : ""}{status(quote)}</span>
+            <span className="pill">{status(quote)}</span>
           </div>
           <div className="quote"><strong>{value(quote)}</strong>{quote.unit !== "%" && <span>{quote.unit}</span>}<Change quote={quote}/></div>
           <p className="muted quote-meta">{observationLabel(quote)}
             {quote.id === tendies.id && quote.observation?.observedAt === null && " · Observation time unavailable"}
-            {" · "}{quote.comparison}</p>
+            {quote.comparison && " · " + quote.comparison}</p>
           {quote.id === tendies.id && <dl className="token-stats">
             <div><dt>Pool</dt><dd>{quote.market?.pair ?? "—"}</dd></div>
             <div><dt>Pool liquidity</dt><dd>{quote.market?.liquidity == null ? "—" : usd.format(quote.market.liquidity)}</dd></div>
@@ -298,35 +272,25 @@ function App() {
             <div className="contract-detail"><dt>Contract</dt><dd><code>{tendies.contract}</code></dd></div>
           </dl>}
           <Chart key={quote.id} quote={quote}/>
-          <div className="chart-foot"><span>{timeFrame}</span><span>{quote.source ?? snapshot.source}</span></div>
+          {quote.source && <div className="chart-foot"><span>{timeFrame}</span><span>{quote.source}</span></div>}
         </section>
         <section className="panel watchlist" aria-labelledby="watch-title">
           <div className="section-head"><h2 id="watch-title">Watchlist</h2><label>Sort <select value={sort} onChange={event => setSort(event.target.value)}><option value="default">Default</option><option value="symbol">Symbol</option><option value="change">Change</option></select></label></div>
-          <table><thead><tr><th scope="col">Instrument</th><th scope="col">Price (USD)</th><th scope="col">Change</th><th scope="col" className="trend">Session</th><th scope="col">Freshness</th></tr></thead>
+          <table><thead><tr><th scope="col">Instrument</th><th scope="col">Price (USD)</th><th scope="col">Change</th><th scope="col" className="trend">Trend</th><th scope="col">Freshness</th></tr></thead>
             <tbody>{tracked.map(item => <tr key={item.id} className={item.id === instrument ? "selected" : ""}>
               <th scope="row"><button aria-pressed={item.id === instrument} onClick={event => {
                 if (event.detail === 0 || window.matchMedia("(max-width: 800px)").matches) focusInstrument(item.id);
                 else setInstrument(item.id);
               }}><AssetMark id={item.id}/><span>{item.id}<small>{item.name}</small></span></button></th>
               <td>{value(item)}</td><td><Change quote={item}/></td><td className="trend"><Sparkline quote={item}/></td>
-              <td className="muted"><span className="status-text">{sample(item) ? "Sample" : status(item)}</span>
-                {sample(item) && item.observation?.freshness !== "live" && <small>{status(item)}</small>}
-                {item.observation?.observedAt != null && <small>{item.observation.freshness === "daily"
-                  ? date.format(item.observation.observedAt) : time(item.observation.observedAt) + " UTC"}</small>}
+              <td className="muted"><span className="status-text">{status(item)}</span>
+                {item.observation?.observedAt != null && <small>{watchlistTime(item.observation.observedAt, item.observation.freshness === "daily")}</small>}
                 {item.observation?.observedAt === null && item.observation.retrievedAt &&
                   <small>{time(item.observation.retrievedAt)} UTC fetched</small>}</td>
             </tr>)}</tbody></table>
         </section>
         <aside className="sidebar" id="market-sidebar" aria-label="Market context" hidden={!sidebarOpen}>
-          <Wire official={officialWire} sample={snapshot.news} mode={wireMode} onMode={setWireMode}
-            instrument={instrument} onSelect={focusInstrument}/>
-          <section className="panel discovery" aria-labelledby="chain-title">
-            <div className="section-head"><h2 id="chain-title">Token discovery</h2><span className="muted">Sample launches · Robinhood Chain</span></div>
-            <ul aria-live="polite">{snapshot.launches.map(item => <li key={item.id}>
-              <div><strong>{item.symbol}</strong><small>{item.name} · {time(item.observedAt)} UTC</small></div>
-              <div><strong>{usd.format(item.liquidity)}</strong><small>Liquidity</small></div>
-            </li>)}</ul>
-          </section>
+          <Wire official={officialWire}/>
         </aside>
       </div>
     </main>
