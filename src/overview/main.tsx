@@ -33,14 +33,16 @@ const time = (at: number) => clock.format(at);
 const value = (quote: Quote, amount = quote.value) => amount === null ? "—" :
   quote.unit === "%" ? number.format(amount) + "%" :
     quote.id === tendies.id ? tokenPrice.format(amount) : number.format(amount);
-const status = (quote: Quote) => quote.state === "unconnected" ? "No feed" : quote.state === "loading" ? "Loading" :
-  quote.state === "no-market" ? "No active pool" : !quote.observation ? "Unavailable" :
-    quote.observation.isStale ? "Stale" : quote.observation.freshness === "live" ? "Intraday" : quote.observation.freshness;
-function watchlistTime(at: number, daily: boolean) {
-  if (daily) return date.format(at);
-  const day = date.format(at);
-  const today = date.format(Date.now());
-  return (day === today ? "" : day + " · ") + time(at) + " UTC";
+function status(quote: Quote) {
+  if (quote.state === "unconnected") return "No feed";
+  if (quote.state === "loading") return "Loading";
+  if (quote.state === "no-market") return "No active pool";
+  const observation = quote.observation;
+  if (!observation) return "Unavailable";
+  if (observation.isStale) return "Stale";
+  if (observation.freshness === "delayed") return "Reference";
+  if (observation.freshness === "live") return "Intraday";
+  return observation.freshness;
 }
 
 function observationLabel(quote: Quote) {
@@ -276,17 +278,13 @@ function App() {
         </section>
         <section className="panel watchlist" aria-labelledby="watch-title">
           <div className="section-head"><h2 id="watch-title">Watchlist</h2><label>Sort <select value={sort} onChange={event => setSort(event.target.value)}><option value="default">Default</option><option value="symbol">Symbol</option><option value="change">Change</option></select></label></div>
-          <table><thead><tr><th scope="col">Instrument</th><th scope="col">Price (USD)</th><th scope="col">Change</th><th scope="col" className="trend">Trend</th><th scope="col">Freshness</th></tr></thead>
+          <table><thead><tr><th scope="col">Instrument</th><th scope="col">Price (USD)</th><th scope="col">Change</th><th scope="col" className="trend">Trend</th></tr></thead>
             <tbody>{tracked.map(item => <tr key={item.id} className={item.id === instrument ? "selected" : ""}>
               <th scope="row"><button aria-pressed={item.id === instrument} onClick={event => {
                 if (event.detail === 0 || window.matchMedia("(max-width: 800px)").matches) focusInstrument(item.id);
                 else setInstrument(item.id);
               }}><AssetMark id={item.id}/><span>{item.id}<small>{item.name}</small></span></button></th>
               <td>{value(item)}</td><td><Change quote={item}/></td><td className="trend"><Sparkline quote={item}/></td>
-              <td className="muted"><span className="status-text">{status(item)}</span>
-                {item.observation?.observedAt != null && <small>{watchlistTime(item.observation.observedAt, item.observation.freshness === "daily")}</small>}
-                {item.observation?.observedAt === null && item.observation.retrievedAt &&
-                  <small>{time(item.observation.retrievedAt)} UTC fetched</small>}</td>
             </tr>)}</tbody></table>
         </section>
         <aside className="sidebar" id="market-sidebar" aria-label="Market context" hidden={!sidebarOpen}>

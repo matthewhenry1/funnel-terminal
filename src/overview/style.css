@@ -335,7 +335,6 @@ tbody th button {
 }
 tbody td { font-size: 12px; }
 tbody small { display: block; font-weight: 400; }
-.status-text { text-transform: capitalize; font-size: 11px; }
 .selected { background: var(--accent-soft); }
 .trend svg { display: block; margin-inline-start: auto; }
 
@@ -351,14 +350,14 @@ tbody small { display: block; font-weight: 400; }
   .header-tools { gap: 2px; }
   .header-tools select { padding-inline: 4px; }
   .watchlist table { table-layout: fixed; }
-  .watchlist th:first-child { width: 36%; }
-  .watchlist th:nth-child(2) { width: 20%; }
-  .watchlist th:nth-child(3) { width: 16%; }
+  .watchlist th:first-child { width: 50%; }
+  .watchlist th:nth-child(2) { width: 28%; }
+  .watchlist th:nth-child(3) { width: 22%; }
   .trend { display: none; }
   th, td { padding-inline: 5px; }
   tbody th button { gap: 4px; max-width: 100%; }
   tbody th button > span:last-child, tbody th small { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  tbody td, .status-text { font-size: 10px; }
+  tbody td { font-size: 10px; }
   tbody td small { font-size: 9px; white-space: normal; }
 }
 
