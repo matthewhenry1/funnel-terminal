@@ -5,6 +5,7 @@ import { SearchIcon, SidebarIcon, TickerSearch } from "./TickerSearch.js";
 import { AssetMark } from "./AssetMark.js";
 import { Wire } from "./Wire.js";
 import type { OfficialWire } from "./Wire.js";
+import "@fontsource-variable/inter";
 import "./style.css";
 
 type Market = {
@@ -28,6 +29,7 @@ const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD",
 const tokenPrice = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 6 });
 const number = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const clock = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", hour: "2-digit", minute: "2-digit" });
+const preciseClock = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 const date = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" });
 const time = (at: number) => clock.format(at);
 const value = (quote: Quote, amount = quote.value) => amount === null ? "—" :
@@ -72,29 +74,133 @@ function Change({ quote }: { quote: Quote }) {
   </span>;
 }
 
+type ChartRange = "1D" | "1W" | "1M";
+type History = {
+  id: string;
+  range: ChartRange;
+  state: "available" | "partial" | "unavailable";
+  kind: "oracle" | "daily" | "swap" | null;
+  unit: string;
+  source: string | null;
+  points: Quote["points"];
+};
+
+const intradayHistory = new Set(["AAPL", "AMZN", "GOOGL", "META", "MSFT", "NVDA", "TSLA", "XAU", "BTC", "ETH", "SOL", "HYPE"]);
+const dailyHistory = new Set(["US10Y", "WTI"]);
+
 function Chart({ quote }: { quote: Quote }) {
-  const [pointIndex, setPointIndex] = useState<number | null>(null);
-  const points = quote.points;
-  if (!points.length) return <div className="empty chart-empty">
-    {quote.value !== null ? "Price history is unavailable." :
-      quote.state === "loading" ? "Retrieving observations…" : "No observations available for " + quote.name + "."}
+  const isTendies = quote.id === tendies.id;
+  const [range, setRange] = useState<ChartRange | null>(() =>
+    dailyHistory.has(quote.id) ? "1M" : intradayHistory.has(quote.id) || isTendies ? "1W" : null);
+  const [history, setHistory] = useState<History | null>(null);
+  const daily = dailyHistory.has(quote.id);
+  const ranges: ChartRange[] = daily ? ["1W", "1M"] :
+    intradayHistory.has(quote.id) || isTendies ? ["1D", "1W", "1M"] : [];
+
+  useEffect(() => {
+    if (!range) return;
+    const controller = new AbortController();
+    const params = new URLSearchParams({ id: quote.id, range });
+    const unit = isTendies ? "WETH" : quote.unit;
+    async function load() {
+      try {
+        const response = await fetch("/api/history?" + params, { signal: controller.signal });
+        if (!response.ok) throw new Error("History is unavailable");
+        const result: History = await response.json();
+        if (result.id !== quote.id || result.range !== range || result.unit !== unit ||
+            !Array.isArray(result.points)) throw new Error("Unexpected history response");
+        if (!controller.signal.aborted) setHistory(result);
+      } catch {
+        if (!controller.signal.aborted && range) setHistory({
+          id: quote.id, range, state: "unavailable", kind: null, unit, source: null, points: [],
+        });
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [quote.id, quote.unit, isTendies, range]);
+
+  function selectRange(next: ChartRange | null) {
+    if (next === range) return;
+    setHistory(null);
+    setRange(next);
+  }
+
+  const current = range && history?.range === range ? history : null;
+  const showingHistory = current && current.state !== "unavailable" && current.points.length > 0;
+  const points = showingHistory ? current.points : quote.points;
+  const chartStatus = range && (!current ? "Loading history…" :
+    current.state === "partial" && showingHistory ? "Partial history" :
+      !showingHistory ? "History unavailable" : null);
+  const statusMessage = chartStatus && range && !showingHistory && points.length
+    ? chartStatus.replace(/…$/, "") + " · Recent observations shown" : chartStatus;
+
+  return <div className="chart">
+    {ranges.length > 0 && <div className="chart-toolbar">
+      <span className="chart-status" role="status">
+        {showingHistory && current.kind === "swap" ? "TENDIES / WETH" : null}
+        {showingHistory && current.kind === "swap" && statusMessage ? " · " : null}
+        {statusMessage}
+      </span>
+      <div className="chart-ranges" role="group" aria-label="Chart range">
+        {!isTendies && <button type="button" aria-pressed={range === null} onClick={() => selectRange(null)}>Recent</button>}
+        {ranges.map(item => <button key={item} type="button" aria-pressed={range === item}
+          onClick={() => selectRange(item)}>{item}</button>)}
+      </div>
+    </div>}
+    {points.length ? <ChartPlot key={showingHistory ? current.range : "recent"} points={points} quote={quote}
+      unit={showingHistory ? current.unit : quote.unit} daily={showingHistory ? current.kind === "daily" : daily}/> :
+      <div className="empty chart-empty">{range && !current ? null : quote.value !== null || current
+        ? "No observations in this range." : quote.state === "loading" ? "Retrieving observations…" :
+          "No observations available for " + quote.name + "."}</div>}
+    {quote.source && <details className="chart-source">
+      <summary>Data source</summary>
+      <dl>
+        <div><dt>Provider</dt><dd>{quote.source}</dd></div>
+        <div><dt>Observation</dt><dd>{observationLabel(quote)}</dd></div>
+        {quote.comparison && <div><dt>Comparison</dt><dd>{quote.comparison}</dd></div>}
+        {showingHistory && current.source && current.source !== quote.source &&
+          <div><dt>History provider</dt><dd>{current.source}</dd></div>}
+        {showingHistory && current.kind === "swap" &&
+          <div><dt>History basis</dt><dd>Pool price after sampled swaps, in WETH per TENDIES.</dd></div>}
+      </dl>
+    </details>}
   </div>;
-  const daily = quote.observation?.freshness === "daily";
+}
+
+function ChartPlot({ points, quote, unit, daily }: {
+  points: Quote["points"]; quote: Quote; unit: string; daily: boolean;
+}) {
+  const [pointIndex, setPointIndex] = useState<number | null>(null);
   const min = Math.min(...points.map(point => point.value));
   const max = Math.max(...points.map(point => point.value));
-  const pad = min === max ? Math.max(Math.abs(max) * .01, .01) : 0;
+  const pad = min === max ? Math.max(Math.abs(max) * .01, Number.EPSILON) : 0;
   const low = min - pad;
   const high = max + pad;
   const selected = Math.min(pointIndex ?? points.length - 1, points.length - 1);
   const active = points[selected];
   const first = points[0];
   const last = points[points.length - 1];
-  const x = (at: number) => 780 * (at - first.at) / (last.at - first.at || 1);
+  const historicalPoint = unit !== quote.unit || active.value !== quote.value ||
+    active.at !== quote.observation?.observedAt;
+  const chartValue = (amount: number) => unit === "WETH" ? tokenPrice.format(amount) : value(quote, amount);
+  const chartUnit = unit === "%" ? "" : " " + unit;
+  const shortSpan = last.at - first.at < 2 * 60_000;
+  const spansDates = date.format(first.at) !== date.format(last.at);
+  function tickLabel(at: number) {
+    if (daily) return date.format(at);
+    const timeLabel = shortSpan ? preciseClock.format(at) : time(at);
+    return (spansDates ? date.format(at) + " · " : "") + timeLabel;
+  }
+  const x = (at: number) => first.at === last.at ? 390 : 780 * (at - first.at) / (last.at - first.at);
   const y = (amount: number) => 218 - 194 * (amount - low) / (high - low);
   const line = points.map(point => x(point.at) + "," + y(point.value)).join(" ");
-  return <div className="chart">
-    <div className="chart-readout"><strong>{value(quote, active.value)} {quote.unit === "%" ? "" : quote.unit}</strong>
-      <span>{daily ? date.format(active.at) : time(active.at) + " UTC"}</span></div>
+
+  return <>
+    <div className="chart-readout">
+      {historicalPoint && <><strong>{chartValue(active.value)}{chartUnit}</strong>
+        <span>{tickLabel(active.at)}{daily ? "" : " UTC"}</span></>}
+    </div>
     <div className="chart-body">
       <svg viewBox="0 0 780 242" preserveAspectRatio="none" aria-hidden="true"
         onPointerMove={event => {
@@ -105,20 +211,19 @@ function Chart({ quote }: { quote: Quote }) {
             Math.abs(point.at - target) < Math.abs(points[best].at - target) ? index : best, 0);
           setPointIndex(nearest);
         }}>
-        <defs><linearGradient id="area" x2="0" y2="1" gradientUnits="objectBoundingBox"><stop stopColor="currentColor" stopOpacity=".13"/><stop offset="1" stopColor="currentColor" stopOpacity="0"/></linearGradient></defs>
         {[24, 72.5, 121, 169.5, 218].map(level => <line key={level} className="gridline" x1="0" x2="780" y1={level} y2={level}/>)}
-        <polygon points={"0,242 " + line + " 780,242"} fill="url(#area)"/>
-        <polyline points={line} className="trace"/>
+        {points.length > 1 ? <polyline points={line} className="trace"/> :
+          <circle cx={x(active.at)} cy={y(active.value)} r="4" fill="currentColor"/>}
         <line className="marker" x1={x(active.at)} x2={x(active.at)} y1="0" y2="242"/>
       </svg>
-      <div className="chart-axis">{[0, 1, 2, 3, 4].map(step => <span key={step}>{value(quote, high - step * (high - low) / 4)}</span>)}</div>
+      <div className="chart-axis">{[0, 1, 2, 3, 4].map(step => <span key={step}>{chartValue(high - step * (high - low) / 4)}</span>)}</div>
     </div>
-    <div className="chart-times"><span>{daily ? date.format(first.at) : time(first.at)}</span>
-      <span>{daily ? date.format(last.at) : time(last.at) + " UTC"}</span></div>
-    <input type="range" min="0" max={points.length - 1} value={selected}
-      aria-label="Inspect chart observations" aria-valuetext={value(quote, active.value) + " at " + date.format(active.at) + (daily ? "" : " " + time(active.at) + " UTC")}
-      onChange={event => setPointIndex(Number(event.target.value))}/>
-  </div>;
+    <div className="chart-times"><span>{tickLabel(first.at)}{first.at === last.at && !daily ? " UTC" : ""}</span>
+      {last.at !== first.at && <span>{tickLabel(last.at)}{daily ? "" : " UTC"}</span>}</div>
+    {points.length > 1 && <input type="range" min="0" max={points.length - 1} value={selected}
+      aria-label="Inspect chart observations" aria-valuetext={chartValue(active.value) + chartUnit + " at " + tickLabel(active.at) + (daily ? "" : " UTC")}
+      onChange={event => setPointIndex(Number(event.target.value))}/>}
+  </>;
 }
 
 function Sparkline({ quote }: { quote: Quote }) {
@@ -148,8 +253,7 @@ function App() {
       state: source ? (live ? "unavailable" : "loading") : "unconnected", ...result };
   });
   const quote = quotes.find(item => item.id === instrument)!;
-  const timeFrame = quote.observation?.freshness === "daily" ? "Daily observations" :
-    quote.id === tendies.id && quote.value !== null ? "Pool snapshot" : quote.comparison;
+  const issue = quote.state !== "available" || quote.observation?.isStale;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -226,7 +330,7 @@ function App() {
 
   return <>
     <header className="bar"><div className="bar-inner">
-      <h1>Market Overview</h1>
+      <h1>Terminal</h1>
       <button type="button" className="search-trigger" id="open-search" aria-haspopup="dialog"
         aria-keyshortcuts="Meta+K Control+K" aria-label="Find a ticker" onClick={() => setSearchOpen(true)}>
         <SearchIcon/><span>Find a ticker</span><kbd>{shortcut}K</kbd>
@@ -259,14 +363,11 @@ function App() {
         <section className="panel instrument" aria-labelledby="instrument-name">
           <div className="instrument-top">
             <div className="instrument-title"><AssetMark id={quote.id}/><div>
-              <span className="eyebrow">{quote.id === tendies.id ? tendies.chain : quote.group + " / " + quote.id}</span>
+              <span className="eyebrow">{quote.id === tendies.id ? tendies.chain : quote.id}</span>
               <h2 id="instrument-name" tabIndex={-1}>{quote.name}</h2></div></div>
-            <span className="pill">{status(quote)}</span>
+            {issue && <span className="pill">{status(quote)}</span>}
           </div>
           <div className="quote"><strong>{value(quote)}</strong>{quote.unit !== "%" && <span>{quote.unit}</span>}<Change quote={quote}/></div>
-          <p className="muted quote-meta">{observationLabel(quote)}
-            {quote.id === tendies.id && quote.observation?.observedAt === null && " · Observation time unavailable"}
-            {quote.comparison && " · " + quote.comparison}</p>
           {quote.id === tendies.id && <dl className="token-stats">
             <div><dt>Pool</dt><dd>{quote.market?.pair ?? "—"}</dd></div>
             <div><dt>Pool liquidity</dt><dd>{quote.market?.liquidity == null ? "—" : usd.format(quote.market.liquidity)}</dd></div>
@@ -274,7 +375,6 @@ function App() {
             <div className="contract-detail"><dt>Contract</dt><dd><code>{tendies.contract}</code></dd></div>
           </dl>}
           <Chart key={quote.id} quote={quote}/>
-          {quote.source && <div className="chart-foot"><span>{timeFrame}</span><span>{quote.source}</span></div>}
         </section>
         <section className="panel watchlist" aria-labelledby="watch-title">
           <div className="section-head"><h2 id="watch-title">Watchlist</h2><label>Sort <select value={sort} onChange={event => setSort(event.target.value)}><option value="default">Default</option><option value="symbol">Symbol</option><option value="change">Change</option></select></label></div>

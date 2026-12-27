@@ -105,3 +105,5 @@ export async function queryTendiesPool() {
       contract: ethFeed, roundId: String(round), observedAt: oracleObservedAt, value: ethUsd } },
   };
 }
+
+export { pool as tendiesPoolAddress, rpcUrl as tendiesRpcUrl };

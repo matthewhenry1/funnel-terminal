@@ -4,8 +4,15 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#111415" media="(prefers-color-scheme: dark)" />
-    <title>Market Overview</title>
+    <meta name="theme-color" content="#dee4ef" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#171d29" media="(prefers-color-scheme: dark)" />
+    <script>
+      try {
+        const theme = localStorage.getItem("market-theme");
+        if (theme === "dark" || theme === "light") document.documentElement.dataset.theme = theme;
+      } catch {}
+    </script>
+    <title>Terminal</title>
   </head>
   <body>
     <div id="root"></div>

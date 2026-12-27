@@ -1,0 +1,129 @@
+import { tendiesPoolAddress, tendiesPoolSource, tendiesRpcUrl } from "./tendies.js";
+
+const swapTopic = "0xc42079f94a6350d7e6235f29174924f928cc2ac818eb64fed8004e115fbcca67";
+const sampleCount = 20;
+const logWindow = 48_000;
+const probeBlockTimeMs = 75;
+const batchSize = 10;
+
+function quantity(value) {
+  if (typeof value !== "string" || !/^0x[\da-f]{1,13}$/i.test(value)) return NaN;
+  return Number.parseInt(value, 16);
+}
+
+function hex(value) {
+  return "0x" + value.toString(16);
+}
+
+function blockRequest(number) {
+  return { method: "eth_getBlockByNumber", params: [number, false] };
+}
+
+async function rpc(requests, signal) {
+  const responses = [];
+  for (let offset = 0; offset < requests.length; offset += batchSize) {
+    const batch = requests.slice(offset, offset + batchSize)
+      .map((request, index) => ({ jsonrpc: "2.0", id: offset + index, ...request }));
+    const pending = fetch(tendiesRpcUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(batch),
+      signal,
+    }).then(async response => {
+      if (!response.ok) return [];
+      const values = await response.json();
+      return Array.isArray(values) ? values : [];
+    }).catch(() => []);
+    responses.push(pending);
+  }
+  const rows = (await Promise.all(responses)).flat();
+  const results = new Map(rows.map(row => [row?.id, row?.result]));
+  return requests.map((_, id) => results.get(id));
+}
+
+function blockPoint(block) {
+  const number = quantity(block?.number);
+  const at = quantity(block?.timestamp) * 1000;
+  if (!Number.isSafeInteger(number) || !Number.isSafeInteger(at) || at <= 0 ||
+      !/^0x[\da-f]{64}$/i.test(block?.hash ?? "")) return null;
+  return { number, at, hash: block.hash.toLowerCase() };
+}
+
+function latestSwap(logs, fromBlock, toBlock) {
+  if (!Array.isArray(logs)) return null;
+  let latest = null;
+  for (const log of logs) {
+    if (log?.removed || log?.address?.toLowerCase() !== tendiesPoolAddress.toLowerCase() ||
+        log.topics?.[0] !== swapTopic || !/^0x[\da-f]{320}$/i.test(log.data ?? "") ||
+        !/^0x[\da-f]{64}$/i.test(log.blockHash ?? "")) continue;
+    const block = quantity(log.blockNumber);
+    const index = quantity(log.logIndex);
+    if (!Number.isInteger(block) || !Number.isInteger(index) || block < fromBlock || block > toBlock) continue;
+    if (latest && (block < latest.block || (block === latest.block && index <= latest.index))) continue;
+    const sqrtPrice = BigInt("0x" + log.data.slice(130, 194));
+    if (sqrtPrice === 0n || sqrtPrice >= 1n << 160n) continue;
+    // This verified pool has 18-decimal WETH as token0 and 18-decimal TENDIES as token1.
+    // The swap records the post-swap square root of token1/token0 in Q64.96.
+    const value = (2 ** 96 / Number(sqrtPrice)) ** 2;
+    latest = { block, index, value, hash: log.blockHash.toLowerCase() };
+  }
+  return latest;
+}
+
+function candidateWindows(anchors, requestedFrom, requestedTo) {
+  const start = Math.max(requestedFrom, anchors[0].at);
+  const end = Math.min(requestedTo, anchors.at(-1).at);
+  if (end <= start) return [];
+
+  const windows = new Map();
+  for (let index = 0; index < sampleCount; index++) {
+    const target = start + (end - start) * (index + 1) / sampleCount;
+    const next = anchors.findIndex(point => point.at >= target);
+    if (next < 1) continue;
+    const older = anchors[next - 1];
+    const newer = anchors[next];
+    const share = (target - older.at) / (newer.at - older.at);
+    const to = Math.floor(older.number + (newer.number - older.number) * share);
+    windows.set(to, { from: Math.max(0, to - logWindow + 1), to });
+  }
+  return [...windows.values()];
+}
+
+export async function queryTendiesHistory(requestedFrom, requestedTo) {
+  const unavailable = { source: tendiesPoolSource, unit: "WETH", points: [], complete: false };
+  const signal = AbortSignal.timeout(5000);
+  const [chain, latestBlock] = await rpc([{ method: "eth_chainId", params: [] }, blockRequest("latest")], signal);
+  const latest = blockPoint(latestBlock);
+  if (quantity(chain) !== 4663 || !latest || latest.at > requestedTo + 30_000) return unavailable;
+  // Coarse block estimates select candidate windows only. Each returned observation uses
+  // its swap block's verified timestamp. No assumed block interval is shown to the user.
+  const lookback = Math.ceil((latest.at - requestedFrom) / probeBlockTimeMs);
+  const probes = [1, .75, .5, .25].map(fraction =>
+    blockRequest(hex(Math.max(0, latest.number - Math.floor(lookback * fraction)))));
+  const anchors = (await rpc(probes, signal)).map(blockPoint).filter(point =>
+    point && point.at < latest.at && point.number < latest.number);
+  anchors.push(latest);
+  anchors.sort((a, b) => a.at - b.at);
+
+  const windows = candidateWindows(anchors, requestedFrom, requestedTo);
+  const batches = windows.map(({ from, to }) => ({
+    method: "eth_getLogs",
+    params: [{ address: tendiesPoolAddress, topics: [swapTopic], fromBlock: hex(from), toBlock: hex(to) }],
+  }));
+  const logs = await rpc(batches, signal);
+  const swaps = logs.map((rows, index) => latestSwap(rows, windows[index].from, windows[index].to)).filter(Boolean);
+  const numbers = [...new Set(swaps.map(swap => swap.block))];
+  const blocks = await rpc(numbers.map(block => blockRequest(hex(block))), signal);
+  const byBlock = new Map(blocks.map(blockPoint).filter(Boolean).map(point => [point.number, point]));
+
+  const points = [];
+  for (const swap of swaps) {
+    const block = byBlock.get(swap.block);
+    if (block?.hash === swap.hash && block.at >= requestedFrom && block.at <= requestedTo) {
+      points.push({ at: block.at, value: swap.value });
+    }
+  }
+  const complete = anchors[0].at <= requestedFrom && windows.length === sampleCount &&
+    logs.every(Array.isArray) && blocks.every(blockPoint);
+  return { ...unavailable, points, complete };
+}

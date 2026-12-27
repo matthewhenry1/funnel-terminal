@@ -43,3 +43,73 @@ test("Fed wire distinguishes an empty RSS feed from an upstream failure", async 
 test("Fed wire rejects feeds declaring an XML document type", () => {
   assert.throws(() => parseOfficialWire('<!DOCTYPE rss SYSTEM "https://example.com"><rss/>'), /document type/);
 });
+
+const bea = "https://www.bea.gov/news/2026/personal-income-and-outlays-november-2026";
+const original = "https://globalvoices.org/2026/12/24/original-article/";
+const partner = "https://globalvoices.org/2026/12/24/partner-article/";
+
+function rss(items) {
+  return `<rss xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel>${items}</channel></rss>`;
+}
+
+function regionalItem(id, url, title, options = {}) {
+  const { author = "<dc:creator>Example Journalist</dc:creator>", extra = "", body = "Publisher text" } = options;
+  return `<item><title>${title}</title><link>${url}</link>
+    <pubDate>Thu, 24 Dec 2026 07:00:00 +0000</pubDate>${author}
+    <guid isPermaLink="false">https://globalvoices.org/?p=${id}</guid>
+    <category>West Asia &amp; North Africa</category><category>Politics</category>
+    <description><![CDATA[<em>Publisher excerpt.</em>]]></description>
+    <content:encoded><![CDATA[<p class='originally-published'><small>Originally published on
+    <a href='${url}'>Global Voices</a></small></p><p>${body}</p>]]></content:encoded>${extra}</item>`;
+}
+
+test("wire combines publisher records in publication order and preserves attributed original excerpts", async t => {
+  const feed = regionalItem(42, original, "Regional news");
+  const fetch = t.mock.method(globalThis, "fetch", async url => {
+    if (url.includes("federalreserve.gov")) {
+      assert.match(url, /\/press_monetary\.xml$/);
+      return new Response(rss(release(latest, "FOMC statement", "Thu, 10 Dec 2026 19:00:00 GMT")));
+    }
+    if (url.includes("apps.bea.gov")) {
+      return new Response(rss(release(bea, "Personal income and outlays", "Wed, 23 Dec 2026 08:30:00 EST")));
+    }
+    return new Response(rss(feed));
+  });
+
+  const wire = await queryOfficialWire();
+  assert.equal(wire.state, "available");
+  assert.equal(fetch.mock.callCount(), 4);
+  assert.deepEqual(wire.sources, [
+    { id: "fed", name: "Federal Reserve Board", state: "available" },
+    { id: "bea", name: "U.S. Bureau of Economic Analysis", state: "available" },
+    { id: "gv", name: "Global Voices", state: "available" },
+  ]);
+  assert.deepEqual(wire.items.map(item => item.sourceUrl), [original, bea, latest]);
+  assert.deepEqual(wire.items[0], {
+    id: "gv:42", source: "Global Voices", sourceUrl: original,
+    publishedAt: Date.UTC(2026, 11, 24, 7), observedAt: null, category: null,
+    sourceCategory: "West Asia & North Africa", sourceCategories: ["West Asia & North Africa", "Politics"],
+    author: "Example Journalist", title: "Regional news", summary: "Publisher excerpt.",
+    attributionNote: "Publisher excerpt in plain text",
+    license: { name: "CC BY 3.0", url: "https://creativecommons.org/licenses/by/3.0/" }, instruments: [],
+  });
+  assert.equal(wire.items[1].publishedAt, Date.UTC(2026, 11, 23, 13, 30));
+});
+
+test("wire skips outside content and preserves available publishers during a source outage", async t => {
+  const entries = [
+    regionalItem(1, partner, "Partner story", { body: "An edited version is republished here under a content-sharing agreement." }),
+    regionalItem(2, partner, "External source", { extra: '<source url="https://example.com"/>' }),
+    regionalItem(3, partner, "Special terms", { extra: "<copyright>All rights reserved</copyright>" }),
+    regionalItem(4, partner, "Missing byline", { author: "" }),
+    regionalItem(5, original, "Permitted story"),
+  ].join("");
+  t.mock.method(globalThis, "fetch", async url =>
+    url === "https://globalvoices.org/feed/" ? new Response(rss(entries)) :
+      new Response(null, { status: 503 }));
+  const wire = await queryOfficialWire();
+  assert.equal(wire.state, "available");
+  assert.deepEqual(wire.sources.map(source => source.state), ["unavailable", "unavailable", "available"]);
+  assert.deepEqual(wire.items.map(item => item.title), ["Permitted story"]);
+});

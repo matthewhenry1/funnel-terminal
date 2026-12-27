@@ -6,7 +6,7 @@ import { queryOverview } from "../src/overview/fixtures.js";
 
 function request(path, method = "GET") {
   return worker.fetch(new Request("https://example.test" + path, { method }), {
-    ASSETS: { fetch: (request) => new Response(request.method === "HEAD" ? null : "<title>Market Overview</title>") },
+    ASSETS: { fetch: (request) => new Response(request.method === "HEAD" ? null : "<title>Terminal</title>") },
   });
 }
 
@@ -21,7 +21,7 @@ test("unknown routes and writes are rejected", () => {
 });
 
 test("root serves the Overview asset", async () => {
-  assert.match(await request("/").text(), /Market Overview/);
+  assert.match(await request("/").text(), /Terminal/);
   assert.equal(request("/", "HEAD").body, null);
 });
 
@@ -39,4 +39,12 @@ test("Overview snapshots match the shared query through deterministic replay", a
   assert.equal(snapshots[3].launches[0].symbol, "ORBT");
   assert.equal(snapshots[0].quotes.find(({ id }) => id === "TSLA").value, null);
   assert.equal(request("/api/overview?cursor=4", "HEAD").status, 400);
+});
+
+test("history rejects unsupported instruments and ranges at the route boundary", async () => {
+  const unsupportedId = await request("/api/history?id=SPX&range=1D");
+  assert.equal(unsupportedId.status, 400);
+  const unsupportedRange = await request("/api/history?id=TSLA&range=2Y", "HEAD");
+  assert.equal(unsupportedRange.status, 400);
+  assert.equal(unsupportedRange.body, null);
 });

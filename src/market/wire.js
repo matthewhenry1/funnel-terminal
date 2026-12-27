@@ -1,16 +1,21 @@
 import { SaxesParser } from "saxes";
 
-const source = "Federal Reserve Board";
-const feed = "https://www.federalreserve.gov/feeds/press_all.xml";
-const maxBytes = 256 * 1024;
-const fields = new Set(["title", "link", "description", "category", "pubDate"]);
+const maxItems = 30;
+const maxBytes = 512 * 1024;
+const globalVoicesLicense = { name: "CC BY 3.0", url: "https://creativecommons.org/licenses/by/3.0/" };
+const fields = new Map([
+  ["title", "title"], ["link", "link"], ["description", "description"],
+  ["category", "categories"], ["pubDate", "pubDate"], ["guid", "guid"],
+  ["source", "source"], ["copyright", "copyright"], ["license", "license"],
+  ["dc:creator", "author"], ["content:encoded", "body"],
+]);
 const entities = { amp: "&", apos: "'", gt: ">", lt: "<", quot: '"', nbsp: " " };
 
-function plainText(input) {
+function plainText(input = "") {
   return input
     .replace(/&(#x[\da-f]+|#\d+|amp|apos|gt|lt|quot|nbsp);/gi, (match, entity) => {
-      if (!entity.startsWith("#")) return entities[entity] ?? match;
-      const number = entity.slice(1);
+      if (!entity.startsWith("#")) return entities[entity.toLowerCase()] ?? match;
+      const number = entity.slice(1).toLowerCase();
       const codePoint = number.startsWith("x") ? Number.parseInt(number.slice(1), 16) : Number(number);
       return codePoint > 0 && codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : " ";
     })
@@ -18,61 +23,134 @@ function plainText(input) {
     .replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
 }
 
-function itemFromRelease(release) {
-  const link = URL.parse(release.link?.trim() ?? "");
-  const publishedAt = Date.parse(release.pubDate ?? "");
-  const title = plainText(release.title ?? "");
-  if (link?.origin !== "https://www.federalreserve.gov" ||
-    !/^\/newsevents\/pressreleases\/[a-z0-9]+\.htm$/i.test(link.pathname) ||
+function itemFromEntry(entry, publisher) {
+  const link = URL.parse(entry.link?.trim() ?? "");
+  const publishedAt = Date.parse(entry.pubDate ?? "");
+  const title = plainText(entry.title);
+  if (link?.origin !== publisher.origin || !publisher.path.test(link.pathname) ||
     !Number.isFinite(publishedAt) || !title) return null;
 
-  const description = plainText(release.description ?? "");
+  const rights = publisher.rights?.(entry, link);
+  if (rights === null) return null;
+
+  const description = plainText(entry.description);
+  const sourceCategories = [...new Set(entry.categories.map(category => plainText(category)).filter(Boolean))];
+  const sourceUrl = link.origin + link.pathname;
   return {
-    id: "fed:" + link.pathname.slice("/newsevents/pressreleases/".length, -4),
-    source, sourceUrl: link.origin + link.pathname, publishedAt, observedAt: null,
-    category: "Markets", sourceCategory: plainText(release.category ?? ""), title,
-    summary: description && description !== title ? description : null, instruments: [],
+    id: publisher.id + ":" + (rights?.itemId ?? link.pathname.split("/").filter(Boolean).at(-1).replace(/\.htm$/, "")),
+    source: publisher.name, sourceUrl, publishedAt, observedAt: null,
+    category: publisher.category, sourceCategory: sourceCategories[0] ?? "",
+    title, summary: description && description !== title ? description : null, instruments: [],
+    ...(rights?.metadata ?? {}),
+    ...(sourceCategories.length > 1 ? { sourceCategories } : {}),
   };
 }
 
-export function parseOfficialWire(xml) {
+function globalVoicesRights(entry, link) {
+  // Global Voices generally licenses original work as CC BY 3.0. Feed entries
+  // can also be supplied under a partner agreement. Require the feed's
+  // first-party identifiers and exclude explicitly marked outside content.
+  const author = plainText(entry.author);
+  const guid = URL.parse(entry.guid?.trim() ?? "");
+  const itemId = guid?.searchParams.get("p");
+  const originalTag = entry.body?.match(
+    /<p class=["']originally-published["']>\s*<small>Originally published on\s*<a href=["']([^"']+)["']/i,
+  );
+  const originalUrl = URL.parse(originalTag?.[1] ?? "");
+  if (!author || guid?.origin !== link.origin || !/^\d+$/.test(itemId ?? "") ||
+    originalUrl?.origin !== link.origin || originalUrl?.pathname !== link.pathname ||
+    entry.source || entry.hasSourceUrl || entry.copyright || entry.license) return null;
+
+  const notices = plainText(entry.body) + " " + plainText(entry.description);
+  if (/\b(?:republish(?:ed|ing)?|all rights reserved|content[- ](?:sharing|partnership) agreement|used with permission|reproduced with permission)\b/i.test(notices)) {
+    return null;
+  }
+
+  return {
+    itemId,
+    metadata: { author, license: globalVoicesLicense, attributionNote: "Publisher excerpt in plain text" },
+  };
+}
+
+const publishers = [
+  {
+    id: "fed", name: "Federal Reserve Board", origin: "https://www.federalreserve.gov",
+    feeds: ["https://www.federalreserve.gov/feeds/press_monetary.xml"],
+    path: /^\/newsevents\/pressreleases\/monetary[a-z0-9]+\.htm$/i, category: "Markets",
+  },
+  {
+    id: "bea", name: "U.S. Bureau of Economic Analysis", origin: "https://www.bea.gov",
+    feeds: ["https://apps.bea.gov/rss/rss.xml"],
+    path: /^\/news\/\d{4}\/[a-z0-9-]+\/?$/i, category: "Markets",
+  },
+  {
+    id: "gv", name: "Global Voices", origin: "https://globalvoices.org",
+    feeds: [
+      "https://globalvoices.org/feed/",
+      "https://globalvoices.org/-/world/middle-east-north-africa/feed/",
+    ],
+    path: /^\/\d{4}\/\d{2}\/\d{2}\/[^/]+\/$/, category: null, rights: globalVoicesRights,
+  },
+];
+
+function orderedItems(items) {
+  const unique = new Map();
+  for (const item of items) if (!unique.has(item.id)) unique.set(item.id, item);
+  return [...unique.values()]
+    .sort((a, b) => b.publishedAt - a.publishedAt || a.id.localeCompare(b.id))
+    .slice(0, maxItems);
+}
+
+function parseRss(xml, publisher) {
   const parser = new SaxesParser();
   const stack = [];
   const items = new Map();
-  let release;
+  let entry;
+  let fieldText = "";
   let isRss = false;
 
   parser.on("doctype", () => { throw new Error("Unexpected document type in RSS"); });
-  parser.on("opentag", ({ name }) => {
+  parser.on("opentag", ({ name, attributes }) => {
     stack.push(name);
     if (stack.length === 1) isRss = name === "rss";
-    if (isRss && stack.length === 3 && stack[1] === "channel" && name === "item") release = {};
+    if (isRss && stack.length === 3 && stack[1] === "channel" && name === "item") entry = { categories: [] };
+    if (entry && stack.length === 4) {
+      fieldText = "";
+      if (name === "source" && attributes.url) entry.hasSourceUrl = true;
+    }
   });
   const append = value => {
-    const field = stack[3];
-    if (release && fields.has(field)) release[field] = (release[field] ?? "") + value;
+    if (entry && fields.has(stack[3])) fieldText += value;
   };
   parser.on("text", append);
   parser.on("cdata", append);
   parser.on("closetag", () => {
-    if (stack.length === 3 && release) {
-      const item = itemFromRelease(release);
+    if (stack.length === 4 && entry) {
+      const field = fields.get(stack[3]);
+      if (field === "categories") entry.categories.push(fieldText);
+      else if (field) entry[field] = fieldText;
+    }
+    if (stack.length === 3 && entry) {
+      const item = itemFromEntry(entry, publisher);
       if (item && !items.has(item.id)) items.set(item.id, item);
-      release = undefined;
+      entry = undefined;
     }
     stack.pop();
   });
   parser.write(xml).close();
-  if (!isRss) throw new Error("Unexpected press release feed format");
+  if (!isRss) throw new Error("Unexpected news feed format");
+  return orderedItems([...items.values()]);
+}
 
-  return [...items.values()].sort((a, b) => b.publishedAt - a.publishedAt || a.id.localeCompare(b.id)).slice(0, 30);
+export function parseOfficialWire(xml) {
+  return parseRss(xml, publishers[0]);
 }
 
 async function readFeed(response) {
-  if (!response.ok || !response.body) throw new Error("Federal Reserve RSS HTTP " + response.status);
+  if (!response.ok || !response.body) throw new Error("News RSS HTTP " + response.status);
   if (Number(response.headers.get("Content-Length")) > maxBytes) {
     await response.body.cancel();
-    throw new Error("Press release feed exceeds size limit");
+    throw new Error("News feed exceeds size limit");
   }
 
   const reader = response.body.getReader();
@@ -86,7 +164,7 @@ async function readFeed(response) {
       size += value.byteLength;
       if (size > maxBytes) {
         await reader.cancel();
-        throw new Error("Press release feed exceeds size limit");
+        throw new Error("News feed exceeds size limit");
       }
       xml += decoder.decode(value, { stream: true });
     }
@@ -95,15 +173,28 @@ async function readFeed(response) {
   }
 }
 
-export async function queryOfficialWire() {
-  try {
+async function queryPublisher(publisher) {
+  const feeds = await Promise.allSettled(publisher.feeds.map(async feed => {
     const response = await fetch(feed, {
       headers: { Accept: "application/rss+xml, application/xml, text/xml" },
       signal: AbortSignal.timeout(5000),
     });
-    const items = parseOfficialWire(await readFeed(response));
-    return { source, state: "available", retrievedAt: Date.now(), items };
-  } catch {
-    return { source, state: "unavailable", retrievedAt: Date.now(), items: [] };
-  }
+    return parseRss(await readFeed(response), publisher);
+  }));
+  const available = feeds.filter(feed => feed.status === "fulfilled");
+  return {
+    id: publisher.id, name: publisher.name, state: available.length ? "available" : "unavailable",
+    items: available.flatMap(feed => feed.value),
+  };
+}
+
+export async function queryOfficialWire() {
+  const results = await Promise.all(publishers.map(queryPublisher));
+  return {
+    source: "Publisher feeds",
+    state: results.some(result => result.state === "available") ? "available" : "unavailable",
+    retrievedAt: Date.now(),
+    sources: results.map(({ id, name, state }) => ({ id, name, state })),
+    items: orderedItems(results.flatMap(result => result.items)),
+  };
 }

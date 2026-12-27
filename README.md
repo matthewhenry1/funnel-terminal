@@ -10,7 +10,7 @@ The MVP covers 19 core instruments, Robinhood Chain and one chronological newswi
 
 Design a working Overview with representative mock data. Put the interactive chart and wire first. A reader should be able to identify the main market moves, see potentially relevant headlines and tell how fresh the observations are within five seconds.
 
-See [PLAN.md](./PLAN.md) for milestones and [AGENTS.md](./AGENTS.md) for engineering conventions.
+See [PLAN.md](./PLAN.md) for milestones, [DESIGN.md](./DESIGN.md) for the visual system, and [AGENTS.md](./AGENTS.md) for engineering conventions.
 
 ## Local development
 
@@ -34,8 +34,12 @@ every minute.
   against the previous oracle update. Chart points are available oracle rounds.
 - Chainlink reference feeds on BNB Chain cover the seven tracked U.S. equities and spot
   gold. Equity values are oracle references, with the oracle update timestamp.
-- The official wire displays Federal Reserve Board releases and the publisher's summary
-  when the feed includes one.
+- The Wire combines Federal Reserve monetary-policy releases, BEA releases, and licensed
+  Global Voices excerpts with per-publisher attribution and filtering.
+- `GET /api/history?id=TSLA&range=1M` returns timestamped points and requested versus
+  observed coverage. The allowed ranges are `1D`, `1W`, and `1M`. Treasury and WTI charts
+  use daily releases. Tendies charts use actual Uniswap swap observations in WETH per token.
+  Equity, gold, and major crypto history uses sampled oracle observations.
 
 Use Command or Ctrl + K to open ticker search. Arrow keys select a result, Enter opens
 the instrument and Escape closes search. Command or Ctrl + B toggles the sidebar.
