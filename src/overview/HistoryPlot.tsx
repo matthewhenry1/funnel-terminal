@@ -8,10 +8,11 @@ type ChartInstance = { chart: IChartApi } & (
   { type: "line"; series: ISeriesApi<"Line"> } | { type: "candles"; series: ISeriesApi<"Candlestick"> }
 );
 
-export function HistoryPlot({ points, candles, daily, formatPrice, unit, formatTime }: {
+export function HistoryPlot({ points, candles, daily, discrete, formatPrice, unit, formatTime }: {
   points: Observation[];
   candles?: Candle[];
   daily: boolean;
+  discrete?: boolean;
   formatPrice: (price: number) => string;
   unit: string;
   formatTime: (at: number) => string;
@@ -38,7 +39,7 @@ export function HistoryPlot({ points, candles, daily, formatPrice, unit, formatT
       },
       handleScroll: { mouseWheel: false, vertTouchDrag: false },
       handleScale: { mouseWheel: false, pinch: true },
-      timeScale: { timeVisible: !daily, secondsVisible: !daily },
+      timeScale: { timeVisible: !daily, secondsVisible: !daily, lockVisibleTimeRangeOnResize: true },
       rightPriceScale: { scaleMargins: { top: 0.15, bottom: 0.15 } },
     });
     const base = { lastValueVisible: false, priceLineVisible: false };
@@ -85,7 +86,7 @@ export function HistoryPlot({ points, candles, daily, formatPrice, unit, formatT
     const instance = api.current;
     if (!instance) return;
     const { chart, series } = instance;
-    const firstRender = series.data().length === 0;
+    const priorCount = series.data().length;
     series.applyOptions({
       priceFormat: { type: "custom", formatter: formatPrice, minMove: unit === " WETH" ? 0.000000001 : 0.01 },
     });
@@ -93,11 +94,15 @@ export function HistoryPlot({ points, candles, daily, formatPrice, unit, formatT
       instance.series.setData(candles.map(({ at, open, high, low, close }) =>
         ({ time: (at / 1000) as UTCTimestamp, open, high, low, close })));
     } else if (instance.type === "line") {
-      instance.series.applyOptions({ pointMarkersVisible: points.length === 1 });
+      instance.series.applyOptions({
+        pointMarkersVisible: discrete || points.length === 1,
+        lineVisible: !discrete && points.length > 1,
+      });
       instance.series.setData(points.map(point => ({ time: (point.at / 1000) as UTCTimestamp, value: point.value })));
     }
-    if (firstRender) chart.timeScale().fitContent();
-  }, [daily, points, candles, formatPrice, unit]);
+    if (points.length === 1) chart.timeScale().setVisibleLogicalRange({ from: -1, to: 1 });
+    else if (priorCount <= 1) chart.timeScale().fitContent();
+  }, [daily, discrete, points, candles, formatPrice, unit]);
 
   function inspect(point: Observation) {
     setInspectedAt(point.at);

@@ -11,7 +11,7 @@ import { queryFreshCompanyValuations } from "./market/company-valuations.js";
 
 async function marketData(request, context, env) {
   const cache = globalThis.caches?.default;
-  const key = new Request(new URL("/api/market-data?schema=13&equities=" + massiveEnabled(env), request.url));
+  const key = new Request(new URL("/api/market-data?schema=14&equities=" + massiveEnabled(env), request.url));
   const cached = await cache?.match(key);
   if (cached) return cached;
 
@@ -104,9 +104,9 @@ async function discoveryNews(request, context) {
 async function companyValuations(request, context, companyId) {
   const filter = companyId ?? "";
   if (filter && !["anthropic", "openai", "stripe"].includes(filter)) {
-    return Response.json({ valuations: [], sharePrices: [] });
+    return Response.json({ valuations: [], sharePrices: [], sharePriceHistory: [] });
   }
-  const key = new Request(new URL("/api/company-valuations?schema=2&company=" + filter, request.url));
+  const key = new Request(new URL("/api/company-valuations?schema=3&company=" + filter, request.url));
   const cache = globalThis.caches?.default;
   const saved = await cache?.match(key).catch(() => undefined);
   if (saved) return saved;

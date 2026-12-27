@@ -42,8 +42,9 @@ test("company valuations keep issuer disclosures and dated fund marks distinct",
   const openAi = await (await request("/api/company-valuations?company=openai")).json();
   assert.equal(openAi.sharePrices[0].sharePriceUsd, 992.06);
   assert.equal(openAi.sharePrices[0].asOf, "2026-12-24");
+  assert.deepEqual(openAi.sharePriceHistory.map(mark => mark.sharePriceUsd), [678.11, 979.93, 992.06]);
   assert.deepEqual(await (await request("/api/company-valuations?company=unknown")).json(),
-    { valuations: [], sharePrices: [] });
+    { valuations: [], sharePrices: [], sharePriceHistory: [] });
 });
 
 test("Overview snapshots match the shared query through deterministic replay", async () => {

@@ -92,6 +92,12 @@ async function queryReferences(ids, addresses, primary, fallback, chainId) {
   const latest = new Map(ids.map(id => [id, roundData(results.get(id), retrievedAt, decimals.get(id))]));
   const historicalRequests = [...latest].flatMap(([id, data]) => data ? priorRequests(addresses[id], id, data.round) : []);
   const history = historicalRequests.length ? await rpc(endpoint, historicalRequests).catch(() => new Map()) : new Map();
+  const missingHistory = historicalRequests.filter(request => !history.has(request.id));
+  if (missingHistory.length) {
+    const alternate = endpoint === primary ? fallback : primary;
+    const recovered = await rpc(alternate, missingHistory).catch(() => new Map());
+    for (const [id, result] of recovered) history.set(id, result);
+  }
 
   return ids.map(id => {
     const gold = id === "XAU";

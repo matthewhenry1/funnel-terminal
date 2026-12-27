@@ -22,6 +22,15 @@ const stripeHolding = {
   sourceUrl: "https://www.sec.gov/Archives/edgar/data/754510/000003540226008426/QTLY_2611_20261031.htm",
 };
 
+const priorHoldings = [
+  { ...openAiHolding, asOf: "2026-07-31", positionValueUsd: 172_563_178.42,
+    sourceUrl: "https://www.sec.gov/Archives/edgar/data/1579982/000094040026037955/xslFormNPORT-P_X01/primary_doc.xml" },
+  { ...openAiHolding, asOf: "2026-10-31", positionValueUsd: 249_369_583,
+    sourceUrl: "https://www.sec.gov/Archives/edgar/data/1579982/000094040026050953/538546ARK113026.htm" },
+  { ...stripeHolding, asOf: "2026-04-30", positionValueUsd: 1_253_700,
+    sourceUrl: "https://www.sec.gov/Archives/edgar/data/754510/000003540226004168/QTLY_2611_20260430.htm" },
+];
+
 async function readOpenAiHolding() {
   const response = await fetch(arkHoldingsUrl, { signal: AbortSignal.timeout(2500) });
   if (!response.ok) return openAiHolding;
@@ -75,15 +84,19 @@ const issuerValuations = [
 ];
 
 export function queryCompanyValuations(companyId, openAi = openAiHolding) {
+  const marks = [...priorHoldings, openAiHolding, openAi, stripeHolding]
+    .filter(holding => !companyId || holding.companyId === companyId)
+    .map(holding => ({
+      ...holding, basis: "fund_fair_value",
+      sharePriceUsd: Math.round(holding.positionValueUsd / holding.shares * 100) / 100,
+    }));
+  const history = [...new Map(marks.map(mark => [mark.companyId + ":" + mark.asOf, mark])).values()]
+    .sort((a, b) => a.asOf.localeCompare(b.asOf));
   return {
     valuations: issuerValuations.filter(item => !companyId || item.companyId === companyId)
       .map(item => ({ ...item, pricingSources: priceSources[item.companyId] ?? [] })),
-    sharePrices: [openAi, stripeHolding]
-      .filter(holding => !companyId || holding.companyId === companyId)
-      .map(holding => ({
-        ...holding, basis: "fund_fair_value",
-        sharePriceUsd: Math.round(holding.positionValueUsd / holding.shares * 100) / 100,
-      })),
+    sharePrices: ["openai", "stripe"].flatMap(id => history.findLast(mark => mark.companyId === id) ?? []),
+    sharePriceHistory: history,
   };
 }
 

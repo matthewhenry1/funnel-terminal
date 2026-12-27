@@ -53,18 +53,20 @@ function buildServer(services, era) {
     server.registerTool(name, { description, inputSchema, outputSchema, annotations }, async args => structured(await run(args)));
   }
 
-  register("get_company_valuations", "Dated issuer funding or tender valuations and fund-reported fair-value marks for specific share classes.",
+  const sharePrice = z.strictObject({
+    companyId: z.string(), shareClass: z.string(), shares: z.number().positive(),
+    positionValueUsd: z.number().positive(), asOf: z.iso.date(), basis: z.literal("fund_fair_value"),
+    sharePriceUsd: z.number().positive(), source: z.string(), sourceUrl: z.url(),
+  });
+  register("get_company_valuations", "Dated issuer funding or tender valuations and historical fund fair-value marks for specific share classes.",
     z.strictObject({ companyId: z.enum(["anthropic", "openai", "stripe"]).optional() }),
     z.strictObject({ valuations: z.array(z.strictObject({
       id: z.string(), companyId: z.string(), company: z.string(), symbol: z.string().optional(),
       publishedOn: z.iso.date(), basis: z.enum(["funding_post_money", "employee_tender_implied"]),
       valuationUsd: z.number().positive(), sharePriceUsd: z.null(), sourceUrl: z.url(),
       pricingSources: z.array(z.strictObject({ name: z.string(), url: z.url() })),
-    })), sharePrices: z.array(z.strictObject({
-      companyId: z.string(), shareClass: z.string(), shares: z.number().positive(),
-      positionValueUsd: z.number().positive(), asOf: z.iso.date(), basis: z.literal("fund_fair_value"),
-      sharePriceUsd: z.number().positive(), source: z.string(), sourceUrl: z.url(),
-    })) }), ({ companyId }) => (services.companyValuations ?? queryCompanyValuations)(companyId));
+    })), sharePrices: z.array(sharePrice), sharePriceHistory: z.array(sharePrice) }),
+    ({ companyId }) => (services.companyValuations ?? queryCompanyValuations)(companyId));
   register("get_market_overview", "Latest macro quotes, tracked instruments and permitted publisher wire records. Pass trackedIds to use your own watchlist.",
     z.strictObject({ trackedIds: schemas.instrumentIds.optional() }), schemas.overview, query.overview);
   register("search_instruments", "Find supported symbols and names, including explicit connected-feed coverage.",

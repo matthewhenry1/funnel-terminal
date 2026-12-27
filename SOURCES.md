@@ -21,3 +21,5 @@ Bind an entitled `MASSIVE_API_KEY` as a Cloudflare Worker secret after confirmin
 ## Private per-share prices
 
 Prefer the most recent verified secondary trade with a timestamp, venue and share class. Keep bids, asks, tender prices and modeled daily estimates identifiable by their basis. An indicative price can be useful when trades are sparse. Pair it with the latest trade when both are available. Show company valuation independently of per-share observations and use the marketplace's data agreement for ongoing distribution.
+
+The browser and `get_company_valuations.sharePriceHistory` use dated fund marks. OpenAI uses the same ARK Innovation ETF Series C preferred position across its filings and latest holdings file. Stripe uses Fidelity Series Blue Chip Growth Fund common-stock marks. The charts plot only disclosed observations.

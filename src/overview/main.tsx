@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { cloudflarePublishedClose, publishedCloseSource } from "../market/published-equity-close.js";
@@ -88,7 +89,9 @@ function compareChange(a: Quote, b: Quote) {
 
 function Change({ quote }: { quote: Quote }) {
   const { change, changeUnit } = quote;
-  if (change === null) return <span className="muted">—</span>;
+  if (change === null) return <span className="muted" title={quote.disclosure
+    ? "No trading-session change for a fund mark" : "Comparison observation unavailable"}>—</span>;
+  if (change === 0) return <span className="muted">{changeUnit === "bp" ? "0 bp" : "0.00%"}</span>;
   const digits = changeUnit === "bp" ? 0 : 2;
   return <span className={change >= 0 ? "up" : "down"}>
     {change >= 0 ? "+" : "−"}{Math.abs(change).toFixed(digits)}{changeUnit === "bp" ? " bp" : "%"}
@@ -117,6 +120,7 @@ type History = {
 };
 
 const dailyHistory = new Set(["US10Y", "WTI"]);
+const recentWindow = { "1D": 1, "1W": 7, "1M": 31, ALL: Infinity };
 
 function historyKey(id: string, range: ChartRange) {
   return `terminal-history-v1:${id}:${range}`;
@@ -134,6 +138,44 @@ function savedHistory(id: string, range: ChartRange | null, unit: string): Histo
     // Storage may be disabled or contain an older record.
   }
   return null;
+}
+
+function recentHistoryPreview(quote: Quote, range: ChartRange, unit: string, isTendies: boolean) {
+  const cutoff = Date.now() - recentWindow[range] * 86_400_000;
+  const recent = isTendies ? [] : quote.points.filter(point => point.at >= cutoff);
+  return chartRanges.filter(candidate => recentWindow[candidate] > recentWindow[range])
+    .reduce((best, candidate) => {
+      const points = savedHistory(quote.id, candidate, unit)?.points.filter(point => point.at >= cutoff) ?? [];
+      return points.length > best.length ? points : best;
+    }, recent);
+}
+
+function ChartRanges({ range, ranges, recent, onSelect }: {
+  range: ChartRange | null; ranges: readonly ChartRange[]; recent?: boolean;
+  onSelect: (range: ChartRange | null) => void;
+}) {
+  return <div className="chart-ranges" role="group" aria-label="Chart range">
+    {recent && <button type="button" aria-pressed={range === null} onClick={() => onSelect(null)}>Recent</button>}
+    {ranges.map(item => <button key={item} type="button" aria-pressed={range === item}
+      title={item === "ALL" ? "All available history" : undefined}
+      onClick={() => onSelect(item)}>{item === "ALL" ? "All" : item}</button>)}
+  </div>;
+}
+
+function ChartSource({ children }: { children: ReactNode }) {
+  return <details className="chart-source" onKeyDown={event => {
+    if (event.key !== "Escape" || !event.currentTarget.open) return;
+    event.stopPropagation();
+    event.currentTarget.open = false;
+    event.currentTarget.querySelector("summary")?.focus();
+  }}>
+    <summary title="Data source">
+      <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+        <circle cx="10" cy="10" r="7.2"/><path d="M10 9v4M10 6.6h.01" strokeLinecap="round"/>
+      </svg><span className="visually-hidden">Data source</span>
+    </summary>
+    <dl>{children}</dl>
+  </details>;
 }
 
 function Chart({ quote }: { quote: Quote }) {
@@ -220,11 +262,12 @@ function Chart({ quote }: { quote: Quote }) {
   }
 
   const current = history !== "error" && history?.id === quote.id && history.range === range ? history : null;
-  const preview = range !== null && !current?.points.length && !isTendies &&
-    (history === null || history === "error") && quote.points.length > 0;
-  const points = !range || preview ? quote.points : current?.points ?? [];
+  const previewPoints = range && (history === null || history === "error")
+    ? recentHistoryPreview(quote, range, unit, isTendies) : [];
+  const preview = previewPoints.length > 0;
+  const points = !range ? quote.points : preview ? previewPoints : current?.points ?? [];
   const coverage = current?.coverage;
-  const chartUnit = current?.unit ?? quote.unit;
+  const chartUnit = current?.unit ?? (range ? unit : quote.unit);
   const compactPrice = quote.id === tendies.id;
   const formatPrice = useCallback((amount: number) => chartUnit === "WETH" || compactPrice
     ? tokenPrice.format(amount) : chartUnit === "%" ? number.format(amount) + "%" : number.format(amount),
@@ -233,11 +276,12 @@ function Chart({ quote }: { quote: Quote }) {
   const unavailable = history === "error" || current?.emptyReason === "feed";
   const statusMessage = isTendies ? "TENDIES / WETH" : daily ? "Daily observations" : null;
   const rangeLabel = range === "ALL" ? "full" : range;
-  const activity = refreshing ? (waiting ? "Still waiting for history…" : `Loading ${rangeLabel} history…`) : null;
+  const activity = refreshing ? (waiting && points.length ? "Refreshing…" : `Loading ${rangeLabel} history…`) : null;
   const partialMessage = preview ? "Recent preview" :
     current?.retainedAt || (refreshFailed && points.length && range) ? "Last-known history" :
       refreshing && current?.points.length ? "Saved history" :
-        current?.state === "partial" ? "Partial history" : null;
+        current?.points.length === 1 ? "1 observation in this range" :
+          current?.state === "partial" ? "Partial history" : null;
   const canRetry = !refreshing && (unavailable || refreshFailed);
   const basis = current?.kind === "candles" ? "Split-adjusted trade bars. May include extended-hours trading." :
     current?.kind === "swap" ? "Pool price after sampled swaps, in WETH per TENDIES." :
@@ -248,41 +292,23 @@ function Chart({ quote }: { quote: Quote }) {
   return <div className="chart">
     {supported && <div className="chart-toolbar">
       <span className="chart-status" role="status">
-        {[statusMessage, partialMessage, points.length > 0 ? activity : null].filter(Boolean).join(" · ")}
+        {[statusMessage, partialMessage, points.length > 0 && !current?.points.length ? activity : null].filter(Boolean).join(" · ")}
       </span>
       <div className="chart-actions">
-        <div className="chart-ranges" role="group" aria-label="Chart range">
-          {!isTendies && <button type="button" aria-pressed={range === null} onClick={() => selectRange(null)}>Recent</button>}
-          {chartRanges.map(item => <button key={item} type="button" aria-pressed={range === item}
-            title={item === "ALL" ? "All available history" : undefined}
-            onClick={() => selectRange(item)}>{item === "ALL" ? "All" : item}</button>)}
-        </div>
-        <details className="chart-source"
-          onKeyDown={event => {
-            if (event.key !== "Escape" || !event.currentTarget.open) return;
-            event.stopPropagation();
-            event.currentTarget.open = false;
-            event.currentTarget.querySelector("summary")?.focus();
-          }}>
-          <summary title="Data source">
-            <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
-              <circle cx="10" cy="10" r="7.2"/><path d="M10 9v4M10 6.6h.01" strokeLinecap="round"/>
-            </svg><span className="visually-hidden">Data source</span>
-          </summary>
-          <dl>
-            {quote.source && <div><dt>Quote provider</dt><dd>{quote.source}</dd></div>}
-            {quote.source && <div><dt>Latest quote</dt><dd>{observationLabel(quote)}</dd></div>}
-            {quote.comparison && <div><dt>Comparison</dt><dd>{quote.comparison}</dd></div>}
-            {current?.source && <div><dt>History provider</dt><dd>{current.sourceUrl
-              ? <a href={current.sourceUrl} target="_blank" rel="noreferrer">{current.source}</a> : current.source}</dd></div>}
-            {basis && <div><dt>History basis</dt><dd>{basis}</dd></div>}
-            {coverage?.observedFrom != null && coverage.observedTo != null && <div><dt>History dates</dt><dd>
-              {date.format(coverage.observedFrom)}{coverage.observedTo !== coverage.observedFrom && " – " + date.format(coverage.observedTo)}
-            </dd></div>}
-            {current?.retainedAt && <div><dt>Stored through</dt><dd>{dateStamp(current.retainedAt)}</dd></div>}
-            <div><dt>Chart library</dt><dd>TradingView Lightweight Charts™ · Copyright © 2025 TradingView, Inc.</dd></div>
-          </dl>
-        </details>
+        <ChartRanges range={range} ranges={chartRanges} recent={!isTendies} onSelect={selectRange}/>
+        <ChartSource>
+          {quote.source && <div><dt>Quote provider</dt><dd>{quote.source}</dd></div>}
+          {quote.source && <div><dt>Latest quote</dt><dd>{observationLabel(quote)}</dd></div>}
+          {quote.comparison && <div><dt>Comparison</dt><dd>{quote.comparison}</dd></div>}
+          {current?.source && <div><dt>History provider</dt><dd>{current.sourceUrl
+            ? <a href={current.sourceUrl} target="_blank" rel="noreferrer">{current.source}</a> : current.source}</dd></div>}
+          {basis && <div><dt>History basis</dt><dd>{basis}</dd></div>}
+          {coverage?.observedFrom != null && coverage.observedTo != null && <div><dt>History dates</dt><dd>
+            {date.format(coverage.observedFrom)}{coverage.observedTo !== coverage.observedFrom && " – " + date.format(coverage.observedTo)}
+          </dd></div>}
+          {current?.retainedAt && <div><dt>Stored through</dt><dd>{dateStamp(current.retainedAt)}</dd></div>}
+          <div><dt>Chart library</dt><dd>TradingView Lightweight Charts™ · Copyright © 2025 TradingView, Inc.</dd></div>
+        </ChartSource>
       </div>
     </div>}
     <div className="chart-viewport" key={preview ? "preview" : range ?? "recent"}>
@@ -314,7 +340,11 @@ function Sparkline({ quote }: { quote: Quote }) {
   </svg>;
 }
 
-function CloudflareChart({ theme }: { theme: string }) {
+const widgetPeriods = { "1D": "1d|1", "1W": "1w|15", "1M": "1m|30", ALL: "all|1M" };
+const widgetUrl = "https://www.tradingview.com/symbols/NYSE-NET/";
+
+function CloudflareChart({ quote, theme }: { quote: Quote; theme: string }) {
+  const [range, setRange] = useState<ChartRange>("1W");
   const [dark, setDark] = useState(() => window.matchMedia("(prefers-color-scheme: dark)").matches);
   useEffect(() => {
     const system = window.matchMedia("(prefers-color-scheme: dark)");
@@ -322,16 +352,57 @@ function CloudflareChart({ theme }: { theme: string }) {
     system.addEventListener("change", update);
     return () => system.removeEventListener("change", update);
   }, []);
+  const darkChart = theme === "dark" || (theme === "system" && dark);
   const options = {
-    symbols: [["Cloudflare", "NYSE:NET|1M"]],
-    width: "100%", height: "100%", locale: "en", isTransparent: true,
-    colorTheme: theme === "dark" || (theme === "system" && dark) ? "dark" : "light",
+    symbols: [["Cloudflare", "NYSE:NET"]],
+    dateRanges: [widgetPeriods[range]],
+    width: "100%", height: "100%", locale: "en", chartOnly: true, noTimeScale: false,
+    isTransparent: false, hideDateRanges: true, chartType: "line",
+    colorTheme: darkChart ? "dark" : "light",
+    backgroundColor: darkChart ? "#212734" : "#fcfdff",
+    lineColor: darkChart ? "#d5dfef" : "#4d5e78",
+    fontColor: darkChart ? "#b9c3d6" : "#535f74",
+    gridLineColor: darkChart ? "#343e4f" : "#e9edf4",
   };
-  return <div className="external-chart">
-    <iframe title="Cloudflare NYSE price history on TradingView" loading="lazy"
-      src={"https://www.tradingview-widget.com/embed-widget/symbol-overview/?locale=en#" +
-        encodeURIComponent(JSON.stringify(options))}/>
-    <a href="https://www.tradingview.com/symbols/NYSE-NET/">NET chart by TradingView</a>
+  return <div className="chart">
+    <div className="chart-toolbar">
+      <span className="chart-status">NYSE history</span>
+      <div className="chart-actions">
+        <ChartRanges range={range} ranges={chartRanges} onSelect={next => next && setRange(next)}/>
+        <ChartSource>
+          <div><dt>Quote</dt><dd><a href={quote.sourceUrl}>Reported close</a></dd></div>
+          <div><dt>History</dt><dd><a href={widgetUrl}>TradingView</a> · Delayed</dd></div>
+        </ChartSource>
+      </div>
+    </div>
+    <div className="chart-viewport">
+      <div className="chart-readout"><strong>{value(quote)} USD</strong><span>
+        {quote.observation?.observedAt != null ? "Close · " + date.format(quote.observation.observedAt) : "Reported close"}
+      </span></div>
+      <iframe key={range + ":" + darkChart} className="chart-body external-chart" title="Cloudflare NYSE price history on TradingView"
+        src={"https://www.tradingview-widget.com/embed-widget/symbol-overview/?locale=en#" +
+          encodeURIComponent(JSON.stringify(options))}/>
+      <div className="external-chart-credit"><a href={widgetUrl}>Chart by TradingView</a></div>
+    </div>
+  </div>;
+}
+
+function PrivateChart({ marks }: { marks: typeof privatePricing.sharePriceHistory }) {
+  const points = marks.map(mark => ({ at: Date.parse(mark.asOf), value: mark.sharePriceUsd }));
+  return <div className="chart">
+    <div className="chart-toolbar">
+      <span className="chart-status">Fund marks · {marks.at(-1)?.shareClass}</span>
+      <div className="chart-actions">
+        <ChartSource>
+          {marks.map(mark => <div key={mark.asOf}>
+            <dt>{date.format(new Date(mark.asOf))}</dt><dd><a href={mark.sourceUrl}>{mark.source}</a></dd>
+          </div>)}
+        </ChartSource>
+      </div>
+    </div>
+    <div className="chart-viewport">
+      <HistoryPlot points={points} daily discrete unit=" USD per share" formatPrice={number.format} formatTime={date.format}/>
+    </div>
   </div>;
 }
 
@@ -342,12 +413,12 @@ function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem("terminal-watchlist") !== "below");
   const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl ";
-  const [sharePrices, setSharePrices] = useState(privatePricing.sharePrices);
+  const [pricing, setPricing] = useState(privatePricing);
   const [live, setLive] = useState<LiveQuote[] | null>(null);
   const quotes = [...instruments, tendies, ...privateCompanies].map<Quote>(item => {
     const result = live?.find(entry => entry.id === item.id) ?? (item.id === "NET" ? cloudflarePublishedClose() : undefined);
     const source = result?.source ?? providers[item.id];
-    return { ...item, shareMark: sharePrices.find(mark => mark.companyId === item.id), value: null, change: null, changeUnit: item.unit === "%" ? "bp" : "%",
+    return { ...item, shareMark: pricing.sharePrices.find(mark => mark.companyId === item.id), value: null, change: null, changeUnit: item.unit === "%" ? "bp" : "%",
       comparison: "", observation: null, points: [], source,
       state: source ? (live ? "unavailable" : "loading") : "unconnected", ...result };
   });
@@ -362,7 +433,8 @@ function App() {
     fetch("/api/company-valuations", { signal: controller.signal }).then(async response => {
       if (!response.ok) return;
       const result: typeof privatePricing = await response.json();
-      if (!controller.signal.aborted && Array.isArray(result.sharePrices)) setSharePrices(result.sharePrices);
+      if (!controller.signal.aborted && Array.isArray(result.sharePrices) &&
+          Array.isArray(result.sharePriceHistory)) setPricing(result);
     }).catch(() => {});
     return () => controller.abort();
   }, []);
@@ -379,9 +451,16 @@ function App() {
         if (!controller.signal.aborted) {
           setOfficialWire(data.wire ?? { source: "Federal Reserve", state: "unavailable", items: [] });
           setLive(previous => (data.quotes as LiveQuote[]).map(entry => {
-            if (entry.state !== "unavailable") return entry;
             const last = previous?.find(item => item.id === entry.id);
-            return last?.observation ? { ...last, observation: { ...last.observation, isStale: true } } : entry;
+            if (entry.state === "unavailable" && last?.observation) {
+              return { ...last, observation: { ...last.observation, isStale: true } };
+            }
+            if (entry.change === null && last?.change != null && entry.observation &&
+                last.observation?.observedAt === entry.observation.observedAt && last.value === entry.value &&
+                last.source === entry.source && last.comparison === entry.comparison) {
+              return { ...entry, change: last.change, points: last.points };
+            }
+            return entry;
           }));
         }
       } catch {
@@ -513,11 +592,9 @@ function App() {
             </div>
             {disclosure ? <div className="valuation">
               {shareMark && <>
-                <div className="quote"><strong>{number.format(shareMark.sharePriceUsd)}</strong><span>USD per share</span></div>
-                <p className="private-mark-source">
-                  <a href={shareMark.sourceUrl}>{shareMark.source} fair-value mark</a> · {shareMark.shareClass} ·{" "}
-                  <time dateTime={shareMark.asOf}>{date.format(new Date(shareMark.asOf))}</time>
-                </p>
+                <div className="quote"><strong>{number.format(shareMark.sharePriceUsd)}</strong><span>USD per share</span>
+                  <span className="muted">Fund mark</span></div>
+                <PrivateChart marks={pricing.sharePriceHistory.filter(mark => mark.companyId === quote.id)}/>
               </>}
               <div className={shareMark ? "private-valuation-value" : "quote"}><strong>{valuationLabel(disclosure.valuationUsd)}</strong>{!shareMark && <span>USD</span>}</div>
               <p>{disclosure.basis === "funding_post_money" ? "Post-money funding valuation" : "Implied employee tender valuation"}</p>
@@ -541,12 +618,8 @@ function App() {
                 <dd>{quote.market?.volume24h == null ? "—" : usd.format(quote.market.volume24h)}</dd></div>
               <div className="contract-detail"><dt>Contract</dt><dd><code>{tendies.contract}</code></dd></div>
             </dl>}
-            {reportedClose ? <>
-              <p className="instrument-no-feed"><a href={quote.sourceUrl}>Reported close</a> ·{" "}
-                {quote.observation?.observedAt != null && date.format(quote.observation.observedAt)}
-              </p>
-              <CloudflareChart theme={theme}/>
-            </> : <Chart quote={quote}/>}
+            {reportedClose ? <CloudflareChart quote={quote} theme={theme}/> : <Chart quote={quote}/>}
+
             </>}
             {hasCompanyNews(quote.id) && <CompanyNews id={quote.id}/>}
           </section>
@@ -556,7 +629,7 @@ function App() {
               item.disclosure ? valuationLabel(item.disclosure.valuationUsd) : value(item)}
             renderLabel={item => item.shareMark ? "Fund mark" :
               item.source === publishedCloseSource && item.observation?.observedAt != null ?
-                `Close · ${date.format(item.observation.observedAt)}` : undefined} renderChange={item => <Change quote={item}/>}
+                `Close · ${date.format(item.observation.observedAt).split(" ").slice(0, 2).join(" ")}` : undefined} renderChange={item => <Change quote={item}/>}
             renderTrend={item => <Sparkline quote={item}/>}/>
           <aside className="sidebar" id="wire-panel" aria-label="Market context" tabIndex={-1}>
             <Wire official={officialWire}/>

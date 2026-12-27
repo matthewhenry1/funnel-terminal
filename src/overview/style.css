@@ -72,9 +72,8 @@ small { color: var(--muted); font-size: 11px; }
   position: sticky;
   top: 0;
   z-index: 2;
-  background: linear-gradient(to bottom,
-    color-mix(in srgb, var(--bg) 67%, transparent),
-    color-mix(in srgb, var(--bg) 41%, transparent) 64%, transparent);
+  background: color-mix(in srgb, var(--bg) 94%, transparent);
+  backdrop-filter: blur(16px);
 }
 .bar-inner {
   max-width: 1720px;
@@ -760,8 +759,7 @@ tbody small { display: block; font-weight: 400; }
 .private-pricing h3 { margin: 0; font-size: 12px; }
 .private-pricing a { color: var(--accent); font-size: 12px; text-underline-offset: .18em; }
 
-.private-mark-source a, .instrument-no-feed a, .external-chart a { color: var(--accent); text-underline-offset: .18em; }
+.external-chart-credit a { color: var(--muted); text-underline-offset: .18em; font-size: 11px; }
 .private-valuation-value { margin-top: 14px; font-size: 20px; }
-.external-chart { margin-top: 12px; }
-.external-chart iframe { display: block; width: 100%; height: clamp(260px, 28vw, 360px); border: 0; }
-.external-chart a { font-size: 11px; }
+.external-chart { display: block; width: 100%; height: 100%; border: 0; background: var(--panel); }
+.external-chart-credit { padding-top: 4px; }

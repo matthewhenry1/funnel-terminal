@@ -14,10 +14,11 @@ const sample = (round, price, secondsOld) => {
 test("BNB references cover all exact stocks and gold, preserving actual rounds and units", async t => {
   assert.deepEqual(equityReferenceIds, ["AAPL", "AMZN", "GOOGL", "META", "MSFT", "NVDA", "TSLA", "XAU"]);
   t.mock.method(Date, "now", () => now);
-  t.mock.method(globalThis, "fetch", async (_url, options) => {
+  t.mock.method(globalThis, "fetch", async (url, options) => {
     const requests = JSON.parse(options.body);
     return Response.json(requests.map(({ id }) => {
       if (id === "MSFT") return { id, error: { message: "unavailable" } };
+      if (id === "AAPL:1" && url.includes("publicnode")) return { id, error: { message: "rate limited" } };
       let result = id.endsWith(":decimals") ? "0x" + word(8) : sample(phase + 5n, 200, id === "XAU" ? 1500 : 1);
       if (id.endsWith(":1")) result = sample(phase + 4n, 160, 2000);
       if (id.endsWith(":2")) result = sample(phase + 3n, 152, 2050);
@@ -50,7 +51,7 @@ test("reference source falls back for an unavailable RPC and keeps latest when h
     })));
   });
   const [quote] = await queryEquityReferences();
-  assert.equal(fetch.mock.callCount(), 3);
+  assert.equal(fetch.mock.callCount(), 4);
   assert.equal(quote.state, "available");
   assert.equal(quote.change, null);
   assert.deepEqual(quote.points, [{ at: now - 2000, value: 200 }]);

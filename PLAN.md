@@ -76,7 +76,7 @@ The browser and MCP use shared market, history and Wire queries. The deployed re
 | `search_instruments` | Supported symbols and names, including proxy identity |
 | `get_quotes` | One or many instrument IDs with units and freshness |
 | `get_history` | Source-backed observations across 1D, 1W, 1M and All |
-| `get_company_valuations` | Dated issuer funding and tender valuations, plus separately sourced fair-value marks by share class |
+| `get_company_valuations` | Dated issuer funding and tender valuations, plus current and historical fund fair-value marks by share class |
 | `get_candles` | Instrument, time range and interval with venue, observed coverage, units and partial-bar status |
 | `get_movers` | Tracked gainers and losers over a defined window |
 | `get_news` | Chronological records filtered by publisher, time or explicit source-provided categories and instrument IDs |
