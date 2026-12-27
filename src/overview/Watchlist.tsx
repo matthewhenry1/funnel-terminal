@@ -141,6 +141,7 @@ export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, c
         <option value="manual">Manual</option><option value="symbol">Symbol</option><option value="change">Change</option>
       </select></label>
     </div>
+    {sort === "change" && <p className="watch-sort-note">Comparison periods vary by instrument.</p>}
     <p id="watchlist-reorder-help" className="visually-hidden">Drag to reorder, press Alt and an arrow key, or open move options.</p>
     <p className="visually-hidden" role="status" aria-live="polite">{announcement}</p>
     <div className="watchlist-scroll" ref={scrollArea}>

@@ -550,6 +550,7 @@ main {
 summary { cursor: pointer; font-weight: 570; font-size: 12px; }
 details p { margin-block: 7px; color: var(--muted); font-size: 12px; }
 .empty { padding: 14px; color: var(--muted); }
+.watch-sort-note { padding: 0 var(--gutter) 8px; color: var(--muted); font-size: 11px; }
 .watchlist table { width: 100%; border-collapse: collapse; }
 .watchlist thead { background: var(--panel); }
 th, td { padding: 4px 8px; text-align: right; white-space: nowrap; }
@@ -647,6 +648,7 @@ tbody small { display: block; font-weight: 400; }
   .watchlist :is(th, td) { padding: 4px 7px; }
   .watchlist :is(th, td):nth-child(3) { padding-right: 9px; }
   .watchlist thead { position: sticky; top: 0; z-index: 2; }
+  .watchlist tbody .watch-change-group th { padding-inline-start: var(--gutter); }
   .watchlist .watch-select small { overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
   .watchlist .trend { display: none; }
   .wire-update { top: 0; }

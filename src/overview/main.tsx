@@ -82,10 +82,17 @@ function observationLabel(quote: Quote) {
 }
 const providers: Record<string, string> = liveSources;
 
+const watchlistGroups = ["Equities", "Crypto", "Private"] as const;
+function watchlistGroup(quote: Quote) {
+  if (quote.group === "private" || quote.id === "ANT") return "Private";
+  return quote.group === "crypto" ? "Crypto" : "Equities";
+}
+
 function compareChange(a: Quote, b: Quote) {
+  const groupOrder = watchlistGroups.indexOf(watchlistGroup(a)) - watchlistGroups.indexOf(watchlistGroup(b));
+  if (groupOrder) return groupOrder;
   if (a.change === null || b.change === null) return Number(a.change === null) - Number(b.change === null);
-  const basis = a.changeUnit.localeCompare(b.changeUnit) || a.comparison.localeCompare(b.comparison);
-  return basis || b.change - a.change;
+  return a.changeUnit.localeCompare(b.changeUnit) || b.change - a.change;
 }
 
 function Change({ quote }: { quote: Quote }) {
@@ -754,12 +761,14 @@ function App() {
             {hasCompanyNews(quote.id) && <CompanyNews id={quote.id}/>}
           </section>
           <Watchlist items={tracked} selectedId={instrument} compareChange={compareChange}
-            changeGroup={item => item.change === null ? "Change unavailable" :
-              (item.comparison || "Comparison period unavailable") + " · " + item.changeUnit}
+            changeGroup={watchlistGroup}
             onSelect={(id, moveFocus) => moveFocus || !sidebarOpen ? focusInstrument(id) : setInstrument(id)}
             renderPrice={item => item.shareMark ? number.format(item.shareMark.sharePriceUsd) :
               item.disclosure ? valuationLabel(item.disclosure.valuationUsd) : value(item)}
-            renderChange={item => <Change quote={item}/>}
+            renderChange={item => <span title={item.change !== null ? item.comparison : undefined}>
+              <Change quote={item}/>{item.change !== null && item.comparison &&
+                <span className="visually-hidden"> · {item.comparison}</span>}
+            </span>}
             renderTrend={item => <Sparkline quote={item}/>}/>
           </div>
           <aside className="sidebar" id="wire-panel" aria-label="Market context" tabIndex={-1}>
