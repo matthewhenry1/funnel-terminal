@@ -278,8 +278,8 @@ function Chart({ quote }: { quote: Quote }) {
         </details>
       </div>
     </div>}
-    <div className="chart-viewport">
-      {points.length > 0 ? <HistoryPlot key={preview ? "preview" : range ?? "recent"} points={points} daily={daily}
+    <div className="chart-viewport" key={preview ? "preview" : range ?? "recent"}>
+      {points.length > 0 ? <HistoryPlot points={points} daily={daily}
         unit={chartUnit === "%" ? "" : " " + chartUnit} formatPrice={formatPrice}
         formatTime={daily ? date.format : dateStamp}/> :
         <div className={loading ? "empty chart-empty chart-loading" : "empty chart-empty"} role="status">
@@ -463,7 +463,7 @@ function App() {
             </button>)}
         </section>
         <div className="dashboard">
-          <section className="panel instrument" aria-labelledby="instrument-name">
+          <section key={quote.id} className="panel instrument" aria-labelledby="instrument-name" data-instrument={quote.id}>
             <div className="instrument-top">
               <div className="instrument-title"><AssetMark id={quote.id}/><div>
                 <span className="eyebrow">{disclosure ? "Private valuation" : quote.id === tendies.id ? tendies.chain : quote.id}</span>
@@ -483,8 +483,8 @@ function App() {
               <div><dt>24h volume</dt><dd>{quote.market?.volume24h == null ? "—" : usd.format(quote.market.volume24h)}</dd></div>
               <div className="contract-detail"><dt>Contract</dt><dd><code>{tendies.contract}</code></dd></div>
             </dl>}
-            <Chart key={quote.id} quote={quote}/>
-            {hasCompanyNews(quote.id) && <CompanyNews key={quote.id} id={quote.id}/>}
+            <Chart quote={quote}/>
+            {hasCompanyNews(quote.id) && <CompanyNews id={quote.id}/>}
             </>}
           </section>
           <Watchlist items={tracked} selectedId={instrument} compareChange={compareChange}
