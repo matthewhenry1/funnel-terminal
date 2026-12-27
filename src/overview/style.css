@@ -94,7 +94,7 @@ small { color: var(--muted); font-size: 11px; }
   padding-inline-start: 2px;
 }
 .controls { display: flex; align-items: center; gap: 7px; }
-.navigation-rail, .fullscreen-toggle, .theme-control select, .search-trigger, .chart-ranges {
+.navigation-rail, .expand-toggle, .theme-control select, .search-trigger, .chart-ranges {
   border: 0;
   border-radius: 999px;
   background: var(--glass-solid);
@@ -103,14 +103,10 @@ small { color: var(--muted); font-size: 11px; }
 .theme-control { justify-self: end; }
 .theme-control select { height: 34px; padding-inline: 10px; font-size: 12px; }
 .instrument-actions { display: flex; align-items: center; gap: 8px; }
-.fullscreen-toggle { display: grid; width: 32px; height: 32px; padding: 0; place-items: center; color: var(--muted); }
-.fullscreen-toggle:hover { color: var(--ink); }
-.instrument:fullscreen {
-  --plot-height: max(230px, calc(100dvh - 230px));
-  padding: 18px max(18px, env(safe-area-inset-right)) 14px max(18px, env(safe-area-inset-left));
-  background: var(--panel);
-  overflow-y: auto;
-}
+.expand-toggle { display: grid; width: 32px; height: 32px; padding: 0; place-items: center; color: var(--muted); }
+.expand-toggle:hover, .expand-toggle[aria-pressed="true"] { color: var(--accent); }
+.market-stack { display: contents; }
+@media (width < 1100px) { .expand-toggle { display: none; } }
 .search-trigger {
   display: flex;
   align-items: center;
@@ -149,7 +145,7 @@ kbd {
 }
 .search-dialog::backdrop { background: light-dark(#29395138, #12182774); }
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
-  .navigation-rail, .fullscreen-toggle, .theme-control select, .search-trigger, .chart-ranges, .section-head select {
+  .navigation-rail, .expand-toggle, .theme-control select, .search-trigger, .chart-ranges, .section-head select {
     background: var(--glass-finish), var(--glass);
     -webkit-backdrop-filter: blur(20px) saturate(158%);
     backdrop-filter: blur(20px) saturate(158%);
@@ -343,6 +339,15 @@ main {
   color: var(--ink);
 }
 .asset-mark img { display: block; object-fit: contain; border-radius: 4px; }
+.openai-mark {
+  width: 100%;
+  height: 100%;
+  background: center / contain no-repeat url("/marks/openai-black.svg");
+}
+:root[data-theme="dark"] .openai-mark { background-image: url("/marks/openai-white.svg"); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .openai-mark { background-image: url("/marks/openai-white.svg"); }
+}
 .instrument-title > .asset-mark { width: 38px; height: 38px; border-radius: 9px; }
 .instrument-title > .asset-mark svg, .instrument-title > .asset-mark img { width: 23px; height: 23px; }
 .microsoft-mark { display: grid; grid-template-columns: repeat(2, 1fr); width: 14px; height: 14px; gap: 1px; }
@@ -574,7 +579,7 @@ tbody small { display: block; font-weight: 400; }
     display: flex;
     align-items: center;
     gap: 8px;
-    min-height: 37px;
+    min-height: clamp(37px, 4.7dvh, 44px);
     padding: 5px 13px;
     white-space: nowrap;
   }
@@ -590,12 +595,22 @@ tbody small { display: block; font-weight: 400; }
     align-items: stretch;
     min-height: 0;
   }
-  .watchlist-hidden .dashboard {
+  .watchlist-below .dashboard {
     grid-template-columns: minmax(0, 1fr) clamp(260px, 25vw, 370px);
-    grid-template-areas: "chart context";
+    grid-template-areas: "market context";
   }
-  .watchlist-hidden .watchlist { display: none; }
-  .dashboard .section-head { min-height: 39px; padding-block: 5px; }
+  .watchlist-below .market-stack {
+    display: block;
+    grid-area: market;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    scrollbar-width: thin;
+  }
+  .watchlist-below :is(.instrument, .watchlist-scroll) { overflow: visible; }
+  .watchlist-below .watchlist { border-top: 1px solid var(--border); border-right: 0; }
+  .watchlist-below .watchlist thead { position: static; }
+  .dashboard .section-head { min-height: clamp(39px, 4.9dvh, 46px); padding-block: 5px; }
   .watchlist {
     --gutter: 12px;
     display: flex;
@@ -607,7 +622,7 @@ tbody small { display: block; font-weight: 400; }
   .watchlist table { table-layout: fixed; }
   .watchlist th:first-child { width: 49%; }
   .watchlist th:nth-child(2) { width: 28%; }
-  .watchlist :is(th, td) { padding: 2px 5px; }
+  .watchlist :is(th, td) { padding: clamp(2px, calc((100dvh - 720px) / 65), 5px) 5px; }
   .watchlist :is(th, td):nth-child(3) { padding-right: 9px; }
   .watchlist thead { position: sticky; top: 0; z-index: 2; }
   .watchlist .watch-select small { overflow: hidden; text-overflow: ellipsis; line-height: 1.1; }
@@ -619,15 +634,15 @@ tbody small { display: block; font-weight: 400; }
     scrollbar-width: thin;
   }
   .instrument {
-    --plot-height: clamp(185px, calc(100dvh - 435px), 440px);
+    --plot-height: clamp(185px, calc(100dvh - 435px), 490px);
     --gutter: clamp(14px, 1.7vw, 26px);
     padding-block: 14px 10px;
   }
-  .instrument:not(:fullscreen) .quote { margin-top: 7px; }
-  .instrument:not(:fullscreen) .quote strong { font-size: clamp(28px, 3vw, 37px); }
-  .instrument:not(:fullscreen) .chart { margin-top: 8px; }
-  .instrument:not(:fullscreen) .chart-stats { margin-top: 5px; padding-top: 6px; }
-  .instrument:not(:fullscreen) .company-news { margin-top: 10px; padding-top: 8px; }
+  .instrument .quote { margin-top: 7px; }
+  .instrument .quote strong { font-size: clamp(28px, 3vw, 37px); }
+  .instrument .chart { margin-top: 8px; }
+  .instrument .chart-stats { margin-top: 5px; padding-top: 6px; }
+  .instrument .company-news { margin-top: 10px; padding-top: 8px; }
   .company-news li { padding-block: 3px; }
   .sidebar { --gutter: 14px; min-height: 0; }
   .wire { display: flex; flex-direction: column; height: 100%; }
@@ -692,7 +707,7 @@ tbody small { display: block; font-weight: 400; }
 @media (prefers-reduced-transparency: reduce) {
   body { background-image: none; }
   .bar { background: var(--bg); }
-  .navigation-rail, .fullscreen-toggle, .theme-control select, .search-trigger, .search-dialog, .chart-ranges, .section-head select {
+  .navigation-rail, .expand-toggle, .theme-control select, .search-trigger, .search-dialog, .chart-ranges, .section-head select {
     background: var(--glass-solid);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;

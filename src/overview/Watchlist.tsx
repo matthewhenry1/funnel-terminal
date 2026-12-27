@@ -16,13 +16,12 @@ function readOrder(): string[] {
   }
 }
 
-export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, compareChange, renderPrice, renderLabel, renderChange, renderTrend }: {
+export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, compareChange, renderPrice, renderChange, renderTrend }: {
   items: T[];
   selectedId: string;
   onSelect: (id: string, moveFocus: boolean) => void;
   compareChange: (a: T, b: T) => number;
   renderPrice: (item: T) => ReactNode;
-  renderLabel: (item: T) => string | undefined;
   renderChange: (item: T) => ReactNode;
   renderTrend: (item: T) => ReactNode;
 }) {
@@ -74,7 +73,9 @@ export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, c
   function refreshDrag() {
     const current = drag.current;
     if (!current?.active) return;
-    const panel = matchMedia("(min-width: 1100px)").matches ? scrollArea.current : null;
+    const panel = matchMedia("(min-width: 1100px)").matches
+      ? scrollArea.current?.closest<HTMLElement>(".watchlist-below .market-stack") ?? scrollArea.current
+      : null;
     const bounds = panel?.getBoundingClientRect();
     const top = (bounds?.top ?? document.querySelector("header")?.getBoundingClientRect().bottom ?? 0) + 42;
     const bottom = (bounds?.bottom ?? window.innerHeight) - 42;
@@ -184,7 +185,7 @@ export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, c
           <button className="watch-select" aria-pressed={item.id === selectedId} onClick={event =>
             onSelect(item.id, event.detail === 0 || window.matchMedia("(width < 1100px)").matches)}>
             <AssetMark id={item.id}/><span>{item.group === "private" ? item.name : item.id}
-              <small>{renderLabel(item) ?? (item.group === "private" ? "Valuation" : item.name)}</small></span>
+              <small>{item.group === "private" ? "Private company" : item.name}</small></span>
           </button>
         </div></th>
         <td>{renderPrice(item)}</td><td>{renderChange(item)}</td><td className="trend">{renderTrend(item)}</td>

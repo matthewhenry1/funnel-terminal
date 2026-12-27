@@ -427,10 +427,7 @@ function App() {
   const [officialWire, setOfficialWire] = useState<OfficialWire | null>(null);
   const [theme, setTheme] = useState(() => localStorage.getItem("market-theme") ?? "system");
   const [searchOpen, setSearchOpen] = useState(false);
-  const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem("terminal-watchlist-visibility") !== "hidden");
-  const chartPanel = useRef<HTMLElement>(null);
-  const [fullscreen, setFullscreen] = useState(false);
-  const [fullscreenError, setFullscreenError] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem("terminal-watchlist-layout") !== "below");
   const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl ";
   const [pricing, setPricing] = useState(privatePricing);
   const [live, setLive] = useState<LiveQuote[] | null>(null);
@@ -520,24 +517,8 @@ function App() {
   }, [searchOpen]);
 
   useEffect(() => {
-    localStorage.setItem("terminal-watchlist-visibility", sidebarOpen ? "visible" : "hidden");
+    localStorage.setItem("terminal-watchlist-layout", sidebarOpen ? "left" : "below");
   }, [sidebarOpen]);
-
-  useEffect(() => {
-    function syncFullscreen() {
-      setFullscreen(document.fullscreenElement === chartPanel.current && chartPanel.current !== null);
-    }
-    document.addEventListener("fullscreenchange", syncFullscreen);
-    return () => document.removeEventListener("fullscreenchange", syncFullscreen);
-  }, []);
-
-  function toggleFullscreen() {
-    const panel = chartPanel.current;
-    if (!panel) return;
-    setFullscreenError(false);
-    const transition = document.fullscreenElement === panel ? document.exitFullscreen() : panel.requestFullscreen();
-    void transition.catch(() => setFullscreenError(true));
-  }
 
   const [section, setSection] = useState("instrument-name");
   useEffect(() => {
@@ -586,8 +567,9 @@ function App() {
         </select>
       </div>
     </div></header>
-    {searchOpen && <TickerSearch instruments={quotes} onClose={closeSearch} onSelect={id => { setSearchOpen(false); focusInstrument(id); }}/>}
-    <div className={sidebarOpen ? "workspace" : "workspace watchlist-hidden"}>
+    {searchOpen && <TickerSearch instruments={quotes.filter(item => item.state !== "unconnected" || item.disclosure)}
+      onClose={closeSearch} onSelect={id => { setSearchOpen(false); focusInstrument(id); }}/> }
+    <div className={sidebarOpen ? "workspace" : "workspace watchlist-below"}>
       <nav id="terminal-navigation" className="navigation-rail" aria-label="Page navigation">
         <a href="#instrument-name" aria-current={section === "instrument-name" ? "location" : undefined} aria-label="Chart" title="Chart">
           <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M3 15.5h14M4 12l4-4 3 2 5-5"/></svg><span>Chart</span>
@@ -611,29 +593,30 @@ function App() {
             </button>)}
         </section>
         <div className="dashboard">
-          <section key={quote.id} ref={chartPanel} className="panel instrument" aria-labelledby="instrument-name"
+          <div className="market-stack">
+          <section key={quote.id} className="panel instrument" aria-labelledby="instrument-name"
             data-instrument={quote.id} tabIndex={0}>
             <div className="instrument-top">
               <div className="instrument-title"><AssetMark id={quote.id}/><div>
-                <span className="eyebrow">{disclosure ? "Private valuation" : quote.id === tendies.id ? tendies.chain : quote.id}</span>
+                <span className="eyebrow">{disclosure ? "Private company" : quote.id === tendies.id ? tendies.chain : quote.id}</span>
                 <h2 id="instrument-name" tabIndex={-1}>{quote.name}</h2></div></div>
               <div className="instrument-actions">
                 {issue && !reportedClose && quote.state !== "unconnected" && <span className="pill">{status(quote)}</span>}
-                {document.fullscreenEnabled && <button type="button" className="fullscreen-toggle"
-                  title={fullscreen ? "Exit chart fullscreen" : "Fullscreen chart"}
-                  aria-label={fullscreen ? "Exit chart fullscreen" : "Fullscreen chart"} onClick={toggleFullscreen}>
+                <button type="button" className="expand-toggle" aria-controls="watchlist" aria-pressed={!sidebarOpen}
+                  aria-keyshortcuts="Meta+B Control+B"
+                  aria-label={sidebarOpen ? "Expand chart" : "Restore chart layout"}
+                  title={`${sidebarOpen ? "Expand chart" : "Restore chart layout"} (${shortcut}B)`}
+                  onClick={() => setSidebarOpen(open => !open)}>
                   <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor"
                     strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d={fullscreen ? "M3 7h4V3m6 0v4h4M3 13h4v4m6 0v-4h4" : "M8 3H3v5m9-5h5v5M3 12v5h5m4 0h5v-5"}/>
+                    <path d={sidebarOpen ? "M8 3H3v5m9-5h5v5M3 12v5h5m4 0h5v-5" : "M3 7h4V3m6 0v4h4M3 13h4v4m6 0v-4h4"}/>
                   </svg>
-                </button>}
+                </button>
               </div>
             </div>
-            {fullscreenError && <p className="instrument-no-feed" role="status">Fullscreen is unavailable.</p>}
             {disclosure ? <div className="valuation">
               {shareMark && <>
-                <div className="quote"><strong>{number.format(shareMark.sharePriceUsd)}</strong><span>USD per share</span>
-                  <span className="muted">Fund mark</span></div>
+                <div className="quote"><strong>{number.format(shareMark.sharePriceUsd)}</strong><span>USD per share</span></div>
                 <PrivateChart marks={pricing.sharePriceHistory.filter(mark => mark.companyId === quote.id)}/>
               </>}
               <div className={shareMark ? "private-valuation-value" : "quote"}><strong>{valuationLabel(disclosure.valuationUsd)}</strong>{!shareMark && <span>USD</span>}</div>
@@ -667,10 +650,9 @@ function App() {
             onSelect={(id, moveFocus) => moveFocus || !sidebarOpen ? focusInstrument(id) : setInstrument(id)}
             renderPrice={item => item.shareMark ? number.format(item.shareMark.sharePriceUsd) :
               item.disclosure ? valuationLabel(item.disclosure.valuationUsd) : value(item)}
-            renderLabel={item => item.shareMark ? "Fund mark" :
-              item.source === publishedCloseSource && item.observation?.observedAt != null ?
-                `Close · ${date.format(item.observation.observedAt).split(" ").slice(0, 2).join(" ")}` : undefined} renderChange={item => <Change quote={item}/>}
+            renderChange={item => <Change quote={item}/>}
             renderTrend={item => <Sparkline quote={item}/>}/>
+          </div>
           <aside className="sidebar" id="wire-panel" aria-label="Market context" tabIndex={-1}>
             <Wire official={officialWire}/>
           </aside>

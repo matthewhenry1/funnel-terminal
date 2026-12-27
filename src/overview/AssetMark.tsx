@@ -15,8 +15,9 @@ export function AssetMark({ id }: { id: string }) {
   return <span className="asset-mark" aria-hidden="true">
     {icon ? <svg viewBox="0 0 24 24" width="15" height="15" fill={colors[id] ?? "currentColor"}>
       <path d={icon.path}/>
-    </svg> : images[id] ? <img src={"/marks/" + images[id] + ".png"} width="20" height="20" alt=""/> :
+    </svg> : id === "openai" ? <span className="openai-mark"/> :
+      images[id] ? <img src={"/marks/" + images[id] + ".png"} width="20" height="20" alt=""/> :
       id === "MSFT" ? <span className="microsoft-mark"><i/><i/><i/><i/></span> :
-      <span className="symbol-mark">{id === "openai" ? "AI" : id}</span>}
+      <span className="symbol-mark">{id}</span>}
   </span>;
 }
