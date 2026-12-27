@@ -67,7 +67,7 @@ export function TickerSearch({ instruments, onSelect, onClose }: {
         {results.map((item, index) => <li key={item.id} role="option" aria-selected={index === active}
           id={"search-result-" + item.id} onMouseMove={() => setActive(index)}
           onMouseDown={event => event.preventDefault()} onClick={() => choose(item.id)}>
-          <AssetMark id={item.id}/><strong>{item.id}</strong><span>{item.name}</span><small>{item.group}</small>
+          <AssetMark id={item.id}/><strong>{item.group === "private" ? item.name : item.id}</strong><span>{item.group === "private" ? "Valuation" : item.name}</span><small>{item.group}</small>
         </li>)}
       </ul>
       {results.length === 0 && <p className="empty" role="status">No matching instruments.</p>}

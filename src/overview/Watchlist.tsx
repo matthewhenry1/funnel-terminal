@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { PointerEvent, ReactNode } from "react";
 import { AssetMark } from "./AssetMark.js";
 
-type Instrument = { id: string; name: string };
+type Instrument = { id: string; name: string; group: string };
 type Sort = "manual" | "symbol" | "change";
 type Drag = { id: string; pointerId: number; startY: number; y: number; active: boolean };
 const orderKey = "terminal-watchlist-order";
@@ -116,7 +116,7 @@ export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, c
   const beforeId = activeDrag && otherRows[activeDrag.index]?.id;
   const afterId = activeDrag && !beforeId && otherRows.at(-1)?.id;
 
-  return <section className="panel watchlist" aria-labelledby="watch-title">
+  return <section id="watchlist" className="panel watchlist" aria-labelledby="watch-title">
     <div className="section-head">
       <h2 id="watch-title" tabIndex={-1}>Watchlist</h2>
       <label>Sort <select value={sort} onChange={event => {
@@ -129,12 +129,12 @@ export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, c
     </div>
     <p id="watchlist-reorder-help" className="visually-hidden">Drag to reorder, press Alt and an arrow key, or open move options.</p>
     <p className="visually-hidden" role="status" aria-live="polite">{announcement}</p>
-    <table><thead><tr><th scope="col">Instrument</th><th scope="col">Price (USD)</th><th scope="col">Change</th><th scope="col" className="trend">Trend</th></tr></thead>
+    <table><thead><tr><th scope="col">Instrument</th><th scope="col">Value (USD)</th><th scope="col">Change</th><th scope="col" className="trend">Trend</th></tr></thead>
       <tbody ref={body}>{rows.map((item, index) => <tr key={item.id} data-instrument={item.id}
         className={item.id === selectedId ? "selected" : ""}
         onClick={event => {
           if (!(event.target instanceof Element) || event.target.closest("button, a, .watch-reorder")) return;
-          onSelect(item.id, window.matchMedia("(max-width: 800px)").matches);
+          onSelect(item.id, window.matchMedia("(width < 1100px)").matches);
         }}
         data-dragging={activeDrag?.id === item.id || undefined}
         data-drop={item.id === beforeId ? "before" : item.id === afterId ? "after" : undefined}>
@@ -177,8 +177,8 @@ export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, c
             </div>}
           </div>}
           <button className="watch-select" aria-pressed={item.id === selectedId} onClick={event =>
-            onSelect(item.id, event.detail === 0 || window.matchMedia("(max-width: 800px)").matches)}>
-            <AssetMark id={item.id}/><span>{item.id}<small>{item.name}</small></span>
+            onSelect(item.id, event.detail === 0 || window.matchMedia("(width < 1100px)").matches)}>
+            <AssetMark id={item.id}/><span>{item.group === "private" ? item.name : item.id}<small>{item.group === "private" ? "Valuation" : item.name}</small></span>
           </button>
         </div></th>
         <td>{renderPrice(item)}</td><td>{renderChange(item)}</td><td className="trend">{renderTrend(item)}</td>

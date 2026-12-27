@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { queryCompanyValuations } from "../market/company-valuations.js";
 import { instruments, liveSources, tendies } from "../market/instruments.js";
 import { SearchIcon, SidebarIcon, TickerSearch } from "./TickerSearch.js";
 import { AssetMark } from "./AssetMark.js";
@@ -15,7 +16,18 @@ type Market = {
   liquidity: number | null;
   volume24h: number | null;
 };
+const privateCompanies = queryCompanyValuations(undefined).valuations
+  .filter(record => !record.symbol)
+  .map(record => ({
+    id: record.companyId, name: record.company, group: "private", unit: "USD", disclosure: record,
+  }));
+
+function valuationLabel(amount: number) {
+  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", notation: "compact" }).format(amount);
+}
+
 type Quote = {
+  disclosure?: typeof privateCompanies[number]["disclosure"];
   id: string; name: string; group: string; unit: string;
   value: number | null; change: number | null; changeUnit: string; comparison: string;
   points: { at: number; value: number }[];
@@ -299,10 +311,10 @@ function App() {
   const [officialWire, setOfficialWire] = useState<OfficialWire | null>(null);
   const [theme, setTheme] = useState(() => localStorage.getItem("market-theme") ?? "system");
   const [searchOpen, setSearchOpen] = useState(false);
-  const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem("terminal-navigation") === "expanded");
+  const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem("terminal-watchlist") !== "below");
   const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl ";
   const [live, setLive] = useState<LiveQuote[] | null>(null);
-  const quotes = [...instruments, tendies].map<Quote>(item => {
+  const quotes = [...instruments, tendies, ...privateCompanies].map<Quote>(item => {
     const result = live?.find(entry => entry.id === item.id);
     const source = result?.source ?? providers[item.id];
     return { ...item, value: null, change: null, changeUnit: item.unit === "%" ? "bp" : "%",
@@ -310,7 +322,8 @@ function App() {
       state: source ? (live ? "unavailable" : "loading") : "unconnected", ...result };
   });
   const quote = quotes.find(item => item.id === instrument)!;
-  const issue = quote.state !== "available" || quote.observation?.isStale;
+  const disclosure = quote.disclosure;
+  const issue = !disclosure && (quote.state !== "available" || quote.observation?.isStale);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -356,7 +369,7 @@ function App() {
       if (key === "k") {
         event.preventDefault();
         setSearchOpen(true);
-      } else if (key === "b" && !searchOpen &&
+      } else if (key === "b" && matchMedia("(min-width: 1100px)").matches && !searchOpen &&
         !(event.target instanceof HTMLElement && event.target.matches("input:not([type=range]), textarea, [contenteditable=true]"))) {
         event.preventDefault();
         setSidebarOpen(open => !open);
@@ -367,12 +380,32 @@ function App() {
   }, [searchOpen]);
 
   useEffect(() => {
-    localStorage.setItem("terminal-navigation", sidebarOpen ? "expanded" : "compact");
+    localStorage.setItem("terminal-watchlist", sidebarOpen ? "left" : "below");
   }, [sidebarOpen]);
+
+  const [section, setSection] = useState("instrument-name");
+  useEffect(() => {
+    function updateSection() {
+      const reached = (id: string) => (document.getElementById(id)?.getBoundingClientRect().top ?? Infinity) <= 110;
+      const atEnd = scrollY + innerHeight >= document.documentElement.scrollHeight - 2;
+      setSection(atEnd || reached("wire-panel") ? "wire-panel" : reached("watch-title") ? "watch-title" : "instrument-name");
+    }
+    updateSection();
+    window.addEventListener("scroll", updateSection, { passive: true });
+    window.addEventListener("resize", updateSection);
+    return () => {
+      window.removeEventListener("scroll", updateSection);
+      window.removeEventListener("resize", updateSection);
+    };
+  }, []);
 
   function focusInstrument(id: string) {
     setInstrument(id);
-    requestAnimationFrame(() => document.getElementById("instrument-name")?.focus());
+    requestAnimationFrame(() => {
+      const heading = document.getElementById("instrument-name");
+      heading?.focus({ preventScroll: true });
+      if (heading && heading.getBoundingClientRect().top < 70) heading.scrollIntoView();
+    });
   }
 
   function closeSearch() {
@@ -386,9 +419,9 @@ function App() {
   return <>
     <header className="bar"><div className="bar-inner">
       <div className="header-leading">
-        <button type="button" className="nav-toggle" aria-controls="terminal-navigation" aria-expanded={sidebarOpen}
-          aria-keyshortcuts="Meta+B Control+B" title={`Toggle navigation (${shortcut}B)`}
-          aria-label={sidebarOpen ? "Collapse navigation" : "Expand navigation"} onClick={() => setSidebarOpen(open => !open)}>
+        <button type="button" className="nav-toggle" aria-controls="watchlist" aria-pressed={sidebarOpen}
+          aria-keyshortcuts="Meta+B Control+B" title={`Dock watchlist on left (${shortcut}B)`}
+          aria-label="Dock watchlist on left" onClick={() => setSidebarOpen(open => !open)}>
           <SidebarIcon/>
         </button>
         <h1>Terminal</h1>
@@ -405,15 +438,15 @@ function App() {
       </div>
     </div></header>
     {searchOpen && <TickerSearch instruments={quotes} onClose={closeSearch} onSelect={id => { setSearchOpen(false); focusInstrument(id); }}/>}
-    <div className={sidebarOpen ? "workspace navigation-expanded" : "workspace"}>
+    <div className={sidebarOpen ? "workspace watchlist-left" : "workspace"}>
       <nav id="terminal-navigation" className="navigation-rail" aria-label="Page navigation">
-        <a href="#instrument-name" aria-label="Chart" title="Chart">
+        <a href="#instrument-name" aria-current={section === "instrument-name" ? "location" : undefined} aria-label="Chart" title="Chart">
           <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M3 15.5h14M4 12l4-4 3 2 5-5"/></svg><span>Chart</span>
         </a>
-        <a href="#watch-title" aria-label="Watchlist" title="Watchlist">
+        <a href="#watch-title" aria-current={section === "watch-title" ? "location" : undefined} aria-label="Watchlist" title="Watchlist">
           <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M7 5h9M7 10h9M7 15h9M4 5h.01M4 10h.01M4 15h.01"/></svg><span>Watchlist</span>
         </a>
-        <a href="#wire-panel" aria-label="Wire" title="Wire">
+        <a href="#wire-panel" aria-current={section === "wire-panel" ? "location" : undefined} aria-label="Wire" title="Wire">
           <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><rect x="4" y="3.5" width="12" height="13" rx="2"/><path d="M7 7h6M7 10h6M7 13h3"/></svg><span>Wire</span>
         </a>
       </nav>
@@ -432,10 +465,16 @@ function App() {
           <section className="panel instrument" aria-labelledby="instrument-name">
             <div className="instrument-top">
               <div className="instrument-title"><AssetMark id={quote.id}/><div>
-                <span className="eyebrow">{quote.id === tendies.id ? tendies.chain : quote.id}</span>
+                <span className="eyebrow">{disclosure ? "Private valuation" : quote.id === tendies.id ? tendies.chain : quote.id}</span>
                 <h2 id="instrument-name" tabIndex={-1}>{quote.name}</h2></div></div>
               {issue && <span className="pill">{status(quote)}</span>}
             </div>
+            {disclosure ? <div className="valuation">
+              <div className="quote"><strong>{valuationLabel(disclosure.valuationUsd)}</strong> USD</div>
+              <p>{disclosure.basis === "funding_post_money" ? "Post-money funding valuation" : "Implied employee tender valuation"}</p>
+              <p className="muted">{disclosure.company} disclosure · <time dateTime={disclosure.publishedOn}>
+                {date.format(new Date(disclosure.publishedOn))}</time></p>
+            </div> : <>
             <div className="quote"><strong>{value(quote)}</strong>{quote.unit !== "%" && <span>{quote.unit}</span>}<Change quote={quote}/></div>
             {quote.id === tendies.id && <dl className="token-stats">
               <div><dt>Pool</dt><dd>{quote.market?.pair ?? "—"}</dd></div>
@@ -444,10 +483,11 @@ function App() {
               <div className="contract-detail"><dt>Contract</dt><dd><code>{tendies.contract}</code></dd></div>
             </dl>}
             <Chart key={quote.id} quote={quote}/>
+            </>}
           </section>
           <Watchlist items={tracked} selectedId={instrument} compareChange={compareChange}
-            onSelect={(id, moveFocus) => moveFocus ? focusInstrument(id) : setInstrument(id)}
-            renderPrice={item => value(item)} renderChange={item => <Change quote={item}/>}
+            onSelect={(id, moveFocus) => moveFocus || !sidebarOpen ? focusInstrument(id) : setInstrument(id)}
+            renderPrice={item => item.disclosure ? valuationLabel(item.disclosure.valuationUsd) : value(item)} renderChange={item => <Change quote={item}/>}
             renderTrend={item => <Sparkline quote={item}/>}/>
           <aside className="sidebar" id="wire-panel" aria-label="Market context" tabIndex={-1}>
             <Wire official={officialWire}/>
