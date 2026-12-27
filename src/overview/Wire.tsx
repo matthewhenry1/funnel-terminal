@@ -1,9 +1,11 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { wireChannel } from "../market/wire-channels.js";
 
 type NewsItem = {
   id: string;
-  publishedAt: number;
+  publishedAt: number | null;
+  observedAt?: number | null;
+  discoverySourceUrl?: string;
   source: string;
   title: string;
   summary?: string | null;
@@ -27,7 +29,33 @@ export function Wire({ official }: { official: OfficialWire | null }) {
   const filterId = useId();
   const [publisher, setPublisher] = useState("");
   const [channel, setChannel] = useState("markets");
+  const [discovery, setDiscovery] = useState<OfficialWire | "unavailable" | null>(null);
+  useEffect(() => {
+    if (channel !== "world") return;
+    const controller = new AbortController();
+    let timer: number;
+    async function load() {
+      try {
+        const response = await fetch("/api/news-discovery", { signal: controller.signal });
+        if (!response.ok) throw new Error("Headlines unavailable");
+        const result: OfficialWire = await response.json();
+        if (!controller.signal.aborted) setDiscovery(result.state === "unavailable" ? "unavailable" : result);
+      } catch {
+        if (!controller.signal.aborted) setDiscovery("unavailable");
+      } finally {
+        if (!controller.signal.aborted) timer = window.setTimeout(load, 300_000);
+      }
+    }
+    void load();
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [channel]);
   const posts = (official?.items ?? []).filter(item => wireChannel(item.id.split(":")[0]) === channel);
+  if (channel === "world" && discovery && discovery !== "unavailable") posts.push(...discovery.items);
+  posts.sort((a, b) => (b.publishedAt ?? b.observedAt ?? 0) - (a.publishedAt ?? a.observedAt ?? 0) ||
+    a.id.localeCompare(b.id));
   const sources = official?.sources?.filter(source => wireChannel(source.id) === channel);
   const unavailable = sources?.length ? sources.every(source => source.state === "unavailable") : official?.state === "unavailable";
   const publishers = [...new Set(posts.map(item => item.source))].sort();
@@ -52,13 +80,21 @@ export function Wire({ official }: { official: OfficialWire | null }) {
           setChannel(id);
         }}>{label}</button>)}
     </div>
+    {channel === "world" && (!discovery || discovery === "unavailable") && <p className="wire-discovery-status" role="status">
+      {discovery === "unavailable" ? "AP and Reuters discovery is temporarily unavailable." : "Checking AP and Reuters headlines…"}
+    </p>}
     <div key={channel} className="official-posts" tabIndex={0} role="region" aria-label="Wire headlines">
       {visiblePosts.length === 0 && <p className="empty" role="status">{!official ? "Loading headlines…" :
         unavailable ? "Headlines are temporarily unavailable." :
           "No recent headlines."}</p>}
-      {visiblePosts.map(item => <article key={item.id}>
-        <div className="article-meta">{item.source} · <time dateTime={new Date(item.publishedAt).toISOString()}>
-          {postedAt.format(item.publishedAt)} UTC</time></div>
+      {visiblePosts.map(item => {
+        const stamp = item.publishedAt ?? item.observedAt;
+        return <article key={item.id}>
+        <div className="article-meta">{item.source}
+          {stamp != null && <> · {item.publishedAt === null && "Seen "}<time dateTime={new Date(stamp).toISOString()}>
+            {postedAt.format(stamp)} UTC</time></>}
+          {item.discoverySourceUrl && <> · via <a href={item.discoverySourceUrl}>GDELT</a></>}
+        </div>
         {item.summary || item.license ? <details>
           <summary>{item.title}</summary>
           {item.license && <p className="wire-credit">
@@ -68,8 +104,9 @@ export function Wire({ official }: { official: OfficialWire | null }) {
             {item.attributionNote && <>{" · "}{item.attributionNote}</>}
           </p>}
           {item.summary && <p>{item.summary}</p>}
-        </details> : <h3>{item.title}</h3>}
-      </article>)}
+        </details> : <h3>{item.discoverySourceUrl && item.sourceUrl ? <a href={item.sourceUrl}>{item.title}</a> : item.title}</h3>}
+      </article>;
+      })}
     </div>
   </section>;
 }

@@ -133,3 +133,26 @@ test("company news uses verified SEC issuer IDs and includes only timestamped cu
   assert.match(items[0].sourceUrl, /^https:\/\/www\.sec\.gov\/Archives\/edgar\/data\/1045810\//);
   assert.equal((await request("/api/company-news?id=BTC")).status, 400);
 });
+
+test("news discovery preserves headline and seen time without inventing a publication time", async t => {
+  t.mock.method(Date, "now", () => Date.UTC(2026, 11, 27, 22, 30));
+  t.mock.method(globalThis, "fetch", async url => {
+    assert.equal(url.origin, "https://api.gdeltproject.org");
+    return Response.json({ articles: [
+      { url: "https://apnews.com/article/example?utm_source=unused", title: "Central bank announcement", seendate: "20261227T220000Z" },
+      { url: "https://apnews.com/article/example", title: "Central bank announcement", seendate: "20261227T221000Z" },
+      { url: "https://reuters.com/world/example-2026-12-27/", title: "Trade talks resume", seendate: "20261227T220500Z" },
+      { url: "https://reuters.com.example.net/world/example-2026-12-27/", title: "Outside article", seendate: "20261227T220500Z" },
+    ] });
+  });
+  const { items } = await (await request("/api/news-discovery")).json();
+  assert.deepEqual(items.map(item => item.sourceUrl), [
+    "https://www.reuters.com/world/example-2026-12-27",
+    "https://apnews.com/article/example",
+  ]);
+  assert.equal(items[1].observedAt, Date.UTC(2026, 11, 27, 22));
+  assert.equal(items[1].publishedAt, null);
+  assert.equal(items[1].title, "Central bank announcement");
+  assert.equal(items[1].summary, null);
+  assert.equal(items[1].discoverySourceUrl, "https://www.gdeltproject.org/");
+});

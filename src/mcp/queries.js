@@ -1,3 +1,4 @@
+import { discoveryPublisherId, discoverySourceUrl } from "../market/news-discovery.js";
 import { hasCompanyNews } from "../market/company-news.js";
 import { wireChannel } from "../market/wire-channels.js";
 import { instruments, liveSources, tendies } from "../market/instruments.js";
@@ -26,6 +27,8 @@ const wireOrigins = new Map([
   ["eia", "https://www.eia.gov"],
   ["bls", "https://www.bls.gov"],
   ["sec", "https://www.sec.gov"],
+  ["ap", "https://apnews.com"],
+  ["reuters", "https://www.reuters.com"],
 ]);
 
 export const resourceUris = {
@@ -85,19 +88,21 @@ function projectWire(wire, filter = {}) {
     const publisherId = item.id.split(":")[0];
     const origin = URL.parse(item.sourceUrl)?.origin;
     if (!inChannel(publisherId) || !origin || wireOrigins.get(publisherId) !== origin) return false;
+    if (discoveryPublisherId(publisherId) && item.discoverySourceUrl !== discoverySourceUrl) return false;
     if (publisherId === "gv" && (item.license?.url !== "https://creativecommons.org/licenses/by/3.0/" || !item.author)) return false;
     return (!publisher || [publisherId, item.source.toLowerCase()].includes(publisher.toLowerCase())) &&
       (!category || [item.category, item.sourceCategory, ...(item.sourceCategories ?? [])]
         .some(label => label?.toLowerCase() === category.toLowerCase())) &&
       (!instrumentId || item.instruments.includes(instrumentId)) &&
-      (since === undefined || item.publishedAt >= since) &&
-      (until === undefined || item.publishedAt <= until);
-  }).sort((a, b) => b.publishedAt - a.publishedAt || a.id.localeCompare(b.id)).slice(0, limit)
+      (since === undefined || (item.publishedAt !== null && item.publishedAt >= since)) &&
+      (until === undefined || (item.publishedAt !== null && item.publishedAt <= until));
+  }).sort((a, b) => (b.publishedAt ?? b.observedAt ?? 0) - (a.publishedAt ?? a.observedAt ?? 0) || a.id.localeCompare(b.id)).slice(0, limit)
     .map(item => ({
       id: item.id, source: item.source, sourceUrl: item.sourceUrl, publishedAt: item.publishedAt,
       observedAt: item.observedAt ?? null, title: item.title, summary: item.summary ?? null,
       category: item.category ?? null, sourceCategory: item.sourceCategory ?? "",
       instruments: item.instruments,
+      ...(item.discoverySourceUrl && { discoverySourceUrl: item.discoverySourceUrl }),
       ...(item.sourceCategories && { sourceCategories: item.sourceCategories }),
       ...(item.author && { author: item.author }),
       ...(item.license && { license: item.license }),
@@ -161,6 +166,15 @@ export function createQueries(services) {
         (!filter.channel || filter.channel === "markets") &&
         (!filter.publisher || ["sec", "sec edgar"].includes(filter.publisher.toLowerCase()))) {
       return projectWire(await services.companyNews(filter.instrumentId), filter);
+    }
+    const publisher = filter?.publisher?.toLowerCase();
+    const discoveryOnly = publisher && ["ap", "associated press", "reuters"].includes(publisher);
+    if (services.discoveryNews && discoveryOnly) return projectWire(await services.discoveryNews(), filter);
+    if (services.discoveryNews && filter?.channel === "world" && !publisher && !filter.instrumentId) {
+      const [market, discovery] = await Promise.all([readMarket(), services.discoveryNews()]);
+      const wire = market.wire;
+      return projectWire({ ...wire, sources: [...wire.sources, ...discovery.sources],
+        items: [...wire.items, ...discovery.items] }, filter);
     }
     return projectWire((await readMarket()).wire, filter);
   };

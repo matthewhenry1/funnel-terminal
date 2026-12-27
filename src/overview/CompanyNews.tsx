@@ -25,7 +25,7 @@ export function CompanyNews({ id }: { id: string }) {
       news.state === "unavailable" ? "SEC filings are temporarily unavailable." : "No recent 8-K filings."}</p> :
       <ul>{news.items.slice(0, 3).map(item => <li key={item.id}>
         <a href={item.sourceUrl}>{item.title}</a>
-        <time dateTime={new Date(item.publishedAt).toISOString()}>{date.format(item.publishedAt)}</time>
+        {item.publishedAt !== null && <time dateTime={new Date(item.publishedAt).toISOString()}>{date.format(item.publishedAt)}</time>}
       </li>)}</ul>}
   </section>;
 }

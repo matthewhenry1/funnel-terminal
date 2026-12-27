@@ -1,3 +1,4 @@
+import { queryDiscoveryNews } from "./market/news-discovery.js";
 import { hasCompanyNews, queryCompanyNews } from "./market/company-news.js";
 import { queryOverview } from "./overview/fixtures.js";
 import { queryMarketData } from "./market/sources.js";
@@ -82,6 +83,19 @@ async function companyNews(request, context, id) {
   return response;
 }
 
+async function discoveryNews(request, context) {
+  const cache = globalThis.caches?.default;
+  const key = new Request(new URL("/api/news-discovery?schema=1", request.url));
+  const cached = await cache?.match(key).catch(() => undefined);
+  if (cached) return cached;
+  const data = await queryDiscoveryNews();
+  const response = Response.json(data, { headers: {
+    "Cache-Control": `public, max-age=${data.state === "available" ? 300 : 60}`,
+  } });
+  if (cache && context) context.waitUntil(cache.put(key, response.clone()));
+  return response;
+}
+
 export default {
   fetch(request, env, context) {
     const { pathname, searchParams } = new URL(request.url);
@@ -91,10 +105,11 @@ export default {
         marketHistory: async (id, range) => (await marketHistory(request, context,
           new URLSearchParams({ id, range }))).json(),
         queryTendiesPool,
+        discoveryNews: async () => (await discoveryNews(request, context)).json(),
         companyNews: async id => (await companyNews(request, context, id)).json(),
       });
     }
-    if (!["/", "/health", "/api/overview", "/api/market-data", "/api/history", "/api/company-valuations", "/api/company-news"].includes(pathname)) {
+    if (!["/", "/health", "/api/overview", "/api/market-data", "/api/history", "/api/company-valuations", "/api/company-news", "/api/news-discovery"].includes(pathname)) {
       return new Response("Not found", { status: 404 });
     }
     if (!["GET", "HEAD"].includes(request.method)) {
@@ -102,10 +117,11 @@ export default {
     }
     if (pathname === "/") return env.ASSETS.fetch(request);
 
-    if (["/api/market-data", "/api/history", "/api/company-news"].includes(pathname)) {
+    if (["/api/market-data", "/api/history", "/api/company-news", "/api/news-discovery"].includes(pathname)) {
       const result = pathname === "/api/history"
         ? marketHistory(request, context, searchParams)
         : pathname === "/api/company-news" ? companyNews(request, context, searchParams.get("id"))
+          : pathname === "/api/news-discovery" ? discoveryNews(request, context)
           : marketData(request, context);
       return result.then(response => request.method === "HEAD"
         ? new Response(null, { status: response.status, headers: response.headers }) : response);
