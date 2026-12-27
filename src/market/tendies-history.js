@@ -5,6 +5,7 @@ const sampleCount = 20;
 const logWindow = 48_000;
 const probeBlockTimeMs = 75;
 const batchSize = 10;
+const endpoints = ["https://robinhood.rpc.pinax.network", "https://robinhood.api.pocket.network", tendiesRpcUrl];
 
 function quantity(value) {
   if (typeof value !== "string" || !/^0x[\da-f]{1,13}$/i.test(value)) return NaN;
@@ -19,12 +20,12 @@ function blockRequest(number) {
   return { method: "eth_getBlockByNumber", params: [number, false] };
 }
 
-async function rpc(requests, signal) {
+async function rpc(endpoint, requests, signal) {
   const responses = [];
   for (let offset = 0; offset < requests.length; offset += batchSize) {
     const batch = requests.slice(offset, offset + batchSize)
       .map((request, index) => ({ jsonrpc: "2.0", id: offset + index, ...request }));
-    const pending = fetch(tendiesRpcUrl, {
+    const pending = fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(batch),
@@ -89,31 +90,34 @@ function candidateWindows(anchors, requestedFrom, requestedTo) {
   return [...windows.values()];
 }
 
-export async function queryTendiesHistory(requestedFrom, requestedTo) {
-  const unavailable = { source: tendiesPoolSource, unit: "WETH", points: [], complete: false };
-  const signal = AbortSignal.timeout(5000);
-  const [chain, latestBlock] = await rpc([{ method: "eth_chainId", params: [] }, blockRequest("latest")], signal);
+async function loadEndpoint(endpoint, requestedFrom, requestedTo, signal) {
+  const [chain, latestBlock] = await rpc(endpoint,
+    [{ method: "eth_chainId", params: [] }, blockRequest("latest")], signal);
   const latest = blockPoint(latestBlock);
-  if (quantity(chain) !== 4663 || !latest || latest.at > requestedTo + 30_000) return unavailable;
+  if (quantity(chain) !== 4663 || !latest || latest.at > requestedTo + 30_000) {
+    return { points: [], complete: false, failure: "chain head" };
+  }
   // Coarse block estimates select candidate windows only. Each returned observation uses
   // its swap block's verified timestamp. No assumed block interval is shown to the user.
   const lookback = Math.ceil((latest.at - requestedFrom) / probeBlockTimeMs);
   const probes = [1, .75, .5, .25].map(fraction =>
     blockRequest(hex(Math.max(0, latest.number - Math.floor(lookback * fraction)))));
-  const anchors = (await rpc(probes, signal)).map(blockPoint).filter(point =>
+  const anchors = (await rpc(endpoint, probes, signal)).map(blockPoint).filter(point =>
     point && point.at < latest.at && point.number < latest.number);
   anchors.push(latest);
   anchors.sort((a, b) => a.at - b.at);
 
   const windows = candidateWindows(anchors, requestedFrom, requestedTo);
+  if (!windows.length) return { points: [], complete: false, failure: "sample windows" };
   const batches = windows.map(({ from, to }) => ({
     method: "eth_getLogs",
     params: [{ address: tendiesPoolAddress, topics: [swapTopic], fromBlock: hex(from), toBlock: hex(to) }],
   }));
-  const logs = await rpc(batches, signal);
+  const logs = await rpc(endpoint, batches, signal);
   const swaps = logs.map((rows, index) => latestSwap(rows, windows[index].from, windows[index].to)).filter(Boolean);
+  if (!swaps.length) return { points: [], complete: false, failure: "swap logs" };
   const numbers = [...new Set(swaps.map(swap => swap.block))];
-  const blocks = await rpc(numbers.map(block => blockRequest(hex(block))), signal);
+  const blocks = await rpc(endpoint, numbers.map(block => blockRequest(hex(block))), signal);
   const byBlock = new Map(blocks.map(blockPoint).filter(Boolean).map(point => [point.number, point]));
 
   const points = [];
@@ -125,5 +129,25 @@ export async function queryTendiesHistory(requestedFrom, requestedTo) {
   }
   const complete = anchors[0].at <= requestedFrom && windows.length === sampleCount &&
     logs.every(Array.isArray) && blocks.every(blockPoint);
-  return { ...unavailable, points, complete };
+  return { points, complete, failure: points.length ? null : "swap blocks" };
+}
+
+export async function queryTendiesHistory(requestedFrom, requestedTo) {
+  const budget = AbortSignal.timeout(6500);
+  let best = { points: [], complete: false };
+  const failures = [];
+  for (const endpoint of endpoints) {
+    if (budget.aborted) break;
+    const signal = AbortSignal.any([budget, AbortSignal.timeout(2500)]);
+    const result = await loadEndpoint(endpoint, requestedFrom, requestedTo, signal);
+    if (result.failure) failures.push(new URL(endpoint).hostname + ": " + result.failure);
+    if (result.complete && result.points.length >= 2) {
+      return { source: tendiesPoolSource, unit: "WETH", points: result.points, complete: true };
+    }
+    if (result.points.length > best.points.length) {
+      best = { points: result.points, complete: false };
+    }
+  }
+  if (!best.points.length) console.warn("Tendies history unavailable", failures.join(", "));
+  return { source: tendiesPoolSource, unit: "WETH", ...best };
 }

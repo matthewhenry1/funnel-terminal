@@ -13,7 +13,10 @@ const hash = block => "0x" + word(block);
 function stubRpc(t, options = {}) {
   const verified = new Map();
   const requests = [];
-  t.mock.method(globalThis, "fetch", async (_endpoint, init) => {
+  const endpoints = [];
+  t.mock.method(globalThis, "fetch", async (endpoint, init) => {
+    endpoints.push(endpoint);
+    if (options.failFirst && endpoint === endpoints[0]) return new Response(null, { status: 403 });
     const batch = JSON.parse(init.body);
     assert.ok(batch.length <= 10);
     return Response.json(batch.map(request => {
@@ -48,7 +51,7 @@ function stubRpc(t, options = {}) {
       ] };
     }).reverse());
   });
-  return { verified, requests };
+  return { verified, requests, endpoints };
 }
 
 test("Tendies uses bounded swap queries and verified block timestamps, expressed in WETH", async t => {
@@ -76,4 +79,12 @@ test("Tendies drops unverified swaps when the block hash disagrees", async t => 
   const result = await queryMarketHistory("TENDIES", "1D", null, now);
   assert.equal(result.state, "unavailable");
   assert.deepEqual(result.points, []);
+});
+
+test("Tendies switches public RPC providers when the first cannot serve the chain", async t => {
+  const { endpoints } = stubRpc(t, { failFirst: true });
+  const result = await queryMarketHistory("TENDIES", "1W", null, now);
+  assert.equal(result.state, "available");
+  assert.equal(result.points.length, 20);
+  assert.equal(new Set(endpoints).size, 2);
 });
