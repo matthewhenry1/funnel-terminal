@@ -139,24 +139,43 @@ function App() {
           <Chart key={quote.id} quote={quote}/>
           <div className="chart-foot"><span>{quote.id === "US10Y" ? "Daily observations" : "Intraday · session replay"}</span><span>{snapshot.source}</span></div>
         </section>
-        <section className="panel wire" aria-labelledby="wire-title">
-          <div className="section-head"><h2 id="wire-title">Wire</h2><span className="muted">Latest first</span></div>
-          <div className="filters" aria-label="Wire category">
-            {categories.map(item => <button key={item} aria-pressed={category === item} onClick={() => setCategory(item)}>{item}</button>)}
-          </div>
-          <label className="related-filter"><input type="checkbox" checked={relatedOnly} onChange={event => setRelatedOnly(event.target.checked)}/> Related to {instrument}</label>
-          <div aria-live="polite">
-            {headlines.length === 0 && <p className="empty">No headlines match these filters.</p>}
-            {headlines.map(item => <article key={item.id}>
-              <div className="article-meta">{time(item.publishedAt)} UTC <span>·</span> {item.category}</div>
-              <details>
-                <summary>{item.title}</summary>
-                <p>{item.source} · Fictional reporting. Related instruments</p>
-                <div className="controls">{item.instruments.map(id => <button key={id} onClick={() => setInstrument(id)}>{id}</button>)}</div>
-              </details>
-            </article>)}
-          </div>
-        </section>
+        <aside className="sidebar" aria-label="Market context">
+          <section className="panel wire" aria-labelledby="wire-title">
+            <div className="section-head"><h2 id="wire-title">Wire</h2><span className="muted">Latest first</span></div>
+            <div className="filters" aria-label="Wire category">
+              {categories.map(item => <button key={item} aria-pressed={category === item} onClick={() => setCategory(item)}>{item}</button>)}
+            </div>
+            <label className="related-filter"><input type="checkbox" checked={relatedOnly} onChange={event => setRelatedOnly(event.target.checked)}/> Related to {instrument}</label>
+            <div aria-live="polite">
+              {headlines.length === 0 && <p className="empty">No headlines match these filters.</p>}
+              {headlines.map(item => <article key={item.id}>
+                <div className="article-meta">{time(item.publishedAt)} UTC <span>·</span> {item.category}</div>
+                <details>
+                  <summary>{item.title}</summary>
+                  <p>{item.source} · Fictional reporting. Related instruments</p>
+                  <div className="controls">{item.instruments.map(id => <button key={id} onClick={() => setInstrument(id)}>{id}</button>)}</div>
+                </details>
+              </article>)}
+            </div>
+          </section>
+          <section className="panel discovery" aria-labelledby="chain-title">
+            <div className="section-head"><h2 id="chain-title">Token discovery</h2><span className="muted">Robinhood Chain</span></div>
+            {snapshot.trackedTokens.map(token => <div className="tracked-token" key={token.id}>
+              <div className="token-mark" aria-hidden="true">T</div>
+              <div className="token-info"><h3>{token.name}</h3>
+                <code title={token.contract}>{token.contract.slice(0, 8)}…{token.contract.slice(-6)}</code>
+              </div>
+              <a className="glass-link" href={token.sourceUrl} aria-label={`View ${token.name} on ${token.source}`}>
+                {token.source} <span aria-hidden="true">↗</span>
+              </a>
+            </div>)}
+            <h3 className="launch-label">Simulated launches</h3>
+            <ul aria-live="polite">{snapshot.launches.map(item => <li key={item.id}>
+              <div><strong>{item.symbol}</strong><small>{item.name} · {time(item.observedAt)} UTC</small></div>
+              <div><strong>{new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(item.liquidity)}</strong><small>Liquidity</small></div>
+            </li>)}</ul>
+          </section>
+        </aside>
         <section className="panel watchlist" aria-labelledby="watch-title">
           <div className="section-head"><h2 id="watch-title">Watchlist</h2><label>Sort <select value={sort} onChange={event => setSort(event.target.value)}><option value="default">Default</option><option value="symbol">Symbol</option><option value="change">Change</option></select></label></div>
           <table><thead><tr><th scope="col">Instrument</th><th scope="col">Price (USD)</th><th scope="col">Change</th><th scope="col" className="trend">Session</th><th scope="col">Freshness</th></tr></thead>
@@ -165,13 +184,6 @@ function App() {
               <td>{value(item)}</td><td><Change quote={item}/></td><td className="trend"><Sparkline quote={item}/></td>
               <td className="muted"><span className="status-text">{status(item)}</span>{item.observation && <small>{time(item.observation.observedAt)} UTC</small>}</td>
             </tr>)}</tbody></table>
-        </section>
-        <section className="panel discovery" aria-labelledby="chain-title">
-          <div className="section-head"><h2 id="chain-title">New launches</h2><span className="muted">Robinhood Chain</span></div>
-          <ul aria-live="polite">{snapshot.launches.map(item => <li key={item.id}>
-            <div><strong>{item.symbol}</strong><small>{item.name} · {time(item.observedAt)} UTC</small></div>
-            <div><strong>{new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(item.liquidity)}</strong><small>Liquidity</small></div>
-          </li>)}</ul>
         </section>
       </div>
     </main>

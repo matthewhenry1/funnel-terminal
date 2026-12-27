@@ -40,6 +40,16 @@ const launches = [
   { id: "chain-log-003", symbol: "ORBT", name: "Orbit", at: 3, liquidity: 42800 },
 ];
 
+const tendiesContract = "0x45242320DBB855EeA8Fd36804C6487E10E97FCF9";
+const trackedTokens = [{
+  id: "robinhood-chain:" + tendiesContract.toLowerCase(),
+  chain: "Robinhood Chain",
+  name: "Tendies",
+  contract: tendiesContract,
+  source: "Blockscout",
+  sourceUrl: "https://robinhoodchain.blockscout.com/token/" + tendiesContract,
+}];
+
 function metadata(observedAt, freshness = "live", isStale = false) {
   return { source, observedAt, freshness, isStale };
 }
@@ -51,7 +61,7 @@ export function queryOverview(cursor = 0) {
 
   const asOf = sessionStart + cursor * minute;
   return {
-    cursor, asOf, simulated: true, source,
+    cursor, asOf, simulated: true, source, trackedTokens,
     quotes: instruments.map((instrument, index) => {
       const { id, value: initial, baseline } = instrument;
       const changed = cursor >= 1 && (id === "SPX" || id === "NVDA");
