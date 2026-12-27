@@ -709,7 +709,7 @@ tbody small { display: block; font-weight: 400; }
   .macro-label b { display: none; }
   .macro strong { font-size: 16px; }
   .macro-meta { flex-wrap: wrap; gap: 0 4px; }
-  .macro-meta small { font-size: 10px; }
+  .macro-meta small { font-size: 10px; white-space: normal; }
 }
 
 .wire h3 { font-size: 14px; line-height: 19px; font-weight: 590; }
@@ -854,6 +854,20 @@ tbody small { display: block; font-weight: 400; }
 .fund-plot { position: relative; height: clamp(110px, 22vh, 195px); }
 .fund-gridline { position: absolute; width: 100%; border-top: 1px solid var(--chart-grid); }
 .fund-gridline span { position: absolute; left: calc(100% + 10px); transform: translateY(-50%); white-space: nowrap; }
+.fund-guide {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.fund-guide polyline {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.25;
+  stroke-dasharray: 4 4;
+  vector-effect: non-scaling-stroke;
+}
 .fund-dot {
   position: absolute;
   width: 8px;

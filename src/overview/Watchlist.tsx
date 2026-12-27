@@ -138,7 +138,7 @@ export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, c
         setMoveMenu(null);
         setSort(event.target.value as Sort);
       }}>
-        <option value="manual">Manual</option><option value="symbol">Symbol</option><option value="change">Change</option>
+        <option value="manual">My order</option><option value="symbol">Symbol</option><option value="change">Change</option>
       </select></label>
     </div>
     {sort === "change" && <p className="watch-sort-note">Comparison periods vary by instrument.</p>}

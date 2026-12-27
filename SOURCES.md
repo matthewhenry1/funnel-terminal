@@ -14,6 +14,32 @@ These are Terminal's preferred sources by instrument type. Deployment status is 
 | Private equity | Nasdaq Private Market Tape D reported secondary trades, with Forge Data as a second source. | OpenAI and Stripe have issuer valuations and dated fund fair-value marks by share class. OpenAI comes from ARKK daily holdings. Stripe comes from a Fidelity fund disclosure filed with the SEC. A licensed trade feed is outstanding. [Tape D API](https://www.nasdaqprivatemarket.com/news/press-releases/nasdaq-tape-d-data-partnership-press-release/) · [Forge Price methodology](https://forgeglobal.com/forge-price/) |
 | Breaking news | Reuters Connect Business & Finance and World. AP World and Business as the second source. | Official releases are connected. AP and Reuters headlines are configured through GDELT discovery, with upstream availability still unverified. Licensed direct feeds are outstanding. [Reuters Connect](https://reutersagency.com/content-delivery-platforms/reuters-connect/) · [AP Media API](https://api.ap.org/media/v/docs/Getting_Started_API.htm) |
 
+## Latest available data and coverage gaps
+
+The browser presents the most recent observation successfully obtained from the selected source. That may be an exchange trade, an oracle update, a daily release, a pool snapshot or a fund mark. Each timestamp refers to that observation. If a provider supplies only retrieval time, label it as such. The Overview refreshes quotes about once per minute while open. Source publication cadence, market hours, polling and upstream availability limit how current a displayed value can be.
+
+| Feed | What the timestamp represents | Gap to close |
+| --- | --- | --- |
+| Chainlink equity and crypto references, including gold | Latest oracle round used for the quote. The chart can contain an independently refreshed sample with an earlier last point. | Obtain authorized timestamped exchange trades and historical bars where applicable. Reference updates are driven by feed rules and can be less frequent than trades. |
+| Listed-equity history | On the TradingView chart, times refer to the widget's exchange history. The quote header uses its own source and timestamp. When Massive is configured, its entitlement determines the freshness of trade and bar data. | Confirm real-time coverage and display rights per venue. TradingView widget latency varies by exchange. NET can fall back to a dated published close. |
+| Treasury 10Y and EIA WTI | Date of the latest daily observation returned by Treasury or EIA via FRED. | Intraday rate and oil prices require separate, explicitly identified instruments or feeds. |
+| Tendies | Robinhood Chain block time for the canonical pool quote. The DEX Screener fallback can supply retrieval time only. | Monitor indexer lag and the age of the ETH/USD conversion input. Historical swap samples and estimated USD quotes use different bases. |
+| OpenAI and Stripe | As-of date of the disclosed fund mark, by share class. | Obtain licensed secondary trade data with trade time, venue and share class. |
+
+Keep provider freshness and stale flags in the browser API and MCP. The interface leads with dates and times. If the displayed result is outside its source's expected cadence or retained after a failed refresh, keep its original timestamp and identify it as last known. Keep missing coverage explicit.
+
+### Current age thresholds
+
+These thresholds flag gaps for review. They describe the implementation, with calendar-aware checks still open.
+
+| Observation | Flagged when older than |
+| --- | --- |
+| Chainlink equity and major crypto references | 24 hours and 10 minutes |
+| Chainlink gold reference | 20 minutes |
+| Massive equity snapshot / daily fallback | 1 day / 4 days |
+| Treasury 10Y / EIA WTI | 5 days / 12 days |
+| Tendies pool block / ETH conversion reference | 5 minutes / 24 hours and 10 minutes |
+
 ## Equities activation
 
 Bind an entitled `MASSIVE_API_KEY` as a Cloudflare Worker secret after confirming the account's terms cover the public browser, API and MCP outputs. The Worker sends the key to Massive in the authorization header. Existing equity references remain available as a fallback. The Massive snapshot prefers a timestamped last trade and can use the provider's latest minute close when the trade field is unavailable. The 1D chart uses the latest New York trading date with observations. Longer ranges use split-adjusted bars at the documented interval.

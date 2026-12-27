@@ -58,27 +58,32 @@ const time = (at: number) => clock.format(at);
 const value = (quote: Quote, amount = quote.value) => amount === null ? "—" :
   quote.unit === "%" ? number.format(amount) + "%" :
     quote.id === tendies.id ? tokenPrice.format(amount) : number.format(amount);
-function status(quote: Quote) {
+function quoteStatus(quote: Quote) {
   if (quote.state === "unconnected") return "No feed";
   if (quote.state === "loading") return "Loading";
   if (quote.state === "no-market") return "No active pool";
-  const observation = quote.observation;
-  if (!observation) return "Unavailable";
-  if (observation.isStale) return "Stale";
-  if (observation.freshness === "delayed") return "Delayed";
-  if (observation.freshness === "live") return "Intraday";
-  return observation.freshness === "daily" ? "Daily" : observation.freshness;
+  if (!quote.observation) return "Unavailable";
+  return quote.observation.isStale ? "Last known" : null;
 }
 
-function observationLabel(quote: Quote) {
+function observationLabel(quote: Quote, compact = false) {
   const observed = quote.observation;
-  if (!observed) return status(quote);
+  if (!observed) return null;
+  const formatDate = compact ? shortDate.format : date.format;
   if (observed.observedAt !== null) {
-    return (observed.freshness === "daily" ? "As of " + date.format(observed.observedAt) :
-      "Observed " + date.format(observed.observedAt) + " · " + time(observed.observedAt) + " UTC");
+    const day = formatDate(observed.observedAt);
+    if (observed.freshness === "daily") return compact ? day : "As of " + day;
+    return (compact ? "" : "Observed ") + day + " · " + time(observed.observedAt) + " UTC";
   }
-  return observed.retrievedAt ? "Retrieved " + date.format(observed.retrievedAt) + " · " +
+  return observed.retrievedAt ? "Retrieved " + formatDate(observed.retrievedAt) + " · " +
     time(observed.retrievedAt) + " UTC" : "Observation time unavailable";
+}
+
+function quoteMetadata(quote: Quote, compact = false) {
+  return [
+    !compact && quote.source === publishedCloseSource && quote.value !== null ? "Reported close" : null,
+    quoteStatus(quote), observationLabel(quote, compact),
+  ].filter(Boolean).join(" · ");
 }
 const providers: Record<string, string> = liveSources;
 
@@ -310,7 +315,7 @@ function Chart({ quote, showListedHistory }: { quote: Quote; showListedHistory?:
         <ChartRanges range={range} ranges={chartRanges} recent={!isTendies} onSelect={selectRange}/>
         <ChartSource>
           {quote.source && <div><dt>Quote provider</dt><dd>{quote.source}</dd></div>}
-          {quote.source && <div><dt>Latest quote</dt><dd>{observationLabel(quote)}</dd></div>}
+          {quote.source && <div><dt>Latest quote</dt><dd>{quoteMetadata(quote)}</dd></div>}
           {quote.comparison && <div><dt>Comparison</dt><dd>{quote.comparison}</dd></div>}
           {current?.source && <div><dt>History provider</dt><dd>{current.sourceUrl
             ? <a href={current.sourceUrl} target="_blank" rel="noreferrer">{current.source}</a> : current.source}</dd></div>}
@@ -420,9 +425,9 @@ function ListedChart({ quote, symbol, theme }: { quote: Quote; symbol: string; t
         <ChartSource>
           {quote.source && <div><dt>Quote provider</dt><dd>{reportedClose ?
             <a href={quote.sourceUrl}>Reported close</a> : quote.source}</dd></div>}
-          {quote.observation && <div><dt>Quote time</dt><dd>{observationLabel(quote)}</dd></div>}
+          {quote.observation && <div><dt>Quote time</dt><dd>{quoteMetadata(quote)}</dd></div>}
           {quote.comparison && <div><dt>Comparison</dt><dd>{quote.comparison}</dd></div>}
-          <div><dt>History</dt><dd><a href={widgetUrl}>TradingView</a> · Delayed</dd></div>
+          <div><dt>History</dt><dd><a href={widgetUrl}>TradingView</a></dd></div>
           {!reportedClose && <div><dt>Chart view</dt><dd>
             <button type="button" onClick={() => setReference(true)}>Reference history</button>
           </dd></div>}
@@ -480,6 +485,10 @@ function PrivateHistory({ marks }: { marks: typeof privatePricing.sharePriceHist
             <span>{tickFormat.format(tick * step)}</span>
           </div>;
         })}
+        <svg className="fund-guide" viewBox="0 0 100 100" preserveAspectRatio="none">
+          <polyline points={observations.map(({ mark, position }) =>
+            position + "," + pricePosition(mark.sharePriceUsd)).join(" ")}/>
+        </svg>
         {observations.map(({ mark, position }) => <div key={mark.asOf} className="fund-dot"
           style={{ left: position + "%", top: pricePosition(mark.sharePriceUsd) + "%" }}>
           {labelPoints && <strong>{number.format(mark.sharePriceUsd)}</strong>}
@@ -686,8 +695,7 @@ function App() {
               <span className="macro-label muted"><span>{item.name}</span><b>{item.id}</b></span>
               <strong>{value(item)} {item.value !== null && item.unit !== "%" && <small>{item.unit}</small>}</strong>
               <span className="macro-meta"><Change quote={item}/>
-                <small>{[status(item), item.observation?.observedAt != null &&
-                  shortDate.format(item.observation.observedAt)].filter(Boolean).join(" · ")}</small></span>
+                <small>{quoteMetadata(item, true)}</small></span>
             </button>)}
         </section>
         <div className="dashboard">
@@ -740,9 +748,7 @@ function App() {
                 {quote.change !== null && quote.comparison && <small>{quote.comparison}</small>}</span>}
             </div>
             <p className="quote-meta">
-              {quote.source === publishedCloseSource && quote.state === "available" && !quote.observation?.isStale
-                ? "Reported close" : status(quote)}
-              {quote.observation && " · " + observationLabel(quote)}
+              {quoteMetadata(quote)}
               {quote.value !== null && quote.change === null && " · Comparison unavailable"}
             </p>
             {quote.id === tendies.id && <dl className="token-stats">
