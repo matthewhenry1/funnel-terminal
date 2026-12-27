@@ -9,11 +9,12 @@ function hex(...values) {
   return "0x" + values.map(value => BigInt(value).toString(16).padStart(64, "0")).join("");
 }
 
-function mockPool(t, { token1 = contract, oracleAgeSeconds = 60 } = {}) {
+function mockPool(t, { token1 = contract, oracleAgeSeconds = 60, useFallback = false } = {}) {
   const blockSeconds = Math.floor(Date.now() / 1000) - 5;
   const calls = [];
   t.mock.method(globalThis, "fetch", async (url, options) => {
-    assert.equal(url, "https://rpc.mainnet.chain.robinhood.com");
+    if (useFallback && url === "https://rpc.mainnet.chain.robinhood.com") return new Response(null, { status: 503 });
+    assert.equal(url, useFallback ? "https://robinhood.rpc.pinax.network" : "https://rpc.mainnet.chain.robinhood.com");
     const requests = JSON.parse(options.body);
     calls.push(requests);
     const values = calls.length === 1 ? {
@@ -52,4 +53,10 @@ test("does not price a different token at the Tendies pool address", async t => 
 test("marks the USD estimate stale when the ETH oracle exceeds its heartbeat", async t => {
   mockPool(t, { oracleAgeSeconds: 90_000 });
   assert.equal((await queryTendiesPool()).observation.isStale, true);
+});
+
+test("direct pool quote retries a provider outage with the verified alternate", async t => {
+  const { calls } = mockPool(t, { useFallback: true });
+  assert.equal((await queryTendiesPool()).value, 5);
+  assert.equal(calls.length, 2);
 });

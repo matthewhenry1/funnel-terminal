@@ -2,7 +2,7 @@ import { tendies } from "./instruments.js";
 import { wtiQuote, wtiSource } from "./macro.js";
 import { queryOfficialWire } from "./wire.js";
 import { queryTendiesPool } from "./tendies.js";
-import { equityReferenceIds, queryEquityReferences } from "./equities.js";
+import { equityReferenceIds, equityReferenceSource, queryAnthropicReference, queryEquityReferences } from "./equities.js";
 import { cryptoIds, cryptoSource, queryCryptoQuotes } from "./crypto.js";
 
 const treasurySource = "U.S. Treasury";
@@ -131,6 +131,7 @@ async function tendiesQuote() {
 }
 
 const quoteSources = [
+  { id: "ANT", source: equityReferenceSource, load: queryAnthropicReference },
   { id: "US10Y", source: treasurySource, sourceUrl: treasurySourceUrl, load: treasuryQuote },
   { id: "WTI", source: wtiSource, sourceUrl: "https://fred.stlouisfed.org/series/DCOILWTICO", load: wtiQuote },
   { id: tendies.id, source: dexSource, sourceUrl: dexSourceUrl, load: tendiesQuote },

@@ -58,7 +58,7 @@ Every observation carries `source`, `observedAt`, optional `publishedAt`, `fresh
 
 ## Event delivery
 
-The browser and MCP share a single flow from incoming observations to queryable state. Support polling upstream when a provider lacks streaming. Clients should be able to receive updates without repeatedly querying every instrument.
+The browser and MCP use shared market, history and Wire queries. The deployed read-only MCP endpoint gives modern clients bounded snapshot-change subscriptions. Reconnect by reading a fresh snapshot. The retained event log and browser streaming below are planned. Support polling upstream when a provider lacks streaming. Clients should be able to receive updates without repeatedly querying every instrument.
 
 1. Normalize provider responses or replayed fixtures through adapters. Validate identity, units and observation time. Mark simulated data explicitly.
 2. Append accepted events with an event ID, topic, entity ID, schema version and ordered cursor. Deduplicate retries. Retain historical onchain records for future analysis and account for chain reorganizations.
@@ -68,20 +68,22 @@ The browser and MCP share a single flow from incoming observations to queryable 
 
 **Acceptance test** — start a browser and MCP client on the same snapshot. Replay a price change, duplicate it, disconnect one client, then publish a headline and token launch. After reconnect, both clients must agree on IDs, values, timestamps and freshness with no duplicate rows. Verify that unrelated subscriptions remain quiet.
 
-## Eight read-only MCP tools
+## Read-only MCP tools
 
 | Tool | Scope |
 | --- | --- |
 | `get_market_overview` | Snapshot of macro and tracked markets with an as-of cursor |
 | `search_instruments` | Supported symbols and names, including proxy identity |
 | `get_quotes` | One or many instrument IDs with units and freshness |
+| `get_history` | Source-backed observations across 1D, 1W, 1M and All |
+| `get_company_valuations` | Dated funding and tender valuations with issuer attribution |
 | `get_candles` | Instrument, time range and interval with venue, observed coverage, units and partial-bar status |
 | `get_movers` | Tracked gainers and losers over a defined window |
 | `get_news` | Chronological records filtered by publisher, time or explicit source-provided categories and instrument IDs |
 | `get_token_launches` | Recent Robinhood Chain launches |
 | `get_token_activity` | Token trading, liquidity, buyer activity and volume changes |
 
-Use identical service methods for UI and MCP. Accept explicit tracked IDs from clients instead of assuming access to browser storage. Validate inputs and return structured errors, partial availability and source metadata. Resource subscriptions complement these eight tools.
+Use shared service methods across UI and MCP. Accept explicit tracked IDs from clients instead of assuming access to browser storage. Validate inputs and return structured errors, partial availability and source metadata. Resource subscriptions complement these tools.
 
 ## Delivery sequence
 
@@ -90,7 +92,7 @@ Use identical service methods for UI and MCP. Accept explicit tracked IDs from c
 | 01 · Design | Reviewers can explore the mocked Overview and replay the session across both themes. |
 | 02 · Contracts | Six primitives, provider interfaces and event processing pass ordering, deduplication and stale-data tests. |
 | 03 · Markets | Each core instrument has a verified source mapping or explicit coverage gap. Quotes and history retain units, comparison windows and timestamps. |
-| 04 · MCP | Eight tools are discoverable. Shared queries and resource subscriptions pass parity and reconnect tests. Label fixture-backed capabilities until their feeds are connected. |
+| 04 · MCP | Read-only tools are discoverable. Shared queries and resource subscriptions pass parity and reconnect tests. Label fixture-backed capabilities until their feeds are connected. |
 | 05 · Detail | Markets uses source-backed 1D, 1W and 1M history with clear coverage and a shared query. Details support statistics, watchlist changes and provenance. |
 | 06 · Wire | Approved reporting and official releases arrive in publication order with attribution, deterministic filters, corrected versions and licensed in-app fields. |
 | 07 · Discovery | Robinhood Chain events persist and replay. Document ranking windows, minimum liquidity, buyer counting and volume acceleration before enabling live rankings. |

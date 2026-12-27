@@ -1,0 +1,237 @@
+import { instruments, liveSources, tendies } from "../market/instruments.js";
+
+const encoder = new TextEncoder();
+const catalogs = [...instruments, tendies].map(item => ({ ...item, connected: Object.hasOwn(liveSources, item.id) }));
+const byId = new Map(catalogs.map(item => [item.id, item]));
+const watchlist = catalogs.filter(item => item.group !== "macro").map(item => item.id);
+const macros = instruments.filter(item => item.group === "macro").map(item => item.id);
+const sourceDirectory = {
+  4663: "https://reference-data-directory.vercel.app/feeds-robinhood-mainnet.json",
+  56: "https://reference-data-directory.vercel.app/feeds-bsc-mainnet.json",
+  999: "https://reference-data-directory.vercel.app/feeds-hyperliquid-mainnet.json",
+};
+const governmentRateSources = {
+  US10Y: ["U.S. Treasury"],
+  WTI: ["U.S. Energy Information Administration via FRED", "U.S. Energy Information Administration via DataHub"],
+};
+const poolSource = "Uniswap v3 · Robinhood Chain";
+const wireOrigins = new Map([
+  ["fed", "https://www.federalreserve.gov"],
+  ["bea", "https://www.bea.gov"],
+  ["gv", "https://globalvoices.org"],
+  ["whitehouse", "https://www.whitehouse.gov"],
+]);
+
+export const resourceUris = {
+  overview: "market://overview",
+  quotes: "market://quotes",
+  news: "market://wire",
+  activity: "market://robinhood/tokens/TENDIES",
+  launches: "market://robinhood/launches",
+  quote: id => `market://quotes/${id}`,
+  history: (id, range) => `market://history/${id}/${range}`,
+};
+
+export function findInstrument(id) {
+  const instrument = byId.get(id);
+  if (!instrument) throw new Error("Unknown instrument: " + id);
+  return instrument;
+}
+
+function missingQuote(id, reason, source = null) {
+  return {
+    id, state: "unavailable", unit: findInstrument(id).unit, source, sourceUrl: null,
+    value: null, change: null, changeUnit: null, comparison: null,
+    points: [], observation: null, reference: null, market: null, reason,
+  };
+}
+
+function permittedQuote(candidate) {
+  if (candidate.id === tendies.id) {
+    return candidate.source === poolSource && candidate.reference?.chainId === 4663;
+  }
+  if (governmentRateSources[candidate.id]) return governmentRateSources[candidate.id].includes(candidate.source);
+  return candidate.source?.startsWith("Chainlink") && Object.hasOwn(sourceDirectory, candidate.reference?.chainId);
+}
+
+function projectQuote(id, candidate, reason = "source_unavailable") {
+  const instrument = findInstrument(id);
+  if (!instrument.connected) return missingQuote(id, "source_not_connected");
+  if (!candidate || candidate.state !== "available") {
+    return missingQuote(id, reason, liveSources[id] === "DEX Screener" ? poolSource : liveSources[id]);
+  }
+  if (!permittedQuote(candidate)) return missingQuote(id, "source_not_available_for_programmatic_delivery");
+  return {
+    id, state: "available", source: candidate.source, unit: candidate.unit ?? instrument.unit,
+    sourceUrl: candidate.sourceUrl ?? sourceDirectory[candidate.reference?.chainId] ?? null,
+    value: candidate.value, change: candidate.change ?? null, changeUnit: candidate.changeUnit ?? null,
+    comparison: candidate.comparison ?? null, points: candidate.points ?? [],
+    observation: candidate.observation, reference: candidate.reference ?? null, market: candidate.market ?? null,
+  };
+}
+
+function projectWire(wire, filter = {}) {
+  const { publisher, category, instrumentId, since, until, limit = 30 } = filter;
+  const sources = (wire.sources ?? []).filter(item => wireOrigins.has(item.id));
+  const eligible = wire.items.filter(item => {
+    const publisherId = item.id.split(":")[0];
+    const origin = URL.parse(item.sourceUrl)?.origin;
+    if (!origin || wireOrigins.get(publisherId) !== origin) return false;
+    if (publisherId === "gv" && (item.license?.url !== "https://creativecommons.org/licenses/by/3.0/" || !item.author)) return false;
+    return (!publisher || [publisherId, item.source.toLowerCase()].includes(publisher.toLowerCase())) &&
+      (!category || [item.category, item.sourceCategory, ...(item.sourceCategories ?? [])]
+        .some(label => label?.toLowerCase() === category.toLowerCase())) &&
+      (!instrumentId || item.instruments.includes(instrumentId)) &&
+      (since === undefined || item.publishedAt >= since) &&
+      (until === undefined || item.publishedAt <= until);
+  }).sort((a, b) => b.publishedAt - a.publishedAt || a.id.localeCompare(b.id)).slice(0, limit)
+    .map(item => ({
+      id: item.id, source: item.source, sourceUrl: item.sourceUrl, publishedAt: item.publishedAt,
+      observedAt: item.observedAt ?? null, title: item.title, summary: item.summary ?? null,
+      category: item.category ?? null, sourceCategory: item.sourceCategory ?? "",
+      instruments: item.instruments,
+      ...(item.sourceCategories && { sourceCategories: item.sourceCategories }),
+      ...(item.author && { author: item.author }),
+      ...(item.license && { license: item.license }),
+      ...(item.attributionNote && { attributionNote: item.attributionNote }),
+    }));
+  const relevant = publisher ? sources.filter(source => [source.id, source.name.toLowerCase()].includes(publisher.toLowerCase())) : sources;
+  // Distinguish a temporarily unavailable requested publisher from an empty matching topic.
+  const status = relevant.length === 0 ? wire.state :
+    relevant.every(source => source.state === "unavailable") ? "unavailable" :
+      relevant.some(source => source.state === "unavailable") ? "partial" : "available";
+  return { source: wire.source, state: status, retrievedAt: wire.retrievedAt ?? null, sources, items: eligible };
+}
+
+function commonAsOf(quotes, wire) {
+  const times = [wire.retrievedAt, ...quotes.map(item => item.observation?.retrievedAt)].filter(Number.isFinite);
+  return times.length ? Math.max(...times) : null;
+}
+
+// Retrieval timestamps advance when a provider is polled, even on an unchanged observation.
+export function semanticSnapshot(value) {
+  return JSON.stringify(value, (key, item) => key === "asOf" || key === "retrievedAt" ? undefined : item);
+}
+
+async function revision(value) {
+  const bytes = await crypto.subtle.digest("SHA-256", encoder.encode(semanticSnapshot(value)));
+  return [...new Uint8Array(bytes)].map(byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export function createQueries(services) {
+  let snapshot;
+  let chainQuote;
+  const readMarket = () => snapshot ??= Promise.resolve().then(services.marketData).then(data => {
+    if (data?.simulated !== false || !Array.isArray(data.quotes) || !Array.isArray(data.wire?.items)) {
+      throw new Error("Live market snapshot unavailable");
+    }
+    return data;
+  });
+
+  const readQuotes = async ids => {
+    const requested = [...new Set(ids)];
+    requested.forEach(findInstrument);
+    if (requested.every(id => !findInstrument(id).connected)) return requested.map(id => missingQuote(id, "source_not_connected"));
+    const data = await readMarket();
+    return Promise.all(requested.map(async id => {
+      let candidate = data.quotes.find(item => item.id === id);
+      if (id === tendies.id && (!candidate || !permittedQuote(candidate))) {
+        if (!services.queryTendiesPool) return missingQuote(id, "onchain_quote_unavailable", poolSource);
+        chainQuote ??= Promise.resolve().then(services.queryTendiesPool).catch(() => null);
+        candidate = await chainQuote;
+      }
+      return projectQuote(id, candidate, id === tendies.id ? "onchain_quote_unavailable" : "source_unavailable");
+    }));
+  };
+
+  const readWire = async filter => {
+    if (filter?.instrumentId) findInstrument(filter.instrumentId);
+    if (filter?.since !== undefined && filter.until !== undefined && filter.since > filter.until) {
+      throw new Error("since must be at or before until");
+    }
+    return projectWire((await readMarket()).wire, filter);
+  };
+
+  return {
+    search: ({ query = "", group, connectedOnly = false, limit = 20 }) => {
+      const match = query.trim().toLowerCase();
+      const results = catalogs.filter(item => (!group || item.group === group) && (!connectedOnly || item.connected) &&
+        (!match || item.id.toLowerCase().includes(match) || item.name.toLowerCase().includes(match)));
+      results.sort((a, b) => Number(b.id.toLowerCase() === match) - Number(a.id.toLowerCase() === match));
+      return { instruments: results.slice(0, limit) };
+    },
+    overview: async ({ trackedIds = watchlist } = {}) => {
+      const ids = [...new Set([...macros, ...trackedIds])];
+      const [quotes, wire] = await Promise.all([readQuotes(ids), readWire()]);
+      const snapshot = { simulated: false, asOf: commonAsOf(quotes, wire), instruments: ids.map(findInstrument), quotes, wire };
+      return { ...snapshot, revision: await revision(snapshot) };
+    },
+    quotes: async (ids = catalogs.map(item => item.id)) => ({ quotes: await readQuotes(ids) }),
+    wire: readWire,
+    history: async (id, range) => {
+      const instrument = findInstrument(id);
+      if (!instrument.connected) return {
+        id, range, state: "unavailable", kind: null, unit: instrument.unit, source: null, points: [],
+        coverage: { requestedFrom: null, requestedTo: Date.now(), observedFrom: null, observedTo: null },
+        emptyReason: "source_not_connected",
+      };
+      const series = await services.marketHistory(id, range);
+      const permitted = series.state === "unavailable" || (
+        id === tendies.id ? series.source === poolSource && series.kind === "swap" :
+          series.kind === "daily" ? governmentRateSources[id]?.includes(series.source) :
+            series.kind === "oracle" && series.source?.startsWith("Chainlink")
+      );
+      if (!permitted) return {
+        ...series, state: "unavailable", kind: null, source: null, sourceUrl: undefined, points: [],
+        coverage: { ...series.coverage, observedFrom: null, observedTo: null },
+        emptyReason: "source_not_available_for_programmatic_delivery",
+      };
+      const { id: resultId, range: resultRange, kind, state, unit, source, sourceUrl,
+        points, retainedAt, emptyReason, coverage } = series;
+      return { id: resultId, range: resultRange, kind, state, unit, source, sourceUrl, points, retainedAt, emptyReason, coverage };
+    },
+    candles: ({ id, range, interval }) => {
+      findInstrument(id);
+      return { id, range, interval: interval ?? null, state: "unavailable", candles: [],
+        reason: "ohlc_feed_not_connected", historyTool: "get_history" };
+    },
+    movers: async ({ trackedIds = watchlist, limit = 5 }) => {
+      const quotes = await readQuotes(trackedIds);
+      const groups = new Map();
+      const excluded = [];
+      for (const quote of quotes) {
+        const from = quote.points.at(-2)?.at;
+        const to = quote.observation?.observedAt;
+        if (quote.state !== "available" || quote.observation.isStale || !Number.isFinite(quote.change) ||
+          !Number.isFinite(from) || !Number.isFinite(to) || from >= to || !quote.comparison || !quote.changeUnit) {
+          excluded.push({ id: quote.id, reason: quote.state !== "available" ? quote.reason :
+            quote.observation.isStale ? "stale_observation" : "comparison_window_unavailable" });
+          continue;
+        }
+        const key = [quote.comparison, quote.changeUnit, from, to].join("|");
+        if (!groups.has(key)) groups.set(key, { comparison: quote.comparison, changeUnit: quote.changeUnit, from, to, quotes: [] });
+        groups.get(key).quotes.push(quote);
+      }
+      const windows = [...groups.values()].sort((a, b) => b.to - a.to || b.from - a.from);
+      return { asOf: commonAsOf(quotes, {}), excluded, groups: windows.flatMap(({ quotes: comparable, ...window }) => {
+        if (comparable.length < 2) {
+          excluded.push({ id: comparable[0].id, reason: "no_comparable_peer" });
+          return [];
+        }
+        const gainers = comparable.filter(quote => quote.change > 0).sort((a, b) => b.change - a.change || a.id.localeCompare(b.id)).slice(0, limit);
+        const losers = comparable.filter(quote => quote.change < 0).sort((a, b) => a.change - b.change || a.id.localeCompare(b.id)).slice(0, limit);
+        return [{ ...window, gainers, losers }];
+      }) };
+    },
+    launches: () => ({ chain: tendies.chain, state: "unavailable", launches: [], reason: "chain_launch_feed_not_connected" }),
+    tokenActivity: async (id) => {
+      if (id !== tendies.id) throw new Error("Unsupported Robinhood Chain token: " + id);
+      const [quote] = await readQuotes([id]);
+      return { chain: tendies.chain, token: findInstrument(id),
+        state: quote.state === "available" ? "partial" : "unavailable", quote,
+        historyUri: resourceUris.history(id, "1W"),
+        unavailableMetrics: ["liquidity", "volume24h", "buyerCount", "volumeAcceleration", "tradeEvents"],
+      };
+    },
+  };
+}

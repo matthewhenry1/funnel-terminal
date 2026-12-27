@@ -2,7 +2,7 @@
 
 **What is happening in financial markets right now, and what information might explain it?**
 
-A market overview for people and agents. The browser and MCP clients will use the same observations, source timestamps and service methods.
+Terminal is a market overview for people and agents. The browser and MCP use shared market queries, source timestamps, and explicit coverage states.
 
 The MVP covers 19 core instruments, Robinhood Chain and one chronological newswire. The repository name is provisional.
 
@@ -51,6 +51,10 @@ stored in the browser.
 Run `npm test`, `npm run typecheck` and `npm run build` before deployment.
 After confirming authentication with `npx cf auth whoami`, set `OVERVIEW_HOSTNAME` to
 the intended Cloudflare custom hostname when running `npx cf deploy`.
+
+## MCP
+
+Connect a Streamable HTTP client to `/mcp` on the Terminal host. See [Market data MCP](src/mcp/README.md) for tool coverage, read-only resources, and supported protocol versions.
 
 ## Planned event delivery
 

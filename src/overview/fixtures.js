@@ -52,7 +52,7 @@ export function queryOverview(cursor = 0) {
   const asOf = sessionStart + cursor * minute;
   return {
     cursor, asOf, simulated: true, source,
-    quotes: instruments.map((instrument, index) => {
+    quotes: instruments.filter(({ id }) => Object.hasOwn(fixtureValues, id)).map((instrument, index) => {
       const { id } = instrument;
       const [initial, baseline] = fixtureValues[id];
       const changed = cursor >= 1 && (id === "SPX" || id === "NVDA");

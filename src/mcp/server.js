@@ -1,0 +1,128 @@
+import { McpServer, ResourceNotFoundError, ResourceTemplate, createMcpHandler } from "@modelcontextprotocol/server";
+import { z } from "zod";
+import * as schemas from "./contracts.js";
+import { snapshotEventBus } from "./events.js";
+import { createQueries, findInstrument, resourceUris } from "./queries.js";
+import { queryCompanyValuations } from "../market/company-valuations.js";
+
+const info = { name: "funnel-terminal", version: "0.1.0" };
+const jsonMimeType = "application/json";
+const noInput = z.strictObject({});
+const shortText = z.string().trim().min(1).max(120);
+const resourceMetadata = description => ({ description, mimeType: jsonMimeType });
+const publisherInput = z.strictObject({
+  publisher: shortText.optional(), category: shortText.optional(),
+  instrumentId: schemas.instrumentId.optional(), since: schemas.time.optional(), until: schemas.time.optional(),
+  limit: schemas.limit.optional(),
+});
+const annotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true };
+
+function structured(content) {
+  return { structuredContent: content, content: [{ type: "text", text: JSON.stringify(content) }] };
+}
+
+function resource(uri, content) {
+  return { contents: [{ uri: uri.href, mimeType: jsonMimeType, text: JSON.stringify(content) }] };
+}
+
+function resourceArgument(uri, schema, value) {
+  const result = schema.safeParse(value);
+  if (!result.success) throw new ResourceNotFoundError(uri.href);
+  return result.data;
+}
+
+function resourceInstrument(uri, value) {
+  const id = resourceArgument(uri, schemas.instrumentId, value);
+  try {
+    return findInstrument(id).id;
+  } catch {
+    throw new ResourceNotFoundError(uri.href);
+  }
+}
+
+function buildServer(services, era) {
+  const query = createQueries(services);
+  const modern = era === "modern";
+  const server = new McpServer(info, {
+    capabilities: { tools: { listChanged: false }, resources: { listChanged: false, ...(modern && { subscribe: true }) } },
+    instructions: "Read-only source observations. Dates use Unix milliseconds in UTC. History points are not OHLC candles. Market data does not infer causes." +
+      (modern ? " Subscriptions cover live snapshot, quote and wire resources; reread after reconnect." : ""),
+  });
+
+  function register(name, description, inputSchema, outputSchema, run) {
+    server.registerTool(name, { description, inputSchema, outputSchema, annotations }, async args => structured(await run(args)));
+  }
+
+  register("get_company_valuations", "Dated issuer-disclosed funding or tender valuations. These are company values, not share quotes.",
+    z.strictObject({ companyId: z.enum(["anthropic", "openai", "stripe"]).optional() }),
+    z.strictObject({ valuations: z.array(z.strictObject({
+      id: z.string(), companyId: z.string(), company: z.string(), symbol: z.string().optional(),
+      publishedOn: z.iso.date(), basis: z.enum(["funding_post_money", "employee_tender_implied"]),
+      valuationUsd: z.number().positive(), sharePriceUsd: z.null(), sourceUrl: z.url(),
+    })) }), ({ companyId }) => queryCompanyValuations(companyId));
+  register("get_market_overview", "Latest macro quotes, tracked instruments and permitted publisher wire records. Pass trackedIds to use your own watchlist.",
+    z.strictObject({ trackedIds: schemas.instrumentIds.optional() }), schemas.overview, query.overview);
+  register("search_instruments", "Find supported symbols and names, including explicit connected-feed coverage.",
+    z.strictObject({ query: z.string().max(120).optional(), group: schemas.group.optional(),
+      connectedOnly: z.boolean().optional(), limit: schemas.limit.optional() }),
+    z.strictObject({ instruments: z.array(schemas.instrumentSchema) }), query.search);
+  register("get_quotes", "Latest read-only observations, explicit coverage gaps, source and timestamps for these instrument IDs.",
+    z.strictObject({ ids: schemas.instrumentIds }), z.strictObject({ quotes: z.array(schemas.quote) }),
+    ({ ids }) => query.quotes(ids));
+  register("get_history", "Timestamped daily, oracle or swap observations with actual coverage. ALL is bounded by the source and can be partial.",
+    z.strictObject({ id: schemas.instrumentId, range: schemas.historyRange }), schemas.history,
+    ({ id, range }) => query.history(id, range));
+  register("get_candles", "Report OHLC coverage for the requested instrument. Use get_history for available observations.",
+    z.strictObject({ id: schemas.instrumentId, range: schemas.historyRange,
+      interval: z.string().trim().min(1).max(16).optional() }), schemas.candles, query.candles);
+  register("get_movers", "Rank tracked gainers and losers only within matching comparison windows and units. Results explain exclusions.",
+    z.strictObject({ trackedIds: schemas.instrumentIds.optional(), limit: schemas.limit.optional() }),
+    schemas.movers, query.movers);
+  register("get_news", "Chronological permitted publisher reports. Filter by publisher, source category, explicit instrument or published-at Unix milliseconds.",
+    publisherInput, schemas.wire, query.wire);
+  register("get_token_launches", "Report coverage for Robinhood Chain launches. A verified discovery feed is required.",
+    noInput, schemas.launches, query.launches);
+  register("get_token_activity", "Verified Robinhood Chain Tendies pool snapshot and history link, with explicit unavailable metrics.",
+    z.strictObject({ id: z.literal("TENDIES").default("TENDIES") }), schemas.tokenActivity,
+    ({ id }) => query.tokenActivity(id));
+
+  server.registerResource("market-overview", resourceUris.overview, resourceMetadata("Current market and wire snapshot"),
+    async uri => resource(uri, await query.overview()));
+  server.registerResource("market-quotes", resourceUris.quotes, resourceMetadata("All catalog quotes, including explicit coverage gaps"),
+    async uri => resource(uri, await query.quotes()));
+  server.registerResource("publisher-wire", resourceUris.news, resourceMetadata("Chronological publisher reports"),
+    async uri => resource(uri, await query.wire()));
+  server.registerResource("tendies-activity", resourceUris.activity, resourceMetadata("Verified Tendies pool and observation coverage"),
+    async uri => resource(uri, await query.tokenActivity("TENDIES")));
+  server.registerResource("token-launches", resourceUris.launches, resourceMetadata("Robinhood Chain launch feed coverage"),
+    async uri => resource(uri, query.launches()));
+  const quoteTemplate = new ResourceTemplate(resourceUris.quote("{id}"), { list: undefined });
+  server.registerResource("instrument-quote", quoteTemplate, resourceMetadata("One instrument with source and timestamps"),
+    async (uri, { id }) => resource(uri, await query.quotes([resourceInstrument(uri, id)])));
+  const historyTemplate = new ResourceTemplate(resourceUris.history("{id}", "{range}"), { list: undefined });
+  server.registerResource("instrument-history", historyTemplate, resourceMetadata("A bounded observation range. Read on demand."),
+    async (uri, { id, range }) => resource(uri, await query.history(
+      resourceInstrument(uri, id), resourceArgument(uri, schemas.historyRange, range),
+    )));
+  return server;
+}
+
+export async function handleMcpRequest(request, services, subscriptionOptions) {
+  const origin = request.headers.get("Origin");
+  // MCP SDK's hostname guard also accepts same-host origins on different ports.
+  // This public route permits absent or exact same-origin headers instead.
+  if (origin !== null && origin !== new URL(request.url).origin) {
+    return Response.json({
+      jsonrpc: "2.0", id: null, error: { code: -32000, message: "Origin is not allowed" },
+    }, { status: 403, headers: { "Cache-Control": "no-store" } });
+  }
+
+  const bus = snapshotEventBus(services, { ...subscriptionOptions, onExpire: () => void handler.close() });
+  const handler = createMcpHandler(({ era }) => buildServer(services, era), {
+    bus, legacy: "stateless", maxRequestBodySize: 16_384, maxSubscriptions: 1,
+  });
+  const response = await handler.fetch(request);
+  const headers = new Headers(response.headers);
+  headers.set("Cache-Control", "no-store, no-transform");
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}

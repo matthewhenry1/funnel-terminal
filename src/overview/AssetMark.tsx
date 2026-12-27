@@ -1,12 +1,12 @@
-import { siApple, siBitcoin, siEthereum, siGoogle, siMeta, siNvidia, siSolana, siTesla } from "simple-icons";
+import { siAnthropic, siApple, siCloudflare, siBitcoin, siEthereum, siGoogle, siMeta, siNvidia, siSolana, siTesla } from "simple-icons";
 
-const icons = { AAPL: siApple, BTC: siBitcoin, ETH: siEthereum, GOOGL: siGoogle,
+const icons = { ANT: siAnthropic, NET: siCloudflare, AAPL: siApple, BTC: siBitcoin, ETH: siEthereum, GOOGL: siGoogle,
   META: siMeta, NVDA: siNvidia, SOL: siSolana, TSLA: siTesla };
 const images: Record<string, string> = {
   AMZN: "amazon", HYPE: "hype", TENDIES: "tendies",
 };
 const colors: Record<string, string> = {
-  BTC: "#f7931a", ETH: "#7584ce", GOOGL: "#4285f4", META: "#3285f6", NVDA: "#76b900",
+  NET: "#f38020", BTC: "#f7931a", ETH: "#7584ce", GOOGL: "#4285f4", META: "#3285f6", NVDA: "#76b900",
   SOL: "#9078ef", TSLA: "#e82127",
 };
 

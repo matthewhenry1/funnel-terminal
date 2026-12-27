@@ -25,6 +25,16 @@ test("root serves the Overview asset", async () => {
   assert.equal(request("/", "HEAD").body, null);
 });
 
+test("company valuations return dated issuer disclosures without deriving a share price", async () => {
+  const { valuations } = await request("/api/company-valuations?company=stripe").json();
+  assert.equal(valuations.length, 1);
+  assert.equal(valuations[0].valuationUsd, 159_000_000_000);
+  assert.equal(valuations[0].publishedOn, "2026-02-24");
+  assert.equal(valuations[0].basis, "employee_tender_implied");
+  assert.equal(valuations[0].sharePriceUsd, null);
+  assert.deepEqual(await request("/api/company-valuations?company=unknown").json(), { valuations: [] });
+});
+
 test("Overview snapshots match the shared query through deterministic replay", async () => {
   const snapshots = [];
   for (let cursor = 0; cursor <= 3; cursor++) {

@@ -105,31 +105,48 @@ function Chart({ quote }: { quote: Quote }) {
   const [range, setRange] = useState<ChartRange | null>(() => supported ? daily ? "1M" : "1W" : null);
   const [history, setHistory] = useState<History | "error" | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [refreshFailed, setRefreshFailed] = useState(false);
 
   useEffect(() => {
     if (!range) return;
     const controller = new AbortController();
     const params = new URLSearchParams({ id: quote.id, range });
     const unit = isTendies ? "WETH" : quote.unit;
+    let timer: number;
     async function load() {
       try {
+        if (document.hidden) return;
         const response = await fetch("/api/history?" + params, { signal: controller.signal });
         if (!response.ok) throw new Error("History is unavailable");
         const result: History = await response.json();
         if (result.id !== quote.id || result.range !== range || result.unit !== unit ||
             !result.coverage || !Array.isArray(result.points)) throw new Error("Unexpected history response");
-        if (!controller.signal.aborted) setHistory(result);
+        if (result.emptyReason === "feed" && !result.points.length) throw new Error("History feed is unavailable");
+        if (!controller.signal.aborted) {
+          setHistory(result);
+          setRefreshFailed(false);
+        }
       } catch {
-        if (!controller.signal.aborted) setHistory("error");
+        if (!controller.signal.aborted) {
+          setHistory(previous => previous && previous !== "error" && previous.id === quote.id &&
+            previous.range === range && previous.points.length ? previous : "error");
+          setRefreshFailed(true);
+        }
+      } finally {
+        if (!controller.signal.aborted) timer = window.setTimeout(load, 60_000);
       }
     }
     void load();
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
   }, [quote.id, quote.unit, isTendies, range, attempt]);
 
   function selectRange(next: ChartRange | null) {
     if (next === range) return;
     setHistory(null);
+    setRefreshFailed(false);
     setRange(next);
   }
 
@@ -139,7 +156,8 @@ function Chart({ quote }: { quote: Quote }) {
   const loading = range !== null && history === null;
   const unavailable = history === "error" || current?.emptyReason === "feed";
   const statusMessage = isTendies ? "TENDIES / WETH" : daily ? "Daily observations" : null;
-  const partialMessage = current?.state === "partial" && (current.retainedAt ? "Last-known history" : "Partial history");
+  const partialMessage = current?.retainedAt || (refreshFailed && points.length && range)
+    ? "Last-known history" : current?.state === "partial" ? "Partial history" : null;
   const basis = current?.kind === "swap" ? "Pool price after sampled swaps, in WETH per TENDIES." :
     current?.kind === "oracle" ? "Sampled reference-price updates from the active Chainlink feed phase." :
       current?.kind === "daily" && range === "ALL" ? "Published daily observations sampled to retain highs and lows." :

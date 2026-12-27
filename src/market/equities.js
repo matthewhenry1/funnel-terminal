@@ -17,13 +17,17 @@ export const goldReferenceSource = "Chainlink spot gold reference";
 
 const primaryRpc = "https://bsc-rpc.publicnode.com";
 const fallbackRpc = "https://bsc-dataseed.binance.org";
+const anthropicContracts = { ANT: "0x2CE18e8D24018b6d25FD8d920FB4A9915f3a233f" };
+const robinhoodRpc = "https://robinhood.rpc.pinax.network";
+const robinhoodFallback = "https://rpc.mainnet.chain.robinhood.com";
+const robinhoodSource = "https://reference-data-directory.vercel.app/feeds-robinhood-mainnet.json";
 const offsets = [1n, 2n, 3n];
 const heartbeat = { equity: 86_400_000, gold: 600_000 };
 const buffer = 600_000;
 
-function call(id, requestId, data) {
+function call(contract, requestId, data) {
   return { jsonrpc: "2.0", id: requestId, method: "eth_call",
-    params: [{ to: contracts[id], data }, "latest"] };
+    params: [{ to: contract, data }, "latest"] };
 }
 
 async function rpc(url, requests) {
@@ -33,11 +37,11 @@ async function rpc(url, requests) {
     body: JSON.stringify(requests),
     signal: AbortSignal.timeout(2400),
   });
-  if (!response.ok) throw new Error("BNB Chain RPC HTTP " + response.status);
+  if (!response.ok) throw new Error("Equity reference RPC HTTP " + response.status);
   const items = await response.json();
-  if (!Array.isArray(items)) throw new Error("Invalid BNB Chain batch result");
+  if (!Array.isArray(items)) throw new Error("Invalid equity reference batch result");
   const results = new Map(items.filter(item => typeof item?.result === "string").map(item => [item.id, item.result]));
-  if (!results.size) throw new Error("No BNB Chain RPC observations");
+  if (!results.size) throw new Error("No Equity reference RPC observations");
   return results;
 }
 
@@ -56,28 +60,37 @@ function roundData(result, retrievedAt, decimals) {
   return { round, point: { at, value: Number(answer) / 10 ** decimals } };
 }
 
-function priorRequests(id, round) {
+function priorRequests(contract, id, round) {
   return offsets.flatMap(offset => {
     const previous = round - offset;
     // A proxy's round ID includes its aggregator phase. Stop at the phase boundary.
     if (previous <= 0n || previous >> 64n !== round >> 64n || BigInt.asUintN(64, previous) === 0n) return [];
-    return [call(id, id + ":" + offset, "0x9a6fc8f5" + previous.toString(16).padStart(64, "0"))];
+    return [call(contract, id + ":" + offset, "0x9a6fc8f5" + previous.toString(16).padStart(64, "0"))];
   });
 }
 
-export async function queryEquityReferences(ids = equityReferenceIds) {
+export function queryEquityReferences(ids = equityReferenceIds) {
+  return queryReferences(ids, contracts, primaryRpc, fallbackRpc, 56);
+}
+
+export async function queryAnthropicReference() {
+  const [quote] = await queryReferences(["ANT"], anthropicContracts, robinhoodRpc, robinhoodFallback, 4663);
+  return { ...quote, sourceUrl: robinhoodSource };
+}
+
+async function queryReferences(ids, addresses, primary, fallback, chainId) {
   const requests = ids.flatMap(id => [
-    call(id, id, "0xfeaf968c"), call(id, id + ":decimals", "0x313ce567"),
+    call(addresses[id], id, "0xfeaf968c"), call(addresses[id], id + ":decimals", "0x313ce567"),
   ]);
-  let endpoint = primaryRpc;
+  let endpoint = primary;
   const results = await rpc(endpoint, requests).catch(() => {
-    endpoint = fallbackRpc;
+    endpoint = fallback;
     return rpc(endpoint, requests).catch(() => new Map());
   });
   const retrievedAt = Date.now();
   const decimals = new Map(ids.map(id => [id, precision(results.get(id + ":decimals"))]));
   const latest = new Map(ids.map(id => [id, roundData(results.get(id), retrievedAt, decimals.get(id))]));
-  const historicalRequests = [...latest].flatMap(([id, data]) => data ? priorRequests(id, data.round) : []);
+  const historicalRequests = [...latest].flatMap(([id, data]) => data ? priorRequests(addresses[id], id, data.round) : []);
   const history = historicalRequests.length ? await rpc(endpoint, historicalRequests).catch(() => new Map()) : new Map();
 
   return ids.map(id => {
@@ -101,7 +114,7 @@ export async function queryEquityReferences(ids = equityReferenceIds) {
         source, observedAt: current.point.at, retrievedAt, freshness: "delayed",
         isStale: retrievedAt - current.point.at > (gold ? heartbeat.gold : heartbeat.equity) + buffer,
       },
-      reference: { chainId: 56, contract: contracts[id], roundId: String(current.round) },
+      reference: { chainId, contract: addresses[id], roundId: String(current.round) },
     };
   });
 }

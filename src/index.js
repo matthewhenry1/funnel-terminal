@@ -2,10 +2,13 @@ import { queryOverview } from "./overview/fixtures.js";
 import { queryMarketData } from "./market/sources.js";
 import { historyRanges, queryMarketHistory } from "./market/history.js";
 import { liveSources } from "./market/instruments.js";
+import { queryTendiesPool } from "./market/tendies.js";
+import { handleMcpRequest } from "./mcp/server.js";
+import { queryCompanyValuations } from "./market/company-valuations.js";
 
 async function marketData(request, context) {
   const cache = globalThis.caches?.default;
-  const key = new Request(new URL("/api/market-data?schema=3", request.url));
+  const key = new Request(new URL("/api/market-data?schema=4", request.url));
   const cached = await cache?.match(key);
   if (cached) return cached;
 
@@ -43,7 +46,15 @@ async function marketHistory(request, context, params) {
 export default {
   fetch(request, env, context) {
     const { pathname, searchParams } = new URL(request.url);
-    if (!["/", "/health", "/api/overview", "/api/market-data", "/api/history"].includes(pathname)) {
+    if (pathname === "/mcp") {
+      return handleMcpRequest(request, {
+        marketData: async () => (await marketData(request, context)).json(),
+        marketHistory: async (id, range) => (await marketHistory(request, context,
+          new URLSearchParams({ id, range }))).json(),
+        queryTendiesPool,
+      });
+    }
+    if (!["/", "/health", "/api/overview", "/api/market-data", "/api/history", "/api/company-valuations"].includes(pathname)) {
       return new Response("Not found", { status: 404 });
     }
     if (!["GET", "HEAD"].includes(request.method)) {
@@ -62,6 +73,8 @@ export default {
     let response;
     if (pathname === "/health") {
       response = Response.json({ status: "ok" });
+    } else if (pathname === "/api/company-valuations") {
+      response = Response.json(queryCompanyValuations(searchParams.get("company") ?? undefined));
     } else {
       const cursor = searchParams.get("cursor") ?? "0";
       response = /^[0-3]$/.test(cursor)

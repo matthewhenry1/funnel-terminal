@@ -23,6 +23,7 @@ export const liveSources = {
   MSFT: "Chainlink equity reference",
   NVDA: "Chainlink equity reference",
   TSLA: "Chainlink equity reference",
+  ANT: "Chainlink equity reference",
 };
 
 export const instruments = [
@@ -41,6 +42,8 @@ export const instruments = [
   { id: "GOOGL", name: "Alphabet", group: "equity", unit: "USD" },
   { id: "META", name: "Meta Platforms", group: "equity", unit: "USD" },
   { id: "TSLA", name: "Tesla", group: "equity", unit: "USD" },
+  { id: "ANT", name: "Anthropic", group: "equity", unit: "USD" },
+  { id: "NET", name: "Cloudflare", group: "equity", unit: "USD" },
   { id: "BTC", name: "Bitcoin", group: "crypto", unit: "USD" },
   { id: "ETH", name: "Ethereum", group: "crypto", unit: "USD" },
   { id: "SOL", name: "Solana", group: "crypto", unit: "USD" },

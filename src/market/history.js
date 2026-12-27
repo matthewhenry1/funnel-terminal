@@ -8,6 +8,7 @@ const day = 86_400_000;
 export const historyRanges = { "1D": day, "1W": 7 * day, "1M": 30 * day, ALL: null };
 
 const endpoints = {
+  4663: ["https://robinhood.rpc.pinax.network", "https://rpc.mainnet.chain.robinhood.com"],
   56: ["https://bsc-rpc.publicnode.com", "https://bsc-dataseed.binance.org"],
   999: ["https://rpc.hyperliquid.xyz/evm"],
 };

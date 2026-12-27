@@ -1,0 +1,83 @@
+import { z } from "zod";
+
+const epoch = z.number().int().nonnegative();
+const count = z.number().int().nonnegative();
+const numberOrNull = z.number().nullable();
+const state = z.enum(["available", "partial", "unavailable"]);
+export const instrumentId = z.string().trim().min(1).max(16).regex(/^[A-Za-z0-9]+$/).transform(id => id.toUpperCase());
+export const instrumentIds = z.array(instrumentId).min(1).max(20);
+export const historyRange = z.enum(["1D", "1W", "1M", "ALL"]);
+export const group = z.enum(["macro", "equity", "crypto"]);
+export const limit = z.number().int().min(1).max(30);
+export const time = epoch;
+
+export const instrumentSchema = z.strictObject({
+  id: z.string(), name: z.string(), group, unit: z.string(),
+  chain: z.string().optional(), contract: z.string().optional(), connected: z.boolean(),
+});
+
+export const point = z.strictObject({ at: epoch, value: z.number() });
+const observation = z.strictObject({
+  source: z.string(), observedAt: epoch.nullable(), retrievedAt: epoch.nullable(),
+  freshness: z.enum(["live", "delayed", "daily", "snapshot"]), isStale: z.boolean(),
+});
+const reference = z.strictObject({
+  chainId: count, blockNumber: count.optional(), contract: z.string().optional(), roundId: z.string().optional(),
+  usdConversion: z.strictObject({
+    source: z.string(), contract: z.string(), roundId: z.string(), observedAt: epoch, value: z.number(),
+  }).optional(),
+});
+const market = z.strictObject({
+  pool: z.string(), pair: z.string(), liquidity: numberOrNull, volume24h: numberOrNull,
+});
+export const quote = z.strictObject({
+  id: z.string(), state: z.enum(["available", "unavailable", "no-market"]),
+  source: z.string().nullable(), sourceUrl: z.string().nullable(), unit: z.string(),
+  value: numberOrNull, change: numberOrNull, changeUnit: z.string().nullable(), comparison: z.string().nullable(),
+  points: z.array(point), observation: observation.nullable(),
+  reference: reference.nullable(), market: market.nullable(), reason: z.string().optional(),
+});
+const publisher = z.strictObject({ id: z.string(), name: z.string(), state: z.enum(["available", "unavailable"]) });
+const newsItem = z.strictObject({
+  id: z.string(), source: z.string(), sourceUrl: z.string(), publishedAt: epoch, observedAt: epoch.nullable(),
+  title: z.string(), summary: z.string().nullable(), category: z.string().nullable(), sourceCategory: z.string(),
+  sourceCategories: z.array(z.string()).optional(), instruments: z.array(z.string()),
+  author: z.string().optional(), attributionNote: z.string().optional(),
+  license: z.strictObject({ name: z.string(), url: z.string() }).optional(),
+});
+export const wire = z.strictObject({
+  source: z.string(), state, retrievedAt: epoch.nullable(), sources: z.array(publisher), items: z.array(newsItem),
+});
+export const overview = z.strictObject({
+  simulated: z.literal(false), asOf: epoch.nullable(), revision: z.string(),
+  instruments: z.array(instrumentSchema), quotes: z.array(quote), wire,
+});
+export const history = z.strictObject({
+  id: z.string(), range: historyRange, kind: z.enum(["daily", "oracle", "swap"]).nullable(), state,
+  unit: z.string().nullable(), source: z.string().nullable(), sourceUrl: z.string().optional(),
+  points: z.array(point), retainedAt: epoch.optional(), emptyReason: z.string().optional(),
+  coverage: z.strictObject({
+    requestedFrom: epoch.nullable(), requestedTo: epoch,
+    observedFrom: epoch.nullable(), observedTo: epoch.nullable(), samplingFrom: epoch.nullable().optional(),
+  }),
+});
+export const candles = z.strictObject({
+  id: z.string(), range: historyRange, state: z.literal("unavailable"), interval: z.string().nullable(),
+  candles: z.tuple([]), reason: z.literal("ohlc_feed_not_connected"), historyTool: z.literal("get_history"),
+});
+export const movers = z.strictObject({
+  asOf: epoch.nullable(), excluded: z.array(z.strictObject({ id: z.string(), reason: z.string() })),
+  groups: z.array(z.strictObject({
+    comparison: z.string(), changeUnit: z.string(), from: epoch, to: epoch,
+    gainers: z.array(quote), losers: z.array(quote),
+  })),
+});
+export const launches = z.strictObject({
+  chain: z.literal("Robinhood Chain"), state: z.literal("unavailable"),
+  launches: z.tuple([]), reason: z.literal("chain_launch_feed_not_connected"),
+});
+export const tokenActivity = z.strictObject({
+  chain: z.literal("Robinhood Chain"), token: instrumentSchema,
+  state, quote, historyUri: z.string(),
+  unavailableMetrics: z.array(z.string()),
+});

@@ -1,6 +1,7 @@
 import { tendies } from "./instruments.js";
 
 const rpcUrl = "https://rpc.mainnet.chain.robinhood.com";
+const fallbackRpcUrl = "https://robinhood.rpc.pinax.network";
 const chainId = 4663;
 const pool = "0x237609918F330ADD285b8bC5f8f2922283D1C4C5";
 const wrappedEth = "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73";
@@ -16,12 +17,12 @@ function rpcRequest(id, method, params = []) {
   return { jsonrpc: "2.0", id, method, params };
 }
 
-async function rpc(requests) {
-  const response = await fetch(rpcUrl, {
+async function rpc(endpoint, requests, signal) {
+  const response = await fetch(endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(requests),
-    signal: AbortSignal.timeout(2500),
+    signal,
   });
   if (!response.ok) throw new Error("Robinhood Chain RPC HTTP " + response.status);
   const results = await response.json();
@@ -49,17 +50,18 @@ function precision(result) {
   return Number(decimals);
 }
 
-export async function queryTendiesPool() {
-  const head = await rpc([
+async function queryPoolAt(endpoint) {
+  const signal = AbortSignal.timeout(2500);
+  const head = await rpc(endpoint, [
     rpcRequest("chain", "eth_chainId"),
     rpcRequest("block", "eth_getBlockByNumber", ["latest", false]),
-  ]);
+  ], signal);
   if (hexNumber(head.get("chain")) !== chainId) throw new Error("Unexpected Robinhood Chain ID");
   const block = head.get("block");
   const blockNumber = hexNumber(block?.number);
   const observedAt = hexNumber(block?.timestamp) * 1000;
   const call = (id, to, data) => rpcRequest(id, "eth_call", [{ to, data }, block.number]);
-  const state = await rpc([
+  const state = await rpc(endpoint, [
     call("token0", pool, "0x0dfe1681"),
     call("token1", pool, "0xd21220a7"),
     call("slot0", pool, "0x3850c7bd"),
@@ -68,7 +70,7 @@ export async function queryTendiesPool() {
     call("tokenDecimals", tendies.contract, "0x313ce567"),
     call("oracleDecimals", ethFeed, "0x313ce567"),
     call("oracleRound", ethFeed, "0xfeaf968c"),
-  ]);
+  ], signal);
 
   const [token0] = words(state.get("token0"), 1);
   const [token1] = words(state.get("token1"), 1);
@@ -104,6 +106,14 @@ export async function queryTendiesPool() {
     reference: { chainId, blockNumber, usdConversion: { source: "Chainlink · Robinhood Chain",
       contract: ethFeed, roundId: String(round), observedAt: oracleObservedAt, value: ethUsd } },
   };
+}
+
+export async function queryTendiesPool() {
+  try {
+    return await queryPoolAt(rpcUrl);
+  } catch (primaryError) {
+    return queryPoolAt(fallbackRpcUrl).catch(() => { throw primaryError; });
+  }
 }
 
 export { pool as tendiesPoolAddress, rpcUrl as tendiesRpcUrl };
