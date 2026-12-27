@@ -185,7 +185,7 @@ export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, c
           <button className="watch-select" aria-pressed={item.id === selectedId} onClick={event =>
             onSelect(item.id, event.detail === 0 || window.matchMedia("(width < 1100px)").matches)}>
             <AssetMark id={item.id}/><span>{item.group === "private" ? item.name : item.id}
-              <small>{item.group === "private" ? "Private company" : item.name}</small></span>
+              <small>{item.group === "private" ? "Private" : item.name}</small></span>
           </button>
         </div></th>
         <td>{renderPrice(item)}</td><td>{renderChange(item)}</td><td className="trend">{renderTrend(item)}</td>

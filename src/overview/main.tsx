@@ -615,7 +615,7 @@ function App() {
             data-instrument={quote.id} tabIndex={0}>
             <div className="instrument-top">
               <div className="instrument-title"><AssetMark id={quote.id}/><div>
-                <span className="eyebrow">{disclosure ? "Private company" : quote.id === tendies.id ? tendies.chain : quote.id}</span>
+                <span className="eyebrow">{disclosure ? "Private" : quote.id === tendies.id ? tendies.chain : quote.id}</span>
                 <h2 id="instrument-name" tabIndex={-1}>{quote.name}</h2></div></div>
               <div className="instrument-actions">
                 {issue && !reportedClose && quote.state !== "unconnected" && <span className="pill">{status(quote)}</span>}
