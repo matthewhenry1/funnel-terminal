@@ -6,6 +6,8 @@ Status — The deployed Overview displays source-backed observations. The determ
 
 Build a permissionless, read-only experience for people and MCP clients. Someone opening the page should be able to scan market observations and the latest reporting from selected publishers within five seconds. An MCP client should be able to query the same permitted source records and subscribe to changes without opening a browser.
 
+See the [Overview redesign proposal](OVERVIEW-REDESIGN.md) for the next visual review. Implementation awaits review.
+
 ## First milestone
 
 Design one coherent market session using clearly marked synthetic data. Show the S&P 500 moving, a daily Treasury yield, NVIDIA, Bitcoin, a geopolitical headline and a newly launched Robinhood Chain token together. Keep every surface unbranded. Funnel is a repository codename only.
