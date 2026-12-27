@@ -82,15 +82,6 @@ small { color: var(--muted); font-size: 11px; }
   letter-spacing: -.045em;
   line-height: 1.2;
 }
-.bar h1::after {
-  content: "";
-  width: 7px;
-  height: 2px;
-  margin-inline-start: 3px;
-  transform: translateY(1px);
-  background: currentColor;
-  opacity: .65;
-}
 .navigation-rail {
   border-radius: 999px;
   background: var(--glass-solid);
@@ -852,23 +843,36 @@ tbody small { display: block; font-weight: 400; }
 .private-history { margin-top: 20px; border-top: 1px solid var(--border); }
 .private-history-head { display: flex; align-items: center; justify-content: space-between; padding-block: 4px; }
 .private-history-head h3, .private-valuation h3 { font-size: 13px; font-weight: 580; }
-.fund-axis { position: relative; height: 58px; max-width: 530px; margin: 23px 45px 6px; border-top: 1px solid var(--border); }
-.fund-point strong, .fund-point time { display: block; white-space: nowrap; }
-.fund-point strong { font-weight: 600; }
-.fund-point time { margin-top: 3px; font-size: 12px; color: var(--muted); }
-.fund-axis .fund-point { position: absolute; top: 10px; transform: translateX(-50%); text-align: center; }
-.fund-axis .fund-point::before {
-  content: "";
+.fund-chart {
+  max-width: 640px;
+  margin: 20px 44px 38px 24px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.fund-plot { position: relative; height: clamp(110px, 22vh, 195px); }
+.fund-gridline { position: absolute; width: 100%; border-top: 1px solid var(--chart-grid); }
+.fund-gridline span { position: absolute; left: calc(100% + 10px); transform: translateY(-50%); white-space: nowrap; }
+.fund-dot {
   position: absolute;
-  top: -14px;
-  left: calc(50% - 4px);
   width: 8px;
   height: 8px;
+  transform: translate(-50%, -50%);
   border-radius: 50%;
   background: var(--chart-ink);
   box-shadow: 0 0 0 3px var(--panel);
 }
-.fund-records { display: flex; flex-wrap: wrap; gap: 12px 24px; padding-block: 8px 18px; }
+.fund-dot strong {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+.fund-date { position: absolute; top: calc(100% + 8px); transform: translateX(-50%); white-space: nowrap; }
+.fund-records { display: flex; flex-wrap: wrap; gap: 12px 24px; margin: 0; padding: 8px 0 18px; list-style: none; }
+.fund-point time { color: var(--muted); white-space: nowrap; }
 .private-valuation {
   display: flex;
   flex-wrap: wrap;

@@ -440,11 +440,22 @@ function PrivateHistory({ marks }: { marks: typeof privatePricing.sharePriceHist
   if (!first) return <p className="instrument-no-feed">No comparable fund marks available.</p>;
   const start = Date.parse(first.asOf);
   const duration = Date.parse(marks.at(-1)!.asOf) - start;
+  const prices = marks.map(mark => mark.sharePriceUsd);
+  const low = Math.min(...prices);
+  const high = Math.max(...prices);
+  const spread = high - low || Math.max(0.04, high * 0.1);
+  const magnitude = 10 ** Math.floor(Math.log10(spread / 3));
+  const step = Math.max(0.01, ([1, 2, 5, 10].find(factor => factor * magnitude >= spread / 3) ?? 10) * magnitude);
+  const padding = high === low ? spread / 2 : 0;
+  const minTick = Math.max(0, Math.floor((low - padding) / step));
+  const maxTick = Math.max(minTick + 1, Math.ceil((high + padding) / step));
+  const pricePosition = (price: number) => 100 * (maxTick - price / step) / (maxTick - minTick);
   const observations = marks.map(mark => ({
-    mark, position: duration ? (Date.parse(mark.asOf) - start) / duration : 0,
+    mark, position: duration ? 100 * (Date.parse(mark.asOf) - start) / duration : 50,
   }));
-  const useAxis = marks.length > 1 && marks.length <= 3 && observations.every(({ position }, index) =>
-    index === 0 || position - observations[index - 1].position >= 0.32);
+  const labelPoints = marks.length <= 3 && observations.every(({ position }, index) =>
+    index === 0 || position - observations[index - 1].position >= 32);
+  const tickFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
   return <section className="private-history" aria-labelledby="fund-history">
     <div className="private-history-head">
       <h3 id="fund-history">Reported fund marks</h3>
@@ -454,13 +465,30 @@ function PrivateHistory({ marks }: { marks: typeof privatePricing.sharePriceHist
         </div>)}
       </ChartSource>
     </div>
-    <div className={useAxis ? "fund-axis" : "fund-records"}>
-      {observations.map(({ mark, position }) => <div key={mark.asOf} className="fund-point"
-        style={useAxis ? { insetInlineStart: (position * 100) + "%" } : undefined}>
-        <strong>{number.format(mark.sharePriceUsd)}</strong>
+    {marks.length > 1 && <div className="fund-chart" aria-hidden="true">
+      <div className="fund-plot">
+        {Array.from({ length: maxTick - minTick + 1 }, (_, index) => {
+          const tick = minTick + index;
+          return <div key={tick} className="fund-gridline" style={{ top: pricePosition(tick * step) + "%" }}>
+            <span>{tickFormat.format(tick * step)}</span>
+          </div>;
+        })}
+        {observations.map(({ mark, position }) => <div key={mark.asOf} className="fund-dot"
+          style={{ left: position + "%", top: pricePosition(mark.sharePriceUsd) + "%" }}>
+          {labelPoints && <strong>{number.format(mark.sharePriceUsd)}</strong>}
+        </div>)}
+        {labelPoints && observations.map(({ mark, position }) =>
+          <span key={mark.asOf} className="fund-date" style={{ left: position + "%" }}>
+            {date.format(new Date(mark.asOf))}
+          </span>)}
+      </div>
+    </div>}
+    <ul className={marks.length > 1 && labelPoints ? "visually-hidden fund-records" : "fund-records"} aria-label="Fund marks in USD per share">
+      {marks.map(mark => <li key={mark.asOf} className="fund-point">
+        <strong>{number.format(mark.sharePriceUsd)}</strong>{" "}
         <time dateTime={mark.asOf}>{date.format(new Date(mark.asOf))}</time>
-      </div>)}
-    </div>
+      </li>)}
+    </ul>
   </section>;
 }
 

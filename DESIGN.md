@@ -1,6 +1,6 @@
 # Overview design
 
-The Overview is a market research workspace with ticker search, a macro strip, an instrument chart, a watchlist, and a publisher wire. The header uses a lowercase `terminal` with a stationary baseline stroke.
+The Overview is a market research workspace with ticker search, a macro strip, an instrument chart, a watchlist, and a publisher wire. The header uses a lowercase `terminal`.
 
 ## Surface hierarchy
 
@@ -28,7 +28,7 @@ Check composited surfaces at 4.5:1 for small text and 3:1 for meaningful graphic
 - Lead with instrument name, ticker, value, unit, and the signed change alongside its comparison basis. Surface the observation time and freshness and provide detailed provenance through the **Data source** control. Show an explicit state when a quote or range is unavailable.
 - Give supported instruments 1D, 1W, 1M, and All ranges. For daily Treasury and WTI series, 1D selects the latest release day. Longer ranges use published observations. Plot actual timestamped values and label shorter coverage. Keep oracle rounds, daily releases, and trades distinct in both the API and the chart.
 - Label history in the unit the source supplies. A USD quote and a WETH pool history are separate measurements. Use seconds when multiple points fall in the same displayed minute. Reserve candlesticks for actual open, high, low, and close values.
-- Show comparable private-company fund marks on a compact dated timeline or as dated records. Give the issuer valuation a separate row with its own date and source.
+- Show comparable private-company fund marks as unconnected points on a compact price chart, with a dated record for a single mark. Give the issuer valuation a separate row with its own date and source.
 - Keep the Wire chronological. Lead with the headline, followed by publisher and publication time. Put excerpts in a disclosure and keep credits visible. Offer a new-headlines button when stories arrive above the current reading position.
 
 ## Interaction and review
