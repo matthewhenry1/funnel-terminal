@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { cloudflarePublishedClose, publishedCloseSource } from "../market/published-equity-close.js";
 import { queryCompanyValuations } from "../market/company-valuations.js";
 import { instruments, liveSources, tendies } from "../market/instruments.js";
-import { SearchIcon, SidebarIcon, TickerSearch } from "./TickerSearch.js";
+import { SearchIcon, TickerSearch } from "./TickerSearch.js";
 import { hasCompanyNews } from "../market/company-news.js";
 import { CompanyNews } from "./CompanyNews.js";
 import { HistoryPlot } from "./HistoryPlot.js";
@@ -343,6 +343,22 @@ function Sparkline({ quote }: { quote: Quote }) {
 const widgetPeriods = { "1D": "1d|1", "1W": "1w|15", "1M": "1m|30", ALL: "all|1M" };
 const widgetUrl = "https://www.tradingview.com/symbols/NYSE-NET/";
 
+function TradingViewFrame({ src, dark }: { src: string; dark: boolean }) {
+  const [ready, setReady] = useState(false);
+  const reveal = useRef<number>(0);
+  useEffect(() => () => window.clearTimeout(reveal.current), []);
+
+  return <div className="chart-body external-chart-slot" aria-busy={!ready}>
+    {!ready && <div className="chart-placeholder" role="status">Loading NYSE history…</div>}
+    <iframe className="external-chart" title="Cloudflare NYSE price history on TradingView"
+      style={{ colorScheme: dark ? "dark" : "light" }} src={src} data-ready={ready}
+      onLoad={() => {
+        window.clearTimeout(reveal.current);
+        reveal.current = window.setTimeout(() => setReady(true), 180);
+      }}/>
+  </div>;
+}
+
 function CloudflareChart({ quote, theme }: { quote: Quote; theme: string }) {
   const [range, setRange] = useState<ChartRange>("1W");
   const [dark, setDark] = useState(() => window.matchMedia("(prefers-color-scheme: dark)").matches);
@@ -379,7 +395,7 @@ function CloudflareChart({ quote, theme }: { quote: Quote; theme: string }) {
       <div className="chart-readout"><strong>{value(quote)} USD</strong><span>
         {quote.observation?.observedAt != null ? "Close · " + date.format(quote.observation.observedAt) : "Reported close"}
       </span></div>
-      <iframe key={range + ":" + darkChart} className="chart-body external-chart" title="Cloudflare NYSE price history on TradingView"
+      <TradingViewFrame key={range + ":" + darkChart} dark={darkChart}
         src={"https://www.tradingview-widget.com/embed-widget/symbol-overview/?locale=en#" +
           encodeURIComponent(JSON.stringify(options))}/>
       <div className="external-chart-credit"><a href={widgetUrl}>Chart by TradingView</a></div>
@@ -411,7 +427,10 @@ function App() {
   const [officialWire, setOfficialWire] = useState<OfficialWire | null>(null);
   const [theme, setTheme] = useState(() => localStorage.getItem("market-theme") ?? "system");
   const [searchOpen, setSearchOpen] = useState(false);
-  const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem("terminal-watchlist") !== "below");
+  const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem("terminal-watchlist-visibility") !== "hidden");
+  const chartPanel = useRef<HTMLElement>(null);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [fullscreenError, setFullscreenError] = useState(false);
   const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl ";
   const [pricing, setPricing] = useState(privatePricing);
   const [live, setLive] = useState<LiveQuote[] | null>(null);
@@ -501,8 +520,24 @@ function App() {
   }, [searchOpen]);
 
   useEffect(() => {
-    localStorage.setItem("terminal-watchlist", sidebarOpen ? "left" : "below");
+    localStorage.setItem("terminal-watchlist-visibility", sidebarOpen ? "visible" : "hidden");
   }, [sidebarOpen]);
+
+  useEffect(() => {
+    function syncFullscreen() {
+      setFullscreen(document.fullscreenElement === chartPanel.current && chartPanel.current !== null);
+    }
+    document.addEventListener("fullscreenchange", syncFullscreen);
+    return () => document.removeEventListener("fullscreenchange", syncFullscreen);
+  }, []);
+
+  function toggleFullscreen() {
+    const panel = chartPanel.current;
+    if (!panel) return;
+    setFullscreenError(false);
+    const transition = document.fullscreenElement === panel ? document.exitFullscreen() : panel.requestFullscreen();
+    void transition.catch(() => setFullscreenError(true));
+  }
 
   const [section, setSection] = useState("instrument-name");
   useEffect(() => {
@@ -525,7 +560,9 @@ function App() {
     requestAnimationFrame(() => {
       const heading = document.getElementById("instrument-name");
       heading?.focus({ preventScroll: true });
-      if (heading && heading.getBoundingClientRect().top < 70) heading.scrollIntoView();
+      if (heading && (heading.getBoundingClientRect().top < 54 || heading.getBoundingClientRect().bottom > innerHeight)) {
+        heading.scrollIntoView({ block: "start" });
+      }
     });
   }
 
@@ -535,18 +572,9 @@ function App() {
   }
 
   const tracked = quotes.filter(item => item.group !== "macro");
-
-
   return <>
     <header className="bar"><div className="bar-inner">
-      <div className="header-leading">
-        <button type="button" className="nav-toggle" aria-controls="watchlist" aria-pressed={sidebarOpen}
-          aria-keyshortcuts="Meta+B Control+B" title={`Dock watchlist on left (${shortcut}B)`}
-          aria-label="Dock watchlist on left" onClick={() => setSidebarOpen(open => !open)}>
-          <SidebarIcon/>
-        </button>
-        <h1>Terminal</h1>
-      </div>
+      <h1>Terminal</h1>
       <button type="button" className="search-trigger" id="open-search" aria-haspopup="dialog"
         aria-keyshortcuts="Meta+K Control+K" aria-label="Find a ticker" onClick={() => setSearchOpen(true)}>
         <SearchIcon/><span>Find a ticker</span><kbd>{shortcut}K</kbd>
@@ -559,7 +587,7 @@ function App() {
       </div>
     </div></header>
     {searchOpen && <TickerSearch instruments={quotes} onClose={closeSearch} onSelect={id => { setSearchOpen(false); focusInstrument(id); }}/>}
-    <div className={sidebarOpen ? "workspace watchlist-left" : "workspace"}>
+    <div className={sidebarOpen ? "workspace" : "workspace watchlist-hidden"}>
       <nav id="terminal-navigation" className="navigation-rail" aria-label="Page navigation">
         <a href="#instrument-name" aria-current={section === "instrument-name" ? "location" : undefined} aria-label="Chart" title="Chart">
           <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M3 15.5h14M4 12l4-4 3 2 5-5"/></svg><span>Chart</span>
@@ -583,13 +611,25 @@ function App() {
             </button>)}
         </section>
         <div className="dashboard">
-          <section key={quote.id} className="panel instrument" aria-labelledby="instrument-name" data-instrument={quote.id}>
+          <section key={quote.id} ref={chartPanel} className="panel instrument" aria-labelledby="instrument-name"
+            data-instrument={quote.id} tabIndex={0}>
             <div className="instrument-top">
               <div className="instrument-title"><AssetMark id={quote.id}/><div>
                 <span className="eyebrow">{disclosure ? "Private valuation" : quote.id === tendies.id ? tendies.chain : quote.id}</span>
                 <h2 id="instrument-name" tabIndex={-1}>{quote.name}</h2></div></div>
-              {issue && !reportedClose && quote.state !== "unconnected" && <span className="pill">{status(quote)}</span>}
+              <div className="instrument-actions">
+                {issue && !reportedClose && quote.state !== "unconnected" && <span className="pill">{status(quote)}</span>}
+                {document.fullscreenEnabled && <button type="button" className="fullscreen-toggle"
+                  title={fullscreen ? "Exit chart fullscreen" : "Fullscreen chart"}
+                  aria-label={fullscreen ? "Exit chart fullscreen" : "Fullscreen chart"} onClick={toggleFullscreen}>
+                  <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor"
+                    strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d={fullscreen ? "M3 7h4V3m6 0v4h4M3 13h4v4m6 0v-4h4" : "M8 3H3v5m9-5h5v5M3 12v5h5m4 0h5v-5"}/>
+                  </svg>
+                </button>}
+              </div>
             </div>
+            {fullscreenError && <p className="instrument-no-feed" role="status">Fullscreen is unavailable.</p>}
             {disclosure ? <div className="valuation">
               {shareMark && <>
                 <div className="quote"><strong>{number.format(shareMark.sharePriceUsd)}</strong><span>USD per share</span>

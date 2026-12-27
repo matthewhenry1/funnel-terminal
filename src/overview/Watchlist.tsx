@@ -32,6 +32,7 @@ export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, c
   const [moveMenu, setMoveMenu] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const body = useRef<HTMLTableSectionElement>(null);
+  const scrollArea = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
   const frame = useRef(0);
   const droppedAt = useRef(-Infinity);
@@ -73,11 +74,13 @@ export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, c
   function refreshDrag() {
     const current = drag.current;
     if (!current?.active) return;
-    const margin = 62;
-    const top = (document.querySelector("header")?.getBoundingClientRect().bottom ?? 0) + margin;
-    const bottom = window.innerHeight - margin;
-    if (current.y < top) window.scrollBy(0, -Math.min(14, (top - current.y) / 3));
-    if (current.y > bottom) window.scrollBy(0, Math.min(14, (current.y - bottom) / 3));
+    const panel = matchMedia("(min-width: 1100px)").matches ? scrollArea.current : null;
+    const bounds = panel?.getBoundingClientRect();
+    const top = (bounds?.top ?? document.querySelector("header")?.getBoundingClientRect().bottom ?? 0) + 42;
+    const bottom = (bounds?.bottom ?? window.innerHeight) - 42;
+    const scroller = panel ?? window;
+    if (current.y < top) scroller.scrollBy(0, -Math.min(14, (top - current.y) / 3));
+    if (current.y > bottom) scroller.scrollBy(0, Math.min(14, (current.y - bottom) / 3));
     const index = insertionIndex(current.id, current.y);
     setActiveDrag(previous => previous?.id === current.id && previous.index === index ? previous : { id: current.id, index });
     frame.current = requestAnimationFrame(refreshDrag);
@@ -130,6 +133,7 @@ export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, c
     </div>
     <p id="watchlist-reorder-help" className="visually-hidden">Drag to reorder, press Alt and an arrow key, or open move options.</p>
     <p className="visually-hidden" role="status" aria-live="polite">{announcement}</p>
+    <div className="watchlist-scroll" ref={scrollArea}>
     <table><thead><tr><th scope="col">Instrument</th><th scope="col">Value (USD)</th><th scope="col">Change</th><th scope="col" className="trend">Trend</th></tr></thead>
       <tbody ref={body}>{rows.map((item, index) => <tr key={item.id} data-instrument={item.id}
         className={item.id === selectedId ? "selected" : ""}
@@ -186,5 +190,6 @@ export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, c
         <td>{renderPrice(item)}</td><td>{renderChange(item)}</td><td className="trend">{renderTrend(item)}</td>
       </tr>)}</tbody>
     </table>
+    </div>
   </section>;
 }

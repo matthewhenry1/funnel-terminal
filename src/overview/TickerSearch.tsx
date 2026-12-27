@@ -9,12 +9,6 @@ export function SearchIcon() {
   </svg>;
 }
 
-export function SidebarIcon() {
-  return <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
-    <rect x="2.8" y="4" width="14.4" height="12" rx="2"/><path d="M12.5 4v12"/>
-  </svg>;
-}
-
 export function TickerSearch({ instruments, onSelect, onClose }: {
   instruments: Instrument[];
   onSelect: (id: string) => void;
