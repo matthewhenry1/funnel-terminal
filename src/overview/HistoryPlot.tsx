@@ -17,6 +17,7 @@ export function HistoryPlot({ points, daily, formatPrice, unit, formatTime }: {
   const index = inspectedAt === null ? -1 : points.findIndex(point => point.at === inspectedAt);
   const selected = index < 0 ? points.length - 1 : index;
   const active = points[selected];
+  const values = points.map(point => point.value);
 
   useLayoutEffect(() => {
     const element = container.current!;
@@ -115,12 +116,16 @@ export function HistoryPlot({ points, daily, formatPrice, unit, formatTime }: {
         onChange={event => inspect(points[Number(event.target.value)])}/>}
     </div>
     <div className="chart-footer">
-      <span>TradingView Lightweight Charts™ · Copyright © 2025 TradingView, Inc.</span>
       {points.length > 1 && <div className="chart-zoom">
         <button type="button" aria-label="Zoom out" onClick={() => zoom(1.5)}>−</button>
         <button type="button" aria-label="Zoom in" onClick={() => zoom(1 / 1.5)}>+</button>
         <button type="button" onClick={() => api.current?.chart.timeScale().fitContent()}>Reset view</button>
       </div>}
     </div>
+    {points.length > 1 && <dl className="chart-stats" aria-label="Plotted observations">
+      <div><dt>Observed low</dt><dd>{formatPrice(Math.min(...values))}{unit}</dd></div>
+      <div><dt>Observed high</dt><dd>{formatPrice(Math.max(...values))}{unit}</dd></div>
+      <div><dt>Observations</dt><dd>{points.length.toLocaleString()}</dd></div>
+    </dl>}
   </>;
 }

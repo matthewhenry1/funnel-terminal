@@ -138,19 +138,24 @@ function Chart({ quote }: { quote: Quote }) {
   const [attempt, setAttempt] = useState(0);
   const [refreshFailed, setRefreshFailed] = useState(false);
   const [refreshing, setRefreshing] = useState(range !== null);
+  const [waiting, setWaiting] = useState(false);
 
   useEffect(() => {
     if (!range) return;
     const controller = new AbortController();
     const params = new URLSearchParams({ id: quote.id, range });
     let timer: number;
+    let waitingTimer: number;
     let recheckedStale = false;
     async function load() {
       let delay = 60_000;
       try {
         if (document.hidden) return;
         setRefreshing(true);
-        const response = await fetch("/api/history?" + params, { signal: controller.signal });
+        setWaiting(false);
+        waitingTimer = window.setTimeout(() => setWaiting(true), 2000);
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]);
+        const response = await fetch("/api/history?" + params, { signal });
         if (!response.ok) throw new Error("History is unavailable");
         const result: History = await response.json();
         if (result.id !== quote.id || result.range !== range || result.unit !== unit ||
@@ -182,6 +187,7 @@ function Chart({ quote }: { quote: Quote }) {
           setRefreshFailed(true);
         }
       } finally {
+        window.clearTimeout(waitingTimer);
         if (!controller.signal.aborted) {
           setRefreshing(false);
           timer = window.setTimeout(load, delay);
@@ -192,6 +198,7 @@ function Chart({ quote }: { quote: Quote }) {
     return () => {
       controller.abort();
       window.clearTimeout(timer);
+      window.clearTimeout(waitingTimer);
     };
   }, [quote.id, unit, range, attempt]);
 
@@ -200,6 +207,7 @@ function Chart({ quote }: { quote: Quote }) {
     setHistory(savedHistory(quote.id, next, unit));
     setRefreshFailed(false);
     setRefreshing(next !== null);
+    setWaiting(false);
     setRange(next);
   }
 
@@ -213,13 +221,16 @@ function Chart({ quote }: { quote: Quote }) {
   const formatPrice = useCallback((amount: number) => chartUnit === "WETH" || compactPrice
     ? tokenPrice.format(amount) : chartUnit === "%" ? number.format(amount) + "%" : number.format(amount),
   [chartUnit, compactPrice]);
-  const loading = range !== null && history === null;
+  const loading = range !== null && (history === null || refreshing);
   const unavailable = history === "error" || current?.emptyReason === "feed";
   const statusMessage = isTendies ? "TENDIES / WETH" : daily ? "Daily observations" : null;
-  const partialMessage = preview ? (unavailable ? "Recent observations · range unavailable" : "Recent observations · loading range") :
+  const rangeLabel = range === "ALL" ? "full" : range;
+  const activity = refreshing ? (waiting ? "Still waiting for history…" : `Loading ${rangeLabel} history…`) : null;
+  const partialMessage = preview ? "Recent preview" :
     current?.retainedAt || (refreshFailed && points.length && range) ? "Last-known history" :
-      refreshing && current?.points.length ? "Saved history · updating" :
+      refreshing && current?.points.length ? "Saved history" :
         current?.state === "partial" ? "Partial history" : null;
+  const canRetry = !refreshing && (unavailable || refreshFailed);
   const basis = current?.kind === "swap" ? "Pool price after sampled swaps, in WETH per TENDIES." :
     current?.kind === "oracle" ? "Sampled reference-price updates from the active Chainlink feed phase." :
       current?.kind === "daily" && range === "ALL" ? "Published daily observations sampled to retain highs and lows." :
@@ -228,9 +239,7 @@ function Chart({ quote }: { quote: Quote }) {
   return <div className="chart">
     {supported && <div className="chart-toolbar">
       <span className="chart-status" role="status">
-        {statusMessage && <span>{statusMessage}</span>}
-        {statusMessage && partialMessage && " · "}
-        {partialMessage && <span>{partialMessage}</span>}
+        {[statusMessage, partialMessage, points.length > 0 ? activity : null].filter(Boolean).join(" · ")}
       </span>
       <div className="chart-actions">
         <div className="chart-ranges" role="group" aria-label="Chart range">
@@ -262,6 +271,7 @@ function Chart({ quote }: { quote: Quote }) {
               {date.format(coverage.observedFrom)}{coverage.observedTo !== coverage.observedFrom && " – " + date.format(coverage.observedTo)}
             </dd></div>}
             {current?.retainedAt && <div><dt>Stored through</dt><dd>{dateStamp(current.retainedAt)}</dd></div>}
+            <div><dt>Chart library</dt><dd>TradingView Lightweight Charts™ · Copyright © 2025 TradingView, Inc.</dd></div>
           </dl>
         </details>
       </div>
@@ -271,14 +281,17 @@ function Chart({ quote }: { quote: Quote }) {
         unit={chartUnit === "%" ? "" : " " + chartUnit} formatPrice={formatPrice}
         formatTime={daily ? date.format : dateStamp}/> :
         <div className={loading ? "empty chart-empty chart-loading" : "empty chart-empty"} role="status">
-          <span>{loading ? "Loading history…" : unavailable ? "History is temporarily unavailable." :
+          <span>{loading ? activity ?? "Loading history…" : unavailable ? "History is temporarily unavailable." :
             range ? "No observations in this range." : quote.state === "loading" ? "Retrieving observations…" :
               "No observations available for " + quote.name + "."}</span>
-          {unavailable && <button type="button" onClick={() => { setHistory(null); setAttempt(value => value + 1); }}>
-            Retry history
-          </button>}
         </div>}
     </div>
+    {canRetry && <div className="chart-retry">
+      {points.length > 0 && <span>Couldn’t update history.</span>}
+      <button type="button" onClick={() => { setWaiting(false); setRefreshing(true); setAttempt(value => value + 1); }}>
+        Retry history
+      </button>
+    </div>}
   </div>;
 }
 
