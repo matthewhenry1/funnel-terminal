@@ -5,11 +5,19 @@
   "scripts": {
     "dev": "cf dev",
     "build": "cf build",
-    "test": "node --test"
+    "test": "node --test",
+    "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "2.2.3",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
     "cf": "1.4.0",
+    "typescript": "^7.1.2",
     "vite": "8.4.6"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   }
 }

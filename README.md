@@ -15,8 +15,13 @@ See [PLAN.md](./PLAN.md) for milestones and [AGENTS.md](./AGENTS.md) for enginee
 ## Local development
 
 Run `npm ci`, then `npm run dev` to start the Cloudflare Worker with cf and Vite.
-The root route reports disconnected feeds. `GET /health` checks the Worker only.
-Run `npm test` for the request tests and `npm run build` for the cf build.
+Open the root route to inspect the synthetic session. Use Play session to replay a quote change,
+a wire headline and a token launch. The browser and `GET /api/overview?cursor=0` share
+the same query. Cursors 0 through 3 select deterministic snapshots. `GET /health` checks the Worker.
+
+Run `npm test`, `npm run typecheck` and `npm run build` before deployment.
+After confirming authentication with `npx cf auth whoami`, set `OVERVIEW_HOSTNAME` to
+the intended Cloudflare custom hostname when running `npx cf deploy`.
 
 ## Planned event delivery
 
