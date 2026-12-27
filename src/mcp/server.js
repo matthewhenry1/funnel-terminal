@@ -11,7 +11,7 @@ const noInput = z.strictObject({});
 const shortText = z.string().trim().min(1).max(120);
 const resourceMetadata = description => ({ description, mimeType: jsonMimeType });
 const publisherInput = z.strictObject({
-  publisher: shortText.optional(), category: shortText.optional(),
+  channel: z.enum(["markets", "tech", "world"]).optional(), publisher: shortText.optional(), category: shortText.optional(),
   instrumentId: schemas.instrumentId.optional(), since: schemas.time.optional(), until: schemas.time.optional(),
   limit: schemas.limit.optional(),
 });
@@ -78,7 +78,7 @@ function buildServer(services, era) {
   register("get_movers", "Rank tracked gainers and losers only within matching comparison windows and units. Results explain exclusions.",
     z.strictObject({ trackedIds: schemas.instrumentIds.optional(), limit: schemas.limit.optional() }),
     schemas.movers, query.movers);
-  register("get_news", "Chronological permitted publisher reports. Filter by publisher, source category, explicit instrument or published-at Unix milliseconds.",
+  register("get_news", "Chronological permitted publisher reports. Filter by channel, publisher, source category, explicit instrument or published-at Unix milliseconds. An equity instrument filter includes SEC filings.",
     publisherInput, schemas.wire, query.wire);
   register("get_token_launches", "Report coverage for Robinhood Chain launches. A verified discovery feed is required.",
     noInput, schemas.launches, query.launches);

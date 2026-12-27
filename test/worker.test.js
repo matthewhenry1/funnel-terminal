@@ -112,3 +112,24 @@ test("expired chart history is served immediately and survives a failed refresh"
   await Promise.all(pending);
   assert.equal((await cached.json()).savedAt, savedAt);
 });
+
+test("company news uses verified SEC issuer IDs and includes only timestamped current reports", async t => {
+  t.mock.method(Date, "now", () => Date.UTC(2026, 11, 27));
+  t.mock.method(globalThis, "fetch", async url => {
+    assert.equal(String(url), "https://data.sec.gov/submissions/CIK0001045810.json");
+    return Response.json({
+      cik: "0001045810", tickers: ["NVDA"], filings: { recent: {
+        form: ["8-K", "10-Q", "8-K"],
+        accessionNumber: ["0001045810-26-000123", "0001045810-26-000124", "0001045810-26-000125"],
+        acceptanceDateTime: ["2026-12-23T18:00:00Z", "2026-12-22T18:00:00Z", null],
+      } },
+    });
+  });
+  const response = await request("/api/company-news?id=NVDA");
+  const { items } = await response.json();
+  assert.equal(items.length, 1);
+  assert.deepEqual(items[0].instruments, ["NVDA"]);
+  assert.equal(items[0].publishedAt, Date.UTC(2026, 11, 23, 18));
+  assert.match(items[0].sourceUrl, /^https:\/\/www\.sec\.gov\/Archives\/edgar\/data\/1045810\//);
+  assert.equal((await request("/api/company-news?id=BTC")).status, 400);
+});

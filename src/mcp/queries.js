@@ -1,3 +1,5 @@
+import { hasCompanyNews } from "../market/company-news.js";
+import { wireChannel } from "../market/wire-channels.js";
 import { instruments, liveSources, tendies } from "../market/instruments.js";
 
 const encoder = new TextEncoder();
@@ -22,6 +24,8 @@ const wireOrigins = new Map([
   ["whitehouse", "https://www.whitehouse.gov"],
   ["hn", "https://news.ycombinator.com"],
   ["eia", "https://www.eia.gov"],
+  ["bls", "https://www.bls.gov"],
+  ["sec", "https://www.sec.gov"],
 ]);
 
 export const resourceUris = {
@@ -74,11 +78,13 @@ function projectQuote(id, candidate, reason = "source_unavailable") {
 
 function projectWire(wire, filter = {}) {
   const { publisher, category, instrumentId, since, until, limit = 30 } = filter;
-  const sources = (wire.sources ?? []).filter(item => wireOrigins.has(item.id));
+  const channel = filter.channel ?? (publisher ? undefined : "markets");
+  const inChannel = id => !channel || wireChannel(id) === channel;
+  const sources = (wire.sources ?? []).filter(item => wireOrigins.has(item.id) && inChannel(item.id));
   const eligible = wire.items.filter(item => {
     const publisherId = item.id.split(":")[0];
     const origin = URL.parse(item.sourceUrl)?.origin;
-    if (!origin || wireOrigins.get(publisherId) !== origin) return false;
+    if (!inChannel(publisherId) || !origin || wireOrigins.get(publisherId) !== origin) return false;
     if (publisherId === "gv" && (item.license?.url !== "https://creativecommons.org/licenses/by/3.0/" || !item.author)) return false;
     return (!publisher || [publisherId, item.source.toLowerCase()].includes(publisher.toLowerCase())) &&
       (!category || [item.category, item.sourceCategory, ...(item.sourceCategories ?? [])]
@@ -150,6 +156,11 @@ export function createQueries(services) {
     if (filter?.instrumentId) findInstrument(filter.instrumentId);
     if (filter?.since !== undefined && filter.until !== undefined && filter.since > filter.until) {
       throw new Error("since must be at or before until");
+    }
+    if (filter?.instrumentId && services.companyNews && hasCompanyNews(filter.instrumentId) &&
+        (!filter.channel || filter.channel === "markets") &&
+        (!filter.publisher || ["sec", "sec edgar"].includes(filter.publisher.toLowerCase()))) {
+      return projectWire(await services.companyNews(filter.instrumentId), filter);
     }
     return projectWire((await readMarket()).wire, filter);
   };

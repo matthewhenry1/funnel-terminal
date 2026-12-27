@@ -1,10 +1,11 @@
 import { SaxesParser } from "saxes";
+import { wireChannel } from "./wire-channels.js";
 
 const maxItems = 30;
 const maxBytes = 512 * 1024;
 const globalVoicesLicense = { name: "CC BY 3.0", url: "https://creativecommons.org/licenses/by/3.0/" };
 const fields = new Map([
-  ["title", "title"], ["link", "link"], ["description", "description"],
+  ["published", "pubDate"], ["title", "title"], ["link", "link"], ["description", "description"],
   ["category", "categories"], ["pubDate", "pubDate"], ["guid", "guid"], ["comments", "comments"],
   ["source", "source"], ["copyright", "copyright"], ["license", "license"],
   ["dc:creator", "author"], ["content:encoded", "body"],
@@ -106,6 +107,12 @@ const publishers = [
     referenceField: "comments", queryId: true, headlinesOnly: true, category: null,
   },
   {
+    id: "bls", name: "U.S. Bureau of Labor Statistics", origin: "https://www.bls.gov",
+    feeds: ["https://www.bls.gov/feed/cpi.rss", "https://www.bls.gov/feed/empsit.rss"],
+    path: /^\/news\.release\/archives\/(?:cpi|empsit)_\d{8}\.htm$/i, category: "Markets",
+    atom: true, headlinesOnly: true, limit: 8,
+  },
+  {
     id: "eia", name: "U.S. Energy Information Administration", origin: "https://www.eia.gov",
     feeds: ["https://www.eia.gov/rss/todayinenergy.xml"], path: /^\/todayinenergy\/detail\.php$/i,
     queryId: true, headlinesOnly: true, limit: 6, category: null, encoding: "iso-8859-1",
@@ -126,30 +133,35 @@ function parseRss(xml, publisher) {
   const items = new Map();
   let entry;
   let fieldText = "";
-  let isRss = false;
+  let validRoot = false;
+  const depth = publisher.atom ? 2 : 3;
 
   parser.on("doctype", () => { throw new Error("Unexpected document type in RSS"); });
   parser.on("opentag", ({ name, attributes }) => {
     stack.push(name);
-    if (stack.length === 1) isRss = name === "rss";
-    if (isRss && stack.length === 3 && stack[1] === "channel" && name === "item") entry = { categories: [] };
-    if (entry && stack.length === 4) {
+    if (stack.length === 1) validRoot = name === (publisher.atom ? "feed" : "rss");
+    if (validRoot && stack.length === depth &&
+        (publisher.atom ? name === "entry" : stack[1] === "channel" && name === "item")) entry = { categories: [] };
+    if (entry && stack.length === depth + 1) {
       fieldText = "";
+      if (publisher.atom && name === "link" && (!attributes.rel || attributes.rel === "alternate")) {
+        fieldText = attributes.href ?? "";
+      }
       if (name === "source" && attributes.url) entry.hasSourceUrl = true;
     }
   });
   const append = value => {
-    if (entry && fields.has(stack[3])) fieldText += value;
+    if (entry && fields.has(stack[depth])) fieldText += value;
   };
   parser.on("text", append);
   parser.on("cdata", append);
   parser.on("closetag", () => {
-    if (stack.length === 4 && entry) {
-      const field = fields.get(stack[3]);
+    if (stack.length === depth + 1 && entry) {
+      const field = fields.get(stack[depth]);
       if (field === "categories") entry.categories.push(fieldText);
-      else if (field) entry[field] = fieldText;
+      else if (field && fieldText) entry[field] = fieldText;
     }
-    if (stack.length === 3 && entry) {
+    if (stack.length === depth && entry) {
       const item = itemFromEntry(entry, publisher);
       if (item && !items.has(item.id)) items.set(item.id, item);
       entry = undefined;
@@ -157,7 +169,7 @@ function parseRss(xml, publisher) {
     stack.pop();
   });
   parser.write(xml).close();
-  if (!isRss) throw new Error("Unexpected news feed format");
+  if (!validRoot) throw new Error("Unexpected news feed format");
   return orderedItems([...items.values()]);
 }
 
@@ -196,7 +208,10 @@ async function readFeed(response, encoding = "utf-8") {
 async function queryPublisher(publisher) {
   const feeds = await Promise.allSettled(publisher.feeds.map(async feed => {
     const response = await fetch(feed, {
-      headers: { Accept: "application/rss+xml, application/xml, text/xml" },
+      headers: {
+        Accept: "application/atom+xml, application/rss+xml, application/xml, text/xml",
+        "User-Agent": "Funnel Terminal research (+https://terminal.matthewhenry.dev)",
+      },
       signal: AbortSignal.timeout(5000),
     });
     return parseRss(await readFeed(response, publisher.encoding), publisher);
@@ -215,6 +230,8 @@ export async function queryOfficialWire() {
     state: results.some(result => result.state === "available") ? "available" : "unavailable",
     retrievedAt: Date.now(),
     sources: results.map(({ id, name, state }) => ({ id, name, state })),
-    items: orderedItems(results.flatMap(result => result.items)),
+    items: ["markets", "tech", "world"].flatMap(channel =>
+      orderedItems(results.filter(result => wireChannel(result.id) === channel).flatMap(result => result.items)))
+      .sort((a, b) => b.publishedAt - a.publishedAt || a.id.localeCompare(b.id)),
   };
 }

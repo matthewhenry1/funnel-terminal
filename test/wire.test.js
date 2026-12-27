@@ -83,6 +83,11 @@ test("wire combines publisher records in publication order and preserves attribu
         <link>https://example.com/chips</link><comments>https://news.ycombinator.com/item?id=123</comments>
         <pubDate>Sat, 26 Dec 2026 15:00:00 GMT</pubDate><description>Ignored external content</description></item>`));
     }
+    if (url.includes("bls.gov")) {
+      return new Response('<feed><entry><title>CPI release</title>' +
+        '<link href="https://www.bls.gov/news.release/archives/cpi_12102026.htm"/>' +
+        '<published>2026-12-10T13:00:00Z</published><updated>2026-12-16T10:00:00Z</updated></entry></feed>');
+    }
     if (url.includes("eia.gov")) {
       return new Response(rss(release("https://www.eia.gov/todayinenergy/detail.php?id=23",
         "Natural gas inventories", "Wed, 23 Dec 2026 12:00:00 GMT")));
@@ -92,18 +97,20 @@ test("wire combines publisher records in publication order and preserves attribu
 
   const wire = await queryOfficialWire();
   assert.equal(wire.state, "available");
-  assert.equal(fetch.mock.callCount(), 7);
+  assert.equal(fetch.mock.callCount(), 9);
   assert.deepEqual(wire.sources, [
     { id: "fed", name: "Federal Reserve Board", state: "available" },
     { id: "bea", name: "U.S. Bureau of Economic Analysis", state: "available" },
     { id: "whitehouse", name: "The White House", state: "available" },
     { id: "gv", name: "Global Voices", state: "available" },
     { id: "hn", name: "Hacker News", state: "available" },
+    { id: "bls", name: "U.S. Bureau of Labor Statistics", state: "available" },
     { id: "eia", name: "U.S. Energy Information Administration", state: "available" },
   ]);
   assert.deepEqual(wire.items.map(item => item.sourceUrl), [
     "https://news.ycombinator.com/item?id=123", whiteHouse, original, bea,
     "https://www.eia.gov/todayinenergy/detail.php?id=23", latest,
+    "https://www.bls.gov/news.release/archives/cpi_12102026.htm",
   ]);
   assert.equal(wire.items[0].summary, null);
   assert.equal(wire.items[1].title, "Official statement");
@@ -132,6 +139,6 @@ test("wire skips outside content and preserves available publishers during a sou
   const wire = await queryOfficialWire();
   assert.equal(wire.state, "available");
   assert.deepEqual(wire.sources.map(source => source.state),
-    ["unavailable", "unavailable", "unavailable", "available", "unavailable", "unavailable"]);
+    ["unavailable", "unavailable", "unavailable", "available", "unavailable", "unavailable", "unavailable"]);
   assert.deepEqual(wire.items.map(item => item.title), ["Permitted story"]);
 });

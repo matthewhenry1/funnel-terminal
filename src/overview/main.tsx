@@ -3,6 +3,8 @@ import { createRoot } from "react-dom/client";
 import { queryCompanyValuations } from "../market/company-valuations.js";
 import { instruments, liveSources, tendies } from "../market/instruments.js";
 import { SearchIcon, SidebarIcon, TickerSearch } from "./TickerSearch.js";
+import { hasCompanyNews } from "../market/company-news.js";
+import { CompanyNews } from "./CompanyNews.js";
 import { HistoryPlot } from "./HistoryPlot.js";
 import { AssetMark } from "./AssetMark.js";
 import { Watchlist } from "./Watchlist.js";
@@ -482,6 +484,7 @@ function App() {
               <div className="contract-detail"><dt>Contract</dt><dd><code>{tendies.contract}</code></dd></div>
             </dl>}
             <Chart key={quote.id} quote={quote}/>
+            {hasCompanyNews(quote.id) && <CompanyNews key={quote.id} id={quote.id}/>}
             </>}
           </section>
           <Watchlist items={tracked} selectedId={instrument} compareChange={compareChange}

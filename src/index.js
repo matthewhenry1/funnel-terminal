@@ -1,3 +1,4 @@
+import { hasCompanyNews, queryCompanyNews } from "./market/company-news.js";
 import { queryOverview } from "./overview/fixtures.js";
 import { queryMarketData } from "./market/sources.js";
 import { historyRanges, queryMarketHistory } from "./market/history.js";
@@ -8,7 +9,7 @@ import { queryCompanyValuations } from "./market/company-valuations.js";
 
 async function marketData(request, context) {
   const cache = globalThis.caches?.default;
-  const key = new Request(new URL("/api/market-data?schema=5", request.url));
+  const key = new Request(new URL("/api/market-data?schema=6", request.url));
   const cached = await cache?.match(key);
   if (cached) return cached;
 
@@ -67,6 +68,20 @@ async function marketHistory(request, context, params) {
   } });
 }
 
+async function companyNews(request, context, id) {
+  if (!hasCompanyNews(id)) return Response.json({ error: "Unsupported company" }, { status: 400 });
+  const cache = globalThis.caches?.default;
+  const key = new Request(new URL("/api/company-news?id=" + id, request.url));
+  const cached = await cache?.match(key).catch(() => undefined);
+  if (cached) return cached;
+  const data = await queryCompanyNews(id);
+  const response = Response.json(data, { headers: {
+    "Cache-Control": data.state === "available" ? "public, max-age=300" : "no-store",
+  } });
+  if (cache && context && data.state === "available") context.waitUntil(cache.put(key, response.clone()));
+  return response;
+}
+
 export default {
   fetch(request, env, context) {
     const { pathname, searchParams } = new URL(request.url);
@@ -76,9 +91,10 @@ export default {
         marketHistory: async (id, range) => (await marketHistory(request, context,
           new URLSearchParams({ id, range }))).json(),
         queryTendiesPool,
+        companyNews: async id => (await companyNews(request, context, id)).json(),
       });
     }
-    if (!["/", "/health", "/api/overview", "/api/market-data", "/api/history", "/api/company-valuations"].includes(pathname)) {
+    if (!["/", "/health", "/api/overview", "/api/market-data", "/api/history", "/api/company-valuations", "/api/company-news"].includes(pathname)) {
       return new Response("Not found", { status: 404 });
     }
     if (!["GET", "HEAD"].includes(request.method)) {
@@ -86,10 +102,11 @@ export default {
     }
     if (pathname === "/") return env.ASSETS.fetch(request);
 
-    if (pathname === "/api/market-data" || pathname === "/api/history") {
+    if (["/api/market-data", "/api/history", "/api/company-news"].includes(pathname)) {
       const result = pathname === "/api/history"
         ? marketHistory(request, context, searchParams)
-        : marketData(request, context);
+        : pathname === "/api/company-news" ? companyNews(request, context, searchParams.get("id"))
+          : marketData(request, context);
       return result.then(response => request.method === "HEAD"
         ? new Response(null, { status: response.status, headers: response.headers }) : response);
     }

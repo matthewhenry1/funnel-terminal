@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { wireChannel } from "../market/wire-channels.js";
 
 type NewsItem = {
   id: string;
@@ -25,7 +26,10 @@ const postedAt = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numer
 export function Wire({ official }: { official: OfficialWire | null }) {
   const filterId = useId();
   const [publisher, setPublisher] = useState("");
-  const posts = official?.items ?? [];
+  const [channel, setChannel] = useState("markets");
+  const posts = (official?.items ?? []).filter(item => wireChannel(item.id.split(":")[0]) === channel);
+  const sources = official?.sources?.filter(source => wireChannel(source.id) === channel);
+  const unavailable = sources?.length ? sources.every(source => source.state === "unavailable") : official?.state === "unavailable";
   const publishers = [...new Set(posts.map(item => item.source))].sort();
   const activePublisher = publishers.includes(publisher) ? publisher : "";
   const visiblePosts = activePublisher ? posts.filter(item => item.source === activePublisher) : posts;
@@ -41,9 +45,16 @@ export function Wire({ official }: { official: OfficialWire | null }) {
         </select>
       </>}
     </div>
-    <div className="official-posts" tabIndex={0} role="region" aria-label="Wire headlines">
+    <div className="wire-channels" role="group" aria-label="Wire channel">
+      {[["markets", "Markets"], ["tech", "Tech"], ["world", "World"]].map(([id, label]) =>
+        <button key={id} type="button" aria-pressed={channel === id} onClick={() => {
+          setPublisher("");
+          setChannel(id);
+        }}>{label}</button>)}
+    </div>
+    <div key={channel} className="official-posts" tabIndex={0} role="region" aria-label="Wire headlines">
       {visiblePosts.length === 0 && <p className="empty" role="status">{!official ? "Loading headlines…" :
-        official.state === "unavailable" ? "Headlines are temporarily unavailable." :
+        unavailable ? "Headlines are temporarily unavailable." :
           "No recent headlines."}</p>}
       {visiblePosts.map(item => <article key={item.id}>
         <div className="article-meta">{item.source} · <time dateTime={new Date(item.publishedAt).toISOString()}>
