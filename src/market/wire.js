@@ -173,19 +173,20 @@ async function readFeed(response, encoding = "utf-8") {
   }
 
   const reader = response.body.getReader();
-  const decoder = new TextDecoder(encoding);
+  const decoder = encoding === "iso-8859-1" ? null : new TextDecoder();
   let size = 0;
   let xml = "";
   try {
     while (true) {
       const { done, value } = await reader.read();
-      if (done) return xml + decoder.decode();
+      if (done) return xml + (decoder?.decode() ?? "");
       size += value.byteLength;
       if (size > maxBytes) {
         await reader.cancel();
         throw new Error("News feed exceeds size limit");
       }
-      xml += decoder.decode(value, { stream: true });
+      if (decoder) xml += decoder.decode(value, { stream: true });
+      else for (const byte of value) xml += String.fromCharCode(byte);
     }
   } finally {
     reader.releaseLock();
