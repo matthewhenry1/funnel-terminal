@@ -34,8 +34,8 @@ every minute.
   against the previous oracle update. Chart points are available oracle rounds.
 - Chainlink reference feeds on BNB Chain cover the seven tracked U.S. equities and spot
   gold. Equity values are oracle references, with the oracle update timestamp.
-- The Wire combines Federal Reserve monetary-policy releases, BEA releases, and licensed
-  Global Voices excerpts with per-publisher attribution and filtering.
+- The Wire combines Federal Reserve monetary-policy releases, BEA releases, White House
+  statements, and licensed Global Voices excerpts with per-publisher attribution and filtering.
 - `GET /api/history?id=TSLA&range=1M` returns timestamped points and requested versus
   observed coverage. The allowed ranges are `1D`, `1W`, and `1M`. Treasury and WTI charts
   use daily releases. Tendies charts use actual Uniswap swap observations in WETH per token.

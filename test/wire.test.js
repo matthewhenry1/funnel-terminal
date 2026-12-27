@@ -45,6 +45,7 @@ test("Fed wire rejects feeds declaring an XML document type", () => {
 });
 
 const bea = "https://www.bea.gov/news/2026/personal-income-and-outlays-november-2026";
+const whiteHouse = "https://www.whitehouse.gov/briefings-statements/2026/12/example-statement/";
 const original = "https://globalvoices.org/2026/12/24/original-article/";
 const partner = "https://globalvoices.org/2026/12/24/partner-article/";
 
@@ -74,19 +75,24 @@ test("wire combines publisher records in publication order and preserves attribu
     if (url.includes("apps.bea.gov")) {
       return new Response(rss(release(bea, "Personal income and outlays", "Wed, 23 Dec 2026 08:30:00 EST")));
     }
+    if (url.includes("whitehouse.gov")) {
+      return new Response(rss(release(whiteHouse, "Official statement", "Fri, 25 Dec 2026 13:00:00 GMT")));
+    }
     return new Response(rss(feed));
   });
 
   const wire = await queryOfficialWire();
   assert.equal(wire.state, "available");
-  assert.equal(fetch.mock.callCount(), 4);
+  assert.equal(fetch.mock.callCount(), 5);
   assert.deepEqual(wire.sources, [
     { id: "fed", name: "Federal Reserve Board", state: "available" },
     { id: "bea", name: "U.S. Bureau of Economic Analysis", state: "available" },
+    { id: "whitehouse", name: "The White House", state: "available" },
     { id: "gv", name: "Global Voices", state: "available" },
   ]);
-  assert.deepEqual(wire.items.map(item => item.sourceUrl), [original, bea, latest]);
-  assert.deepEqual(wire.items[0], {
+  assert.deepEqual(wire.items.map(item => item.sourceUrl), [whiteHouse, original, bea, latest]);
+  assert.equal(wire.items[0].title, "Official statement");
+  assert.deepEqual(wire.items[1], {
     id: "gv:42", source: "Global Voices", sourceUrl: original,
     publishedAt: Date.UTC(2026, 11, 24, 7), observedAt: null, category: null,
     sourceCategory: "West Asia & North Africa", sourceCategories: ["West Asia & North Africa", "Politics"],
@@ -94,7 +100,7 @@ test("wire combines publisher records in publication order and preserves attribu
     attributionNote: "Publisher excerpt in plain text",
     license: { name: "CC BY 3.0", url: "https://creativecommons.org/licenses/by/3.0/" }, instruments: [],
   });
-  assert.equal(wire.items[1].publishedAt, Date.UTC(2026, 11, 23, 13, 30));
+  assert.equal(wire.items[2].publishedAt, Date.UTC(2026, 11, 23, 13, 30));
 });
 
 test("wire skips outside content and preserves available publishers during a source outage", async t => {
@@ -110,6 +116,6 @@ test("wire skips outside content and preserves available publishers during a sou
       new Response(null, { status: 503 }));
   const wire = await queryOfficialWire();
   assert.equal(wire.state, "available");
-  assert.deepEqual(wire.sources.map(source => source.state), ["unavailable", "unavailable", "available"]);
+  assert.deepEqual(wire.sources.map(source => source.state), ["unavailable", "unavailable", "unavailable", "available"]);
   assert.deepEqual(wire.items.map(item => item.title), ["Permitted story"]);
 });

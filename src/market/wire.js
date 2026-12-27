@@ -84,6 +84,13 @@ const publishers = [
     path: /^\/news\/\d{4}\/[a-z0-9-]+\/?$/i, category: "Markets",
   },
   {
+    id: "whitehouse", name: "The White House", origin: "https://www.whitehouse.gov",
+    feeds: ["https://www.whitehouse.gov/briefings-statements/feed/"], limit: 8,
+    path: /^\/briefings-statements\/\d{4}\/\d{2}\/[a-z0-9-]+\/?$/i, category: null,
+    rights: (entry, link) => entry.hasSourceUrl || entry.source || entry.copyright || entry.license
+      ? null : { itemId: link.pathname },
+  },
+  {
     id: "gv", name: "Global Voices", origin: "https://globalvoices.org",
     feeds: [
       "https://globalvoices.org/feed/",
@@ -184,7 +191,7 @@ async function queryPublisher(publisher) {
   const available = feeds.filter(feed => feed.status === "fulfilled");
   return {
     id: publisher.id, name: publisher.name, state: available.length ? "available" : "unavailable",
-    items: available.flatMap(feed => feed.value),
+    items: orderedItems(available.flatMap(feed => feed.value)).slice(0, publisher.limit ?? maxItems),
   };
 }
 
