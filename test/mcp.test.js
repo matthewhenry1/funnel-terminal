@@ -100,10 +100,10 @@ test("official MCP client discovers typed read-only tools and reads a shared mar
   assert.equal(reported.value, data.quotes[0].value);
   assert.deepEqual(reported.observation, data.quotes[0].observation);
   assert.equal(snapshot.quotes.find(item => item.id === "SPX").reason, "source_not_connected");
-  assert.deepEqual(snapshot.wire.items.map(item => item.id), [fed.id, gov.id]);
+  assert.deepEqual(snapshot.wire.items.map(item => item.id), [fed.id]);
   const world = await client.callTool({ name: "get_news", arguments: { channel: "world" } });
-  assert.deepEqual(world.structuredContent.items.map(item => item.id), [voices.id]);
-  assert.equal(world.structuredContent.items[0].author, voices.author);
+  assert.deepEqual(world.structuredContent.items.map(item => item.id), [gov.id, voices.id]);
+  assert.equal(world.structuredContent.items[1].author, voices.author);
   assert.equal(snapshot.wire.state, "partial");
 });
 
