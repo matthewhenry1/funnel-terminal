@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { queryCompanyValuations } from "../market/company-valuations.js";
 import { instruments, liveSources, tendies } from "../market/instruments.js";
 import { SearchIcon, SidebarIcon, TickerSearch } from "./TickerSearch.js";
+import { HistoryPlot } from "./HistoryPlot.js";
 import { AssetMark } from "./AssetMark.js";
 import { Watchlist } from "./Watchlist.js";
 import { Wire } from "./Wire.js";
@@ -44,7 +45,6 @@ const number = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximu
 const clock = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", hour: "2-digit", minute: "2-digit" });
 const preciseClock = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 const date = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" });
-const shortDate = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "short" });
 const dateStamp = (at: number) => date.format(at) + " · " + preciseClock.format(at) + " UTC";
 const time = (at: number) => clock.format(at);
 const value = (quote: Quote, amount = quote.value) => amount === null ? "—" :
@@ -208,6 +208,11 @@ function Chart({ quote }: { quote: Quote }) {
     (history === null || history === "error") && quote.points.length > 0;
   const points = !range || preview ? quote.points : current?.points ?? [];
   const coverage = current?.coverage;
+  const chartUnit = current?.unit ?? quote.unit;
+  const compactPrice = quote.id === tendies.id;
+  const formatPrice = useCallback((amount: number) => chartUnit === "WETH" || compactPrice
+    ? tokenPrice.format(amount) : chartUnit === "%" ? number.format(amount) + "%" : number.format(amount),
+  [chartUnit, compactPrice]);
   const loading = range !== null && history === null;
   const unavailable = history === "error" || current?.emptyReason === "feed";
   const statusMessage = isTendies ? "TENDIES / WETH" : daily ? "Daily observations" : null;
@@ -262,8 +267,9 @@ function Chart({ quote }: { quote: Quote }) {
       </div>
     </div>}
     <div className="chart-viewport">
-      {points.length > 0 ? <ChartPlot key={preview ? "preview" : range ?? "recent"} points={points} quote={quote}
-        unit={current?.unit ?? quote.unit} daily={daily} coverage={coverage}/> :
+      {points.length > 0 ? <HistoryPlot key={preview ? "preview" : range ?? "recent"} points={points} daily={daily}
+        unit={chartUnit === "%" ? "" : " " + chartUnit} formatPrice={formatPrice}
+        formatTime={daily ? date.format : dateStamp}/> :
         <div className={loading ? "empty chart-empty chart-loading" : "empty chart-empty"} role="status">
           <span>{loading ? "Loading history…" : unavailable ? "History is temporarily unavailable." :
             range ? "No observations in this range." : quote.state === "loading" ? "Retrieving observations…" :
@@ -274,71 +280,6 @@ function Chart({ quote }: { quote: Quote }) {
         </div>}
     </div>
   </div>;
-}
-
-function ChartPlot({ points, quote, unit, daily, coverage }: {
-  points: Quote["points"]; quote: Quote; unit: string; daily: boolean; coverage?: History["coverage"];
-}) {
-  const [pointIndex, setPointIndex] = useState<number | null>(null);
-  const min = Math.min(...points.map(point => point.value));
-  const max = Math.max(...points.map(point => point.value));
-  const pad = min === max ? Math.max(Math.abs(max) * .01, Number.EPSILON) : 0;
-  const low = min - pad;
-  const high = max + pad;
-  const selected = Math.min(pointIndex ?? points.length - 1, points.length - 1);
-  const active = points[selected];
-  const from = coverage?.requestedFrom ?? points[0].at;
-  const to = coverage?.requestedFrom != null ? coverage.requestedTo : points[points.length - 1].at;
-  const chartValue = (amount: number) => unit === "WETH" ? tokenPrice.format(amount) : value(quote, amount);
-  const chartUnit = unit === "%" ? "" : " " + unit;
-  const span = to - from;
-  const spansDates = date.format(from) !== date.format(to);
-  const spansYears = new Date(from).getUTCFullYear() !== new Date(to).getUTCFullYear();
-  function tickLabel(at: number) {
-    if (spansYears) return date.format(at);
-    if (daily || span > 86_400_000) return shortDate.format(at);
-    const timeLabel = span < 2 * 60_000 ? preciseClock.format(at) : time(at);
-    return (spansDates ? shortDate.format(at) + " · " : "") + timeLabel;
-  }
-  const x = (at: number) => span ? 780 * (at - from) / span : 390;
-  const y = (amount: number) => 218 - 194 * (amount - low) / (high - low);
-  const line = points.map(point => x(point.at) + "," + y(point.value)).join(" ");
-
-  const yLabels = [0, 1, 2, 3, 4].map(step => chartValue(high - step * (high - low) / 4));
-
-  return <>
-    <div className="chart-readout">
-      <strong>{chartValue(active.value)}{chartUnit}</strong>
-      <span>{daily ? date.format(active.at) : dateStamp(active.at)}</span>
-    </div>
-    <div className="chart-body">
-      <svg viewBox="0 0 780 242" preserveAspectRatio="none" aria-hidden="true"
-        onPointerMove={event => {
-          if (event.pointerType === "touch") return;
-          const bounds = event.currentTarget.getBoundingClientRect();
-          const target = from + (event.clientX - bounds.left) / bounds.width * span;
-          const nearest = points.reduce((best, point, index) =>
-            Math.abs(point.at - target) < Math.abs(points[best].at - target) ? index : best, 0);
-          setPointIndex(nearest);
-        }}>
-        {[24, 72.5, 121, 169.5, 218].map(level => <line key={level} className="gridline" x1="0" x2="780" y1={level} y2={level}/>)}
-        {points.length > 1 ? <polyline points={line} className="trace"/> :
-          <circle cx={x(active.at)} cy={y(active.value)} r="4" fill="currentColor"/>}
-        <line className="marker" x1={x(active.at)} x2={x(active.at)} y1="0" y2="242"/>
-      </svg>
-      <div className="chart-axis">{yLabels.map((label, index) =>
-        <span key={index} className={label === yLabels[index - 1] ? "chart-tick-repeated" : undefined}
-          aria-hidden={label === yLabels[index - 1] || undefined}>{label}</span>)}</div>
-    </div>
-    <div className="chart-times"><span>{tickLabel(from)}</span>
-      {to !== from && <span>{tickLabel(to)}{!daily && span <= 86_400_000 ? " UTC" : ""}</span>}</div>
-    <div className="chart-scrubber">
-      {points.length > 1 && <input type="range" min="0" max={points.length - 1} value={selected}
-        aria-label="Inspect chart observations" aria-valuetext={chartValue(active.value) + chartUnit + " at " +
-          (daily ? date.format(active.at) : dateStamp(active.at))}
-        onChange={event => setPointIndex(Number(event.target.value))}/>}
-    </div>
-  </>;
 }
 
 function Sparkline({ quote }: { quote: Quote }) {
