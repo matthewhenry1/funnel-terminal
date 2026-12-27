@@ -9,7 +9,7 @@ function hex(...values) {
   return "0x" + values.map(value => BigInt(value).toString(16).padStart(64, "0")).join("");
 }
 
-function mockPool(t, { token1 = contract, oracleAgeSeconds = 60, useFallback = false, archive = false } = {}) {
+function mockPool(t, { token1 = contract, oracleAgeSeconds = 60, useFallback = false, archive = false, rejectVolume = false } = {}) {
   const blockSeconds = Math.floor(Date.now() / 1000) - 5;
   const calls = [];
   t.mock.method(globalThis, "fetch", async (url, options) => {
@@ -17,6 +17,7 @@ function mockPool(t, { token1 = contract, oracleAgeSeconds = 60, useFallback = f
     assert.equal(url, useFallback ? "https://robinhood.rpc.pinax.network" : "https://rpc.mainnet.chain.robinhood.com");
     const requests = JSON.parse(options.body);
     calls.push(requests);
+    if (rejectVolume && requests.some(request => request.id === "swaps")) return new Response(null, { status: 429 });
     if (calls.length > 2 && !archive) return new Response(null, { status: 503 });
     const values = calls.length === 1 ? {
       chain: "0x1237",
@@ -102,4 +103,15 @@ test("historical swap logs supply a WETH-based return when archive contract read
   assert.equal(quote.market.volume24h, 2000);
   assert.equal(quote.change, -75);
   assert.equal(quote.comparison, "Rolling 24 hours · TENDIES / WETH");
+});
+
+
+test("a rejected volume scan does not remove the 24-hour comparison from bounded swap history", async t => {
+  const { calls } = mockPool(t, { archive: "logs", rejectVolume: true });
+  const quote = await queryTendiesPool();
+  assert.equal(quote.change, -75);
+  assert.equal(quote.comparison, "Rolling 24 hours · TENDIES / WETH");
+  assert.equal(quote.market.volume24h, null);
+  const [cutoff] = calls.flat().filter(request => request.id === "priorSwaps");
+  assert.ok(BigInt(cutoff.params[0].toBlock) - BigInt(cutoff.params[0].fromBlock) < 48_000n);
 });

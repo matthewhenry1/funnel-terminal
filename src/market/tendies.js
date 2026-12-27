@@ -11,6 +11,8 @@ const sourceUrl = "https://docs.robinhood.com/chain/connecting/";
 const ethStaleAfterMs = (86_400 + 600) * 1000;
 const blockStaleAfterMs = 5 * 60 * 1000;
 const daySeconds = 86_400;
+const cutoffLogWindow = 48_000;
+const cutoffLogWindows = 8;
 const swapTopic = "0xc42079f94a6350d7e6235f29174924f928cc2ac818eb64fed8004e115fbcca67";
 
 export const tendiesPoolSource = "Uniswap v3 · Robinhood Chain";
@@ -86,30 +88,17 @@ async function rollingPoolStats(endpoint, head, wethDecimals, tokenDecimals, ora
   }
 
   const historicalBlock = blockTag(older.number);
-  const previousWindow = Math.max(0, older.number - (hexNumber(head.number) - older.number));
+  // Resolve the price comparison independently of the larger log query used for volume.
+  const volumeLogs = rpc(endpoint, [rpcRequest("swaps", "eth_getLogs", [{
+    address: pool, topics: [swapTopic], fromBlock: blockTag(newer.number), toBlock: head.number,
+  }])], signal).then(results => results.get("swaps")).catch(() => undefined);
   const results = await rpc(endpoint, [
-    rpcRequest("swaps", "eth_getLogs", [{
-      address: pool, topics: [swapTopic], fromBlock: blockTag(newer.number), toBlock: head.number,
-    }]),
     rpcRequest("pastSlot", "eth_call", [{ to: pool, data: "0x3850c7bd" }, historicalBlock]),
     rpcRequest("pastOracle", "eth_call", [{ to: ethFeed, data: "0xfeaf968c" }, historicalBlock]),
-    rpcRequest("priorSwaps", "eth_getLogs", [{
-      address: pool, topics: [swapTopic], fromBlock: blockTag(previousWindow), toBlock: historicalBlock,
-    }]),
-  ], signal);
+  ], signal).catch(() => new Map());
 
   const isPoolSwap = log => !log.removed && log.address?.toLowerCase() === pool.toLowerCase() &&
     log.topics?.[0] === swapTopic && /^0x[\da-f]{320}$/i.test(log.data ?? "");
-  let volume24h = null;
-  const logs = results.get("swaps");
-  if (Array.isArray(logs) && logs.length < 10_000 && logs.every(isPoolSwap)) {
-    const volume = logs.reduce((total, log) => {
-      const delta = BigInt.asIntN(256, BigInt(log.data.slice(0, 66)));
-      return total + (delta < 0n ? -delta : delta);
-    }, 0n);
-    volume24h = Number(volume) / 10 ** wethDecimals * ethUsd;
-  }
-
   let change = null;
   let comparison = "USD estimate from WETH pool";
   try {
@@ -126,8 +115,14 @@ async function rollingPoolStats(endpoint, head, wethDecimals, tokenDecimals, ora
     // Some providers serve logs but lack historical state.
   }
   if (change === null) {
-    const priorSwaps = results.get("priorSwaps");
-    if (Array.isArray(priorSwaps) && priorSwaps.length < 10_000 && priorSwaps.every(isPoolSwap)) {
+    // Scan contiguous, bounded windows backward from the cutoff. A failed or
+    // truncated window cannot establish which swap was last before the cutoff.
+    for (let index = 0, end = older.number; index < cutoffLogWindows && end >= 0; index++) {
+      const start = Math.max(0, end - cutoffLogWindow + 1);
+      const priorSwaps = await rpc(endpoint, [rpcRequest("priorSwaps", "eth_getLogs", [{
+        address: pool, topics: [swapTopic], fromBlock: blockTag(start), toBlock: blockTag(end),
+      }])], signal).then(batch => batch.get("priorSwaps")).catch(() => undefined);
+      if (!Array.isArray(priorSwaps) || priorSwaps.length >= 10_000 || !priorSwaps.every(isPoolSwap)) break;
       const last = priorSwaps.toSorted((a, b) => hexNumber(b.blockNumber) - hexNumber(a.blockNumber) ||
         hexNumber(b.logIndex) - hexNumber(a.logIndex))[0];
       if (last) {
@@ -137,8 +132,20 @@ async function rollingPoolStats(endpoint, head, wethDecimals, tokenDecimals, ora
           change = (currentPrice / ethUsd / prior - 1) * 100;
           comparison = "Rolling 24 hours · TENDIES / WETH";
         }
+        break;
       }
+      end = start - 1;
     }
+  }
+
+  let volume24h = null;
+  const logs = await volumeLogs;
+  if (Array.isArray(logs) && logs.length < 10_000 && logs.every(isPoolSwap)) {
+    const volume = logs.reduce((total, log) => {
+      const delta = BigInt.asIntN(256, BigInt(log.data.slice(0, 66)));
+      return total + (delta < 0n ? -delta : delta);
+    }, 0n);
+    volume24h = Number(volume) / 10 ** wethDecimals * ethUsd;
   }
   return { volume24h, change, comparison };
 }
