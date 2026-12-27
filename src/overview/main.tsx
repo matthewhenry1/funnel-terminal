@@ -408,9 +408,9 @@ function ListedChart({ quote, symbol, theme }: { quote: Quote; symbol: string; t
       </div>
     </div>
     <div className="chart-viewport">
-      <div className="chart-readout">{reportedClose ? <><strong>{value(quote)} USD</strong><span>
+      {reportedClose && <div className="chart-readout"><strong>{value(quote)} USD</strong><span>
         {quote.observation?.observedAt != null ? "Close · " + date.format(quote.observation.observedAt) : "Reported close"}
-      </span></> : <span>Delayed · TradingView</span>}</div>
+      </span></div>}
       <TradingViewFrame key={range + ":" + darkChart} dark={darkChart}
         label={quote.name + " " + exchange + " price history on TradingView"}
         src={"https://www.tradingview-widget.com/embed-widget/symbol-overview/?locale=en#" +
@@ -604,7 +604,7 @@ function App() {
             <button key={item.id} aria-pressed={instrument === item.id} onClick={() => setInstrument(item.id)}>
               <span className="macro-label muted"><span>{item.name}</span><b>{item.id}</b></span>
               <strong>{value(item)} {item.value !== null && item.unit !== "%" && <small>{item.unit}</small>}</strong>
-              <span className="macro-meta"><Change quote={item}/>
+              <span className="macro-meta">{item.change !== null && <Change quote={item}/>}
                 <small>{item.observation?.observedAt != null
                   ? date.format(item.observation.observedAt).slice(0, 6) : status(item)}</small></span>
             </button>)}
@@ -647,7 +647,8 @@ function App() {
             </div> : quote.state === "unconnected" ? <p className="instrument-no-feed" role="status">
               Price and chart feed unavailable.
             </p> : <>
-            <div className="quote"><strong>{value(quote)}</strong>{quote.unit !== "%" && <span>{quote.unit}</span>}<Change quote={quote}/>
+            <div className="quote"><strong>{value(quote)}</strong>{quote.unit !== "%" && <span>{quote.unit}</span>}
+              {quote.change !== null && <Change quote={quote}/>}
               {quote.id === tendies.id && quote.comparison === "Rolling 24 hours · TENDIES / WETH" && <span>24h WETH</span>}
             </div>
             {quote.id === tendies.id && <dl className="token-stats">

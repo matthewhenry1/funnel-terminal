@@ -834,6 +834,9 @@ tbody small { display: block; font-weight: 400; }
 .external-chart-credit a { color: var(--muted); text-underline-offset: .18em; font-size: 11px; }
 .private-valuation-value { margin-top: 14px; font-size: 20px; }
 .external-chart-slot { position: relative; background: var(--panel); }
+.chart-viewport:has(> .external-chart-slot:first-child) {
+  grid-template-rows: var(--plot-height, clamp(184px, 23vw, 320px)) 25px;
+}
 .chart-placeholder {
   display: grid;
   position: absolute;
