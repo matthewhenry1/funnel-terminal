@@ -65,8 +65,8 @@ function priorRequests(id, round) {
   });
 }
 
-export async function queryEquityReferences() {
-  const requests = equityReferenceIds.flatMap(id => [
+export async function queryEquityReferences(ids = equityReferenceIds) {
+  const requests = ids.flatMap(id => [
     call(id, id, "0xfeaf968c"), call(id, id + ":decimals", "0x313ce567"),
   ]);
   let endpoint = primaryRpc;
@@ -75,12 +75,12 @@ export async function queryEquityReferences() {
     return rpc(endpoint, requests).catch(() => new Map());
   });
   const retrievedAt = Date.now();
-  const decimals = new Map(equityReferenceIds.map(id => [id, precision(results.get(id + ":decimals"))]));
-  const latest = new Map(equityReferenceIds.map(id => [id, roundData(results.get(id), retrievedAt, decimals.get(id))]));
+  const decimals = new Map(ids.map(id => [id, precision(results.get(id + ":decimals"))]));
+  const latest = new Map(ids.map(id => [id, roundData(results.get(id), retrievedAt, decimals.get(id))]));
   const historicalRequests = [...latest].flatMap(([id, data]) => data ? priorRequests(id, data.round) : []);
   const history = historicalRequests.length ? await rpc(endpoint, historicalRequests).catch(() => new Map()) : new Map();
 
-  return equityReferenceIds.map(id => {
+  return ids.map(id => {
     const gold = id === "XAU";
     const source = gold ? goldReferenceSource : equityReferenceSource;
     const current = latest.get(id);

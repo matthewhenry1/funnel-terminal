@@ -48,3 +48,22 @@ test("history rejects unsupported instruments and ranges at the route boundary",
   assert.equal(unsupportedRange.status, 400);
   assert.equal(unsupportedRange.body, null);
 });
+
+test("a history request depends only on its instrument's provider", async t => {
+  const now = Date.UTC(2026, 11, 27, 17);
+  t.mock.method(Date, "now", () => now);
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async url => {
+    calls.push(String(url));
+    assert.equal(url.hostname, "fred.stlouisfed.org");
+    return new Response("observation_date,DCOILWTICO\n1986-01-02,25.56\n2026-12-10,82.10\n2026-12-22,84.19\n2026-12-23,84.34");
+  });
+
+  const short = await (await request("/api/history?id=WTI&range=1W")).json();
+  const all = await (await request("/api/history?id=WTI&range=ALL")).json();
+  assert.deepEqual(short.points.map(point => point.value), [84.19, 84.34]);
+  assert.equal(all.points[0].value, 25.56);
+  assert.equal(short.unit, "USD/bbl");
+  assert.equal(all.state, "available");
+  assert.equal(calls.length, 2);
+});

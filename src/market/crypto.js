@@ -50,8 +50,8 @@ function decodeRound(result, retrievedAt, decimals) {
   return { round, point: { at, value: Number(answer) / 10 ** decimals } };
 }
 
-function priorRoundRequests(latest) {
-  return cryptoIds.flatMap(id => {
+function priorRoundRequests(ids, latest) {
+  return ids.flatMap(id => {
     const current = latest.get(id);
     if (!current) return [];
     const requests = [];
@@ -65,18 +65,18 @@ function priorRoundRequests(latest) {
   });
 }
 
-export async function queryCryptoQuotes() {
-  const requests = cryptoIds.flatMap(id => [
+export async function queryCryptoQuotes(ids = cryptoIds) {
+  const requests = ids.flatMap(id => [
     call(id, id, latestRoundSelector), call(id, id + ":decimals", decimalsSelector),
   ]);
   const results = await rpc(requests).catch(() => new Map());
   const retrievedAt = Date.now();
-  const precision = new Map(cryptoIds.map(id => [id, decodeDecimals(results.get(id + ":decimals"))]));
-  const latest = new Map(cryptoIds.map(id => [id, decodeRound(results.get(id), retrievedAt, precision.get(id))]));
-  const historicalRequests = priorRoundRequests(latest);
+  const precision = new Map(ids.map(id => [id, decodeDecimals(results.get(id + ":decimals"))]));
+  const latest = new Map(ids.map(id => [id, decodeRound(results.get(id), retrievedAt, precision.get(id))]));
+  const historicalRequests = priorRoundRequests(ids, latest);
   const history = historicalRequests.length ? await rpc(historicalRequests).catch(() => new Map()) : new Map();
 
-  return cryptoIds.map(id => {
+  return ids.map(id => {
     const current = latest.get(id);
     if (!current) return { id, state: "unavailable", source: cryptoSource };
     const prior = [];

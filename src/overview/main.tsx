@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { instruments, liveSources, tendies } from "../market/instruments.js";
 import { SearchIcon, SidebarIcon, TickerSearch } from "./TickerSearch.js";
 import { AssetMark } from "./AssetMark.js";
+import { Watchlist } from "./Watchlist.js";
 import { Wire } from "./Wire.js";
 import type { OfficialWire } from "./Wire.js";
 import "@fontsource-variable/inter";
@@ -31,6 +32,8 @@ const number = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximu
 const clock = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", hour: "2-digit", minute: "2-digit" });
 const preciseClock = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 const date = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" });
+const shortDate = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "short" });
+const dateStamp = (at: number) => date.format(at) + " · " + preciseClock.format(at) + " UTC";
 const time = (at: number) => clock.format(at);
 const value = (quote: Quote, amount = quote.value) => amount === null ? "—" :
   quote.unit === "%" ? number.format(amount) + "%" :
@@ -74,7 +77,8 @@ function Change({ quote }: { quote: Quote }) {
   </span>;
 }
 
-type ChartRange = "1D" | "1W" | "1M";
+const chartRanges = ["1D", "1W", "1M", "ALL"] as const;
+type ChartRange = typeof chartRanges[number];
 type History = {
   id: string;
   range: ChartRange;
@@ -82,20 +86,25 @@ type History = {
   kind: "oracle" | "daily" | "swap" | null;
   unit: string;
   source: string | null;
+  sourceUrl?: string;
+  retainedAt?: number;
+  emptyReason?: "feed" | "range";
   points: Quote["points"];
+  coverage: {
+    requestedFrom: number | null; requestedTo: number;
+    observedFrom: number | null; observedTo: number | null; samplingFrom?: number;
+  };
 };
 
-const intradayHistory = new Set(["AAPL", "AMZN", "GOOGL", "META", "MSFT", "NVDA", "TSLA", "XAU", "BTC", "ETH", "SOL", "HYPE"]);
 const dailyHistory = new Set(["US10Y", "WTI"]);
 
 function Chart({ quote }: { quote: Quote }) {
   const isTendies = quote.id === tendies.id;
-  const [range, setRange] = useState<ChartRange | null>(() =>
-    dailyHistory.has(quote.id) ? "1M" : intradayHistory.has(quote.id) || isTendies ? "1W" : null);
-  const [history, setHistory] = useState<History | null>(null);
   const daily = dailyHistory.has(quote.id);
-  const ranges: ChartRange[] = daily ? ["1W", "1M"] :
-    intradayHistory.has(quote.id) || isTendies ? ["1D", "1W", "1M"] : [];
+  const supported = Object.hasOwn(providers, quote.id);
+  const [range, setRange] = useState<ChartRange | null>(() => supported ? daily ? "1M" : "1W" : null);
+  const [history, setHistory] = useState<History | "error" | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!range) return;
@@ -108,17 +117,15 @@ function Chart({ quote }: { quote: Quote }) {
         if (!response.ok) throw new Error("History is unavailable");
         const result: History = await response.json();
         if (result.id !== quote.id || result.range !== range || result.unit !== unit ||
-            !Array.isArray(result.points)) throw new Error("Unexpected history response");
+            !result.coverage || !Array.isArray(result.points)) throw new Error("Unexpected history response");
         if (!controller.signal.aborted) setHistory(result);
       } catch {
-        if (!controller.signal.aborted && range) setHistory({
-          id: quote.id, range, state: "unavailable", kind: null, unit, source: null, points: [],
-        });
+        if (!controller.signal.aborted) setHistory("error");
       }
     }
     void load();
     return () => controller.abort();
-  }, [quote.id, quote.unit, isTendies, range]);
+  }, [quote.id, quote.unit, isTendies, range, attempt]);
 
   function selectRange(next: ChartRange | null) {
     if (next === range) return;
@@ -126,50 +133,76 @@ function Chart({ quote }: { quote: Quote }) {
     setRange(next);
   }
 
-  const current = range && history?.range === range ? history : null;
-  const showingHistory = current && current.state !== "unavailable" && current.points.length > 0;
-  const points = showingHistory ? current.points : quote.points;
-  const chartStatus = range && (!current ? "Loading history…" :
-    current.state === "partial" && showingHistory ? "Partial history" :
-      !showingHistory ? "History unavailable" : null);
-  const statusMessage = chartStatus && range && !showingHistory && points.length
-    ? chartStatus.replace(/…$/, "") + " · Recent observations shown" : chartStatus;
+  const current = history !== "error" && history?.id === quote.id && history.range === range ? history : null;
+  const points = range ? current?.points ?? [] : quote.points;
+  const coverage = current?.coverage;
+  const loading = range !== null && history === null;
+  const unavailable = history === "error" || current?.emptyReason === "feed";
+  const statusMessage = isTendies ? "TENDIES / WETH" : daily ? "Daily observations" : null;
+  const partialMessage = current?.state === "partial" && (current.retainedAt ? "Last-known history" : "Partial history");
+  const basis = current?.kind === "swap" ? "Pool price after sampled swaps, in WETH per TENDIES." :
+    current?.kind === "oracle" ? "Sampled reference-price updates from the active Chainlink feed phase." :
+      current?.kind === "daily" && range === "ALL" ? "Published daily observations sampled to retain highs and lows." :
+        current?.kind === "daily" ? "Published daily observations." : null;
 
   return <div className="chart">
-    {ranges.length > 0 && <div className="chart-toolbar">
+    {supported && <div className="chart-toolbar">
       <span className="chart-status" role="status">
-        {showingHistory && current.kind === "swap" ? "TENDIES / WETH" : null}
-        {showingHistory && current.kind === "swap" && statusMessage ? " · " : null}
-        {statusMessage}
+        {statusMessage && <span>{statusMessage}</span>}
+        {statusMessage && partialMessage && " · "}
+        {partialMessage && <span>{partialMessage}</span>}
       </span>
-      <div className="chart-ranges" role="group" aria-label="Chart range">
-        {!isTendies && <button type="button" aria-pressed={range === null} onClick={() => selectRange(null)}>Recent</button>}
-        {ranges.map(item => <button key={item} type="button" aria-pressed={range === item}
-          onClick={() => selectRange(item)}>{item}</button>)}
+      <div className="chart-actions">
+        <div className="chart-ranges" role="group" aria-label="Chart range">
+          {!isTendies && <button type="button" aria-pressed={range === null} onClick={() => selectRange(null)}>Recent</button>}
+          {chartRanges.map(item => <button key={item} type="button" aria-pressed={range === item}
+            title={item === "ALL" ? "All available history" : undefined}
+            onClick={() => selectRange(item)}>{item === "ALL" ? "All" : item}</button>)}
+        </div>
+        <details className="chart-source"
+          onKeyDown={event => {
+            if (event.key !== "Escape" || !event.currentTarget.open) return;
+            event.stopPropagation();
+            event.currentTarget.open = false;
+            event.currentTarget.querySelector("summary")?.focus();
+          }}>
+          <summary title="Data source">
+            <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+              <circle cx="10" cy="10" r="7.2"/><path d="M10 9v4M10 6.6h.01" strokeLinecap="round"/>
+            </svg><span className="visually-hidden">Data source</span>
+          </summary>
+          <dl>
+            {quote.source && <div><dt>Quote provider</dt><dd>{quote.source}</dd></div>}
+            {quote.source && <div><dt>Latest quote</dt><dd>{observationLabel(quote)}</dd></div>}
+            {quote.comparison && <div><dt>Comparison</dt><dd>{quote.comparison}</dd></div>}
+            {current?.source && <div><dt>History provider</dt><dd>{current.sourceUrl
+              ? <a href={current.sourceUrl} target="_blank" rel="noreferrer">{current.source}</a> : current.source}</dd></div>}
+            {basis && <div><dt>History basis</dt><dd>{basis}</dd></div>}
+            {coverage?.observedFrom != null && coverage.observedTo != null && <div><dt>History dates</dt><dd>
+              {date.format(coverage.observedFrom)}{coverage.observedTo !== coverage.observedFrom && " – " + date.format(coverage.observedTo)}
+            </dd></div>}
+            {current?.retainedAt && <div><dt>Stored through</dt><dd>{dateStamp(current.retainedAt)}</dd></div>}
+          </dl>
+        </details>
       </div>
     </div>}
-    {points.length ? <ChartPlot key={showingHistory ? current.range : "recent"} points={points} quote={quote}
-      unit={showingHistory ? current.unit : quote.unit} daily={showingHistory ? current.kind === "daily" : daily}/> :
-      <div className="empty chart-empty">{range && !current ? null : quote.value !== null || current
-        ? "No observations in this range." : quote.state === "loading" ? "Retrieving observations…" :
-          "No observations available for " + quote.name + "."}</div>}
-    {quote.source && <details className="chart-source">
-      <summary>Data source</summary>
-      <dl>
-        <div><dt>Provider</dt><dd>{quote.source}</dd></div>
-        <div><dt>Observation</dt><dd>{observationLabel(quote)}</dd></div>
-        {quote.comparison && <div><dt>Comparison</dt><dd>{quote.comparison}</dd></div>}
-        {showingHistory && current.source && current.source !== quote.source &&
-          <div><dt>History provider</dt><dd>{current.source}</dd></div>}
-        {showingHistory && current.kind === "swap" &&
-          <div><dt>History basis</dt><dd>Pool price after sampled swaps, in WETH per TENDIES.</dd></div>}
-      </dl>
-    </details>}
+    <div className="chart-viewport">
+      {points.length > 0 ? <ChartPlot key={range ?? "recent"} points={points} quote={quote}
+        unit={current?.unit ?? quote.unit} daily={daily} coverage={coverage}/> :
+        <div className="empty chart-empty" role="status">
+          <span>{loading ? "Loading history…" : unavailable ? "History is temporarily unavailable." :
+            range ? "No observations in this range." : quote.state === "loading" ? "Retrieving observations…" :
+              "No observations available for " + quote.name + "."}</span>
+          {unavailable && <button type="button" onClick={() => { setHistory(null); setAttempt(value => value + 1); }}>
+            Retry history
+          </button>}
+        </div>}
+    </div>
   </div>;
 }
 
-function ChartPlot({ points, quote, unit, daily }: {
-  points: Quote["points"]; quote: Quote; unit: string; daily: boolean;
+function ChartPlot({ points, quote, unit, daily, coverage }: {
+  points: Quote["points"]; quote: Quote; unit: string; daily: boolean; coverage?: History["coverage"];
 }) {
   const [pointIndex, setPointIndex] = useState<number | null>(null);
   const min = Math.min(...points.map(point => point.value));
@@ -179,34 +212,36 @@ function ChartPlot({ points, quote, unit, daily }: {
   const high = max + pad;
   const selected = Math.min(pointIndex ?? points.length - 1, points.length - 1);
   const active = points[selected];
-  const first = points[0];
-  const last = points[points.length - 1];
-  const historicalPoint = unit !== quote.unit || active.value !== quote.value ||
-    active.at !== quote.observation?.observedAt;
+  const from = coverage?.requestedFrom ?? points[0].at;
+  const to = coverage?.requestedFrom != null ? coverage.requestedTo : points[points.length - 1].at;
   const chartValue = (amount: number) => unit === "WETH" ? tokenPrice.format(amount) : value(quote, amount);
   const chartUnit = unit === "%" ? "" : " " + unit;
-  const shortSpan = last.at - first.at < 2 * 60_000;
-  const spansDates = date.format(first.at) !== date.format(last.at);
+  const span = to - from;
+  const spansDates = date.format(from) !== date.format(to);
+  const spansYears = new Date(from).getUTCFullYear() !== new Date(to).getUTCFullYear();
   function tickLabel(at: number) {
-    if (daily) return date.format(at);
-    const timeLabel = shortSpan ? preciseClock.format(at) : time(at);
-    return (spansDates ? date.format(at) + " · " : "") + timeLabel;
+    if (spansYears) return date.format(at);
+    if (daily || span > 86_400_000) return shortDate.format(at);
+    const timeLabel = span < 2 * 60_000 ? preciseClock.format(at) : time(at);
+    return (spansDates ? shortDate.format(at) + " · " : "") + timeLabel;
   }
-  const x = (at: number) => first.at === last.at ? 390 : 780 * (at - first.at) / (last.at - first.at);
+  const x = (at: number) => span ? 780 * (at - from) / span : 390;
   const y = (amount: number) => 218 - 194 * (amount - low) / (high - low);
   const line = points.map(point => x(point.at) + "," + y(point.value)).join(" ");
 
+  const yLabels = [0, 1, 2, 3, 4].map(step => chartValue(high - step * (high - low) / 4));
+
   return <>
     <div className="chart-readout">
-      {historicalPoint && <><strong>{chartValue(active.value)}{chartUnit}</strong>
-        <span>{tickLabel(active.at)}{daily ? "" : " UTC"}</span></>}
+      <strong>{chartValue(active.value)}{chartUnit}</strong>
+      <span>{daily ? date.format(active.at) : dateStamp(active.at)}</span>
     </div>
     <div className="chart-body">
       <svg viewBox="0 0 780 242" preserveAspectRatio="none" aria-hidden="true"
         onPointerMove={event => {
           if (event.pointerType === "touch") return;
           const bounds = event.currentTarget.getBoundingClientRect();
-          const target = first.at + (event.clientX - bounds.left) / bounds.width * (last.at - first.at);
+          const target = from + (event.clientX - bounds.left) / bounds.width * span;
           const nearest = points.reduce((best, point, index) =>
             Math.abs(point.at - target) < Math.abs(points[best].at - target) ? index : best, 0);
           setPointIndex(nearest);
@@ -216,13 +251,18 @@ function ChartPlot({ points, quote, unit, daily }: {
           <circle cx={x(active.at)} cy={y(active.value)} r="4" fill="currentColor"/>}
         <line className="marker" x1={x(active.at)} x2={x(active.at)} y1="0" y2="242"/>
       </svg>
-      <div className="chart-axis">{[0, 1, 2, 3, 4].map(step => <span key={step}>{chartValue(high - step * (high - low) / 4)}</span>)}</div>
+      <div className="chart-axis">{yLabels.map((label, index) =>
+        <span key={index} className={label === yLabels[index - 1] ? "chart-tick-repeated" : undefined}
+          aria-hidden={label === yLabels[index - 1] || undefined}>{label}</span>)}</div>
     </div>
-    <div className="chart-times"><span>{tickLabel(first.at)}{first.at === last.at && !daily ? " UTC" : ""}</span>
-      {last.at !== first.at && <span>{tickLabel(last.at)}{daily ? "" : " UTC"}</span>}</div>
-    {points.length > 1 && <input type="range" min="0" max={points.length - 1} value={selected}
-      aria-label="Inspect chart observations" aria-valuetext={chartValue(active.value) + chartUnit + " at " + tickLabel(active.at) + (daily ? "" : " UTC")}
-      onChange={event => setPointIndex(Number(event.target.value))}/>}
+    <div className="chart-times"><span>{tickLabel(from)}</span>
+      {to !== from && <span>{tickLabel(to)}{!daily && span <= 86_400_000 ? " UTC" : ""}</span>}</div>
+    <div className="chart-scrubber">
+      {points.length > 1 && <input type="range" min="0" max={points.length - 1} value={selected}
+        aria-label="Inspect chart observations" aria-valuetext={chartValue(active.value) + chartUnit + " at " +
+          (daily ? date.format(active.at) : dateStamp(active.at))}
+        onChange={event => setPointIndex(Number(event.target.value))}/>}
+    </div>
   </>;
 }
 
@@ -239,10 +279,9 @@ function Sparkline({ quote }: { quote: Quote }) {
 function App() {
   const [instrument, setInstrument] = useState("US10Y");
   const [officialWire, setOfficialWire] = useState<OfficialWire | null>(null);
-  const [sort, setSort] = useState("default");
   const [theme, setTheme] = useState(() => localStorage.getItem("market-theme") ?? "system");
   const [searchOpen, setSearchOpen] = useState(false);
-  const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem("market-sidebar") !== "closed");
+  const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem("terminal-navigation") === "expanded");
   const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl ";
   const [live, setLive] = useState<LiveQuote[] | null>(null);
   const quotes = [...instruments, tendies].map<Quote>(item => {
@@ -310,7 +349,7 @@ function App() {
   }, [searchOpen]);
 
   useEffect(() => {
-    localStorage.setItem("market-sidebar", sidebarOpen ? "open" : "closed");
+    localStorage.setItem("terminal-navigation", sidebarOpen ? "expanded" : "compact");
   }, [sidebarOpen]);
 
   function focusInstrument(id: string) {
@@ -324,23 +363,23 @@ function App() {
   }
 
   const tracked = quotes.filter(item => item.group !== "macro");
-  if (sort === "default") tracked.sort((a, b) => Number(a.state === "unconnected") - Number(b.state === "unconnected"));
-  if (sort === "symbol") tracked.sort((a, b) => a.id.localeCompare(b.id));
-  if (sort === "change") tracked.sort(compareChange);
+
 
   return <>
     <header className="bar"><div className="bar-inner">
-      <h1>Terminal</h1>
+      <div className="header-leading">
+        <button type="button" className="nav-toggle" aria-controls="terminal-navigation" aria-expanded={sidebarOpen}
+          aria-keyshortcuts="Meta+B Control+B" title={`Toggle navigation (${shortcut}B)`}
+          aria-label={sidebarOpen ? "Collapse navigation" : "Expand navigation"} onClick={() => setSidebarOpen(open => !open)}>
+          <SidebarIcon/>
+        </button>
+        <h1>Terminal</h1>
+      </div>
       <button type="button" className="search-trigger" id="open-search" aria-haspopup="dialog"
         aria-keyshortcuts="Meta+K Control+K" aria-label="Find a ticker" onClick={() => setSearchOpen(true)}>
         <SearchIcon/><span>Find a ticker</span><kbd>{shortcut}K</kbd>
       </button>
-      <div className="controls header-tools">
-        <button type="button" className="icon-button" aria-controls="market-sidebar" aria-expanded={sidebarOpen}
-          aria-keyshortcuts="Meta+B Control+B" title={`Toggle sidebar (${shortcut}B)`}
-          aria-label={sidebarOpen ? "Hide sidebar" : "Show sidebar"} onClick={() => setSidebarOpen(open => !open)}>
-          <SidebarIcon/>
-        </button>
+      <div className="theme-control">
         <label className="visually-hidden" htmlFor="theme">Color theme</label>
         <select id="theme" value={theme} onChange={event => setTheme(event.target.value)}>
           <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
@@ -348,50 +387,56 @@ function App() {
       </div>
     </div></header>
     {searchOpen && <TickerSearch instruments={quotes} onClose={closeSearch} onSelect={id => { setSearchOpen(false); focusInstrument(id); }}/>}
-    <main>
-      <section aria-label="Macro markets" className="macro">
-        {quotes.filter(item => item.group === "macro" && item.state !== "unconnected").map(item =>
-          <button key={item.id} aria-pressed={instrument === item.id} onClick={() => setInstrument(item.id)}>
-            <span className="macro-label muted"><span>{item.name}</span><b>{item.id}</b></span>
-            <strong>{value(item)} {item.value !== null && item.unit !== "%" && <small>{item.unit}</small>}</strong>
-            <span className="macro-meta"><Change quote={item}/>
-              <small>{item.observation?.observedAt != null
-                ? date.format(item.observation.observedAt).slice(0, 6) : status(item)}</small></span>
-          </button>)}
-      </section>
-      <div className={sidebarOpen ? "dashboard" : "dashboard sidebar-closed"}>
-        <section className="panel instrument" aria-labelledby="instrument-name">
-          <div className="instrument-top">
-            <div className="instrument-title"><AssetMark id={quote.id}/><div>
-              <span className="eyebrow">{quote.id === tendies.id ? tendies.chain : quote.id}</span>
-              <h2 id="instrument-name" tabIndex={-1}>{quote.name}</h2></div></div>
-            {issue && <span className="pill">{status(quote)}</span>}
-          </div>
-          <div className="quote"><strong>{value(quote)}</strong>{quote.unit !== "%" && <span>{quote.unit}</span>}<Change quote={quote}/></div>
-          {quote.id === tendies.id && <dl className="token-stats">
-            <div><dt>Pool</dt><dd>{quote.market?.pair ?? "—"}</dd></div>
-            <div><dt>Pool liquidity</dt><dd>{quote.market?.liquidity == null ? "—" : usd.format(quote.market.liquidity)}</dd></div>
-            <div><dt>24h volume</dt><dd>{quote.market?.volume24h == null ? "—" : usd.format(quote.market.volume24h)}</dd></div>
-            <div className="contract-detail"><dt>Contract</dt><dd><code>{tendies.contract}</code></dd></div>
-          </dl>}
-          <Chart key={quote.id} quote={quote}/>
+    <div className={sidebarOpen ? "workspace navigation-expanded" : "workspace"}>
+      <nav id="terminal-navigation" className="navigation-rail" aria-label="Page navigation">
+        <a href="#instrument-name" aria-label="Chart" title="Chart">
+          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M3 15.5h14M4 12l4-4 3 2 5-5"/></svg><span>Chart</span>
+        </a>
+        <a href="#watch-title" aria-label="Watchlist" title="Watchlist">
+          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M7 5h9M7 10h9M7 15h9M4 5h.01M4 10h.01M4 15h.01"/></svg><span>Watchlist</span>
+        </a>
+        <a href="#wire-panel" aria-label="Wire" title="Wire">
+          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><rect x="4" y="3.5" width="12" height="13" rx="2"/><path d="M7 7h6M7 10h6M7 13h3"/></svg><span>Wire</span>
+        </a>
+      </nav>
+      <main>
+        <section aria-label="Macro markets" className="macro">
+          {quotes.filter(item => item.group === "macro" && item.state !== "unconnected").map(item =>
+            <button key={item.id} aria-pressed={instrument === item.id} onClick={() => setInstrument(item.id)}>
+              <span className="macro-label muted"><span>{item.name}</span><b>{item.id}</b></span>
+              <strong>{value(item)} {item.value !== null && item.unit !== "%" && <small>{item.unit}</small>}</strong>
+              <span className="macro-meta"><Change quote={item}/>
+                <small>{item.observation?.observedAt != null
+                  ? date.format(item.observation.observedAt).slice(0, 6) : status(item)}</small></span>
+            </button>)}
         </section>
-        <section className="panel watchlist" aria-labelledby="watch-title">
-          <div className="section-head"><h2 id="watch-title">Watchlist</h2><label>Sort <select value={sort} onChange={event => setSort(event.target.value)}><option value="default">Default</option><option value="symbol">Symbol</option><option value="change">Change</option></select></label></div>
-          <table><thead><tr><th scope="col">Instrument</th><th scope="col">Price (USD)</th><th scope="col">Change</th><th scope="col" className="trend">Trend</th></tr></thead>
-            <tbody>{tracked.map(item => <tr key={item.id} className={item.id === instrument ? "selected" : ""}>
-              <th scope="row"><button aria-pressed={item.id === instrument} onClick={event => {
-                if (event.detail === 0 || window.matchMedia("(max-width: 800px)").matches) focusInstrument(item.id);
-                else setInstrument(item.id);
-              }}><AssetMark id={item.id}/><span>{item.id}<small>{item.name}</small></span></button></th>
-              <td>{value(item)}</td><td><Change quote={item}/></td><td className="trend"><Sparkline quote={item}/></td>
-            </tr>)}</tbody></table>
-        </section>
-        <aside className="sidebar" id="market-sidebar" aria-label="Market context" hidden={!sidebarOpen}>
-          <Wire official={officialWire}/>
-        </aside>
-      </div>
-    </main>
+        <div className="dashboard">
+          <section className="panel instrument" aria-labelledby="instrument-name">
+            <div className="instrument-top">
+              <div className="instrument-title"><AssetMark id={quote.id}/><div>
+                <span className="eyebrow">{quote.id === tendies.id ? tendies.chain : quote.id}</span>
+                <h2 id="instrument-name" tabIndex={-1}>{quote.name}</h2></div></div>
+              {issue && <span className="pill">{status(quote)}</span>}
+            </div>
+            <div className="quote"><strong>{value(quote)}</strong>{quote.unit !== "%" && <span>{quote.unit}</span>}<Change quote={quote}/></div>
+            {quote.id === tendies.id && <dl className="token-stats">
+              <div><dt>Pool</dt><dd>{quote.market?.pair ?? "—"}</dd></div>
+              <div><dt>Pool liquidity</dt><dd>{quote.market?.liquidity == null ? "—" : usd.format(quote.market.liquidity)}</dd></div>
+              <div><dt>24h volume</dt><dd>{quote.market?.volume24h == null ? "—" : usd.format(quote.market.volume24h)}</dd></div>
+              <div className="contract-detail"><dt>Contract</dt><dd><code>{tendies.contract}</code></dd></div>
+            </dl>}
+            <Chart key={quote.id} quote={quote}/>
+          </section>
+          <Watchlist items={tracked} selectedId={instrument} compareChange={compareChange}
+            onSelect={(id, moveFocus) => moveFocus ? focusInstrument(id) : setInstrument(id)}
+            renderPrice={item => value(item)} renderChange={item => <Change quote={item}/>}
+            renderTrend={item => <Sparkline quote={item}/>}/>
+          <aside className="sidebar" id="wire-panel" aria-label="Market context" tabIndex={-1}>
+            <Wire official={officialWire}/>
+          </aside>
+        </div>
+      </main>
+    </div>
   </>;
 }
 

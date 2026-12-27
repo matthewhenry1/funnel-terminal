@@ -2,12 +2,15 @@ import { tendies } from "./instruments.js";
 import { wtiQuote, wtiSource } from "./macro.js";
 import { queryOfficialWire } from "./wire.js";
 import { queryTendiesPool } from "./tendies.js";
-import { queryEquityReferences } from "./equities.js";
+import { equityReferenceIds, queryEquityReferences } from "./equities.js";
 import { cryptoIds, cryptoSource, queryCryptoQuotes } from "./crypto.js";
 
 const treasurySource = "U.S. Treasury";
 const dexSource = "DEX Screener";
 const treasurySourceUrl = "https://home.treasury.gov/treasury-daily-interest-rate-xml-feed";
+const treasuryArchiveUrl = "https://home.treasury.gov/system/files/276/yield-curve-rates-1990-2024.csv";
+const treasuryArchiveLastYear = 2024;
+const treasuryAnnualLimit = 8;
 const dexSourceUrl = "https://docs.dexscreener.com/api/reference";
 const day = 86_400_000;
 
@@ -30,12 +33,32 @@ export function treasuryPoints(csv) {
   if (column < 0) throw new Error("Treasury feed missing 10-year column");
   return rows.flatMap(row => {
     const fields = row.split(",").map(field => field.replaceAll('"', "").trim());
-    const date = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(fields[0]);
+    const date = /^(\d{1,2})\/(\d{1,2})\/(\d{4}|\d{2})$/.exec(fields[0]);
     const value = parseNumber(fields[column]);
     if (!date || value === null) return [];
-    const [, month, dayOfMonth, year] = date;
-    return [{ at: Date.UTC(Number(year), Number(month) - 1, Number(dayOfMonth)), value }];
+    const [, month, dayOfMonth, yearText] = date;
+    const shortYear = Number(yearText);
+    const year = yearText.length === 4 ? shortYear : (shortYear >= 90 ? 1900 : 2000) + shortYear;
+    const at = Date.UTC(year, Number(month) - 1, Number(dayOfMonth));
+    const parsed = new Date(at);
+    if (parsed.getUTCMonth() + 1 !== Number(month) || parsed.getUTCDate() !== Number(dayOfMonth)) return [];
+    return [{ at, value }];
   }).sort((a, b) => a.at - b.at);
+}
+
+export async function queryTreasuryHistory(now) {
+  const year = new Date(now).getUTCFullYear();
+  const firstAnnualYear = Math.max(treasuryArchiveLastYear + 1, year - treasuryAnnualLimit + 1);
+  const years = Array.from({ length: Math.max(0, year - firstAnnualYear + 1) }, (_, index) => firstAnnualYear + index);
+  const [archive, ...annual] = await Promise.all([
+    read(treasuryArchiveUrl, "text", 3000).then(treasuryPoints).catch(() => []),
+    ...years.map(year => treasuryYear(year).then(treasuryPoints).catch(() => [])),
+  ]);
+  const points = [...archive, ...annual.flat()].filter(({ at }) => at <= now);
+  const complete = archive[0]?.at === Date.UTC(1990, 0, 2) && firstAnnualYear === treasuryArchiveLastYear + 1 &&
+    annual.every((rows, index) => rows.length && new Date(rows[0].at).getUTCFullYear() === years[index]) &&
+    now - (points.at(-1)?.at ?? 0) <= 5 * day;
+  return { source: treasurySource, sourceUrl: treasurySourceUrl, points, complete };
 }
 
 function parseNumber(value) {
@@ -113,16 +136,26 @@ const quoteSources = [
   { id: tendies.id, source: dexSource, sourceUrl: dexSourceUrl, load: tendiesQuote },
 ];
 
+async function loadQuote({ load, ...metadata }) {
+  try {
+    return await load();
+  } catch (error) {
+    console.warn("Market data source unavailable", metadata.id, error.message);
+    return { ...metadata, state: "unavailable" };
+  }
+}
+
+export async function queryInstrumentQuote(id) {
+  const individual = quoteSources.find(source => source.id === id);
+  if (individual) return loadQuote(individual);
+  if (cryptoIds.includes(id)) return (await queryCryptoQuotes([id]))[0];
+  if (equityReferenceIds.includes(id)) return (await queryEquityReferences([id]))[0];
+  return null;
+}
+
 export async function queryMarketData() {
   const [individualQuotes, cryptoQuotes, equityQuotes, wire] = await Promise.all([
-    Promise.all(quoteSources.map(async ({ load, ...metadata }) => {
-      try {
-        return await load();
-      } catch (error) {
-        console.warn("Market data source unavailable", metadata.id, error.message);
-        return { ...metadata, state: "unavailable" };
-      }
-    })),
+    Promise.all(quoteSources.map(loadQuote)),
     queryCryptoQuotes().catch(() => cryptoIds.map(id => ({ id, source: cryptoSource, state: "unavailable" }))),
     queryEquityReferences(),
     queryOfficialWire(),

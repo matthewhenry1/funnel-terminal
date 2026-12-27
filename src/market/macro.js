@@ -28,33 +28,44 @@ export function parseWtiPoints(csv) {
   return [...points].sort(([left], [right]) => left - right).map(([at, value]) => ({ at, value }));
 }
 
-async function loadPoints(url) {
+async function loadPoints(url, now) {
   const response = await fetch(url, { signal: AbortSignal.timeout(2500) });
   if (!response.ok) throw new Error("WTI feed HTTP " + response.status);
   const points = parseWtiPoints(await response.text());
-  if (!points.length || points.at(-1).at > Date.now()) throw new Error("No current WTI observation");
+  if (!points.length || points.at(-1).at > now) throw new Error("No current WTI observation");
   return points;
 }
 
-export async function wtiQuote() {
+async function wtiSeries(now, all) {
   const url = new URL("https://fred.stlouisfed.org/graph/fredgraph.csv");
   url.searchParams.set("id", series);
-  url.searchParams.set("cosd", new Date(Date.now() - 70 * day).toISOString().slice(0, 10));
+  if (!all) url.searchParams.set("cosd", new Date(now - 70 * day).toISOString().slice(0, 10));
   let source = wtiSource;
   let reference = sourceUrl;
   let points;
   try {
-    points = await loadPoints(url);
+    points = await loadPoints(url, now);
   } catch {
-    points = await loadPoints(mirrorUrl);
+    points = await loadPoints(mirrorUrl, now);
     source = mirrorSource;
     reference = "https://github.com/datasets/oil-prices";
   }
+  return { points, source, sourceUrl: reference };
+}
+
+export async function queryWtiHistory(now) {
+  const series = await wtiSeries(now, true);
+  const complete = series.points[0].at === Date.UTC(1986, 0, 2) && now - series.points.at(-1).at <= staleAfter;
+  return { ...series, complete };
+}
+
+export async function wtiQuote() {
+  const { points, source, sourceUrl } = await wtiSeries(Date.now(), false);
   const retrievedAt = Date.now();
   const latest = points.at(-1);
   const previous = points.at(-2);
   return {
-    id: "WTI", state: "available", source, sourceUrl: reference,
+    id: "WTI", state: "available", source, sourceUrl,
     unit: "USD/bbl", value: latest.value,
     change: previous && previous.value > 0 ? ((latest.value - previous.value) / previous.value) * 100 : null,
     changeUnit: "%", comparison, points: points.slice(-30),

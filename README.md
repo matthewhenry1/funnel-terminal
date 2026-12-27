@@ -37,12 +37,16 @@ every minute.
 - The Wire combines Federal Reserve monetary-policy releases, BEA releases, White House
   statements, and licensed Global Voices excerpts with per-publisher attribution and filtering.
 - `GET /api/history?id=TSLA&range=1M` returns timestamped points and requested versus
-  observed coverage. The allowed ranges are `1D`, `1W`, and `1M`. Treasury and WTI charts
-  use daily releases. Tendies charts use actual Uniswap swap observations in WETH per token.
-  Equity, gold, and major crypto history uses sampled oracle observations.
+  observed coverage. The allowed ranges are `1D`, `1W`, `1M`, and `ALL`. Treasury and WTI charts
+  use daily releases, and their 1D view selects the last published day. Tendies charts use actual Uniswap swap observations in WETH per token.
+  Equity, gold, and major crypto history uses sampled oracle observations. All covers
+  the published Treasury and WTI archives. Other All ranges report the available sampled
+  coverage. Tendies can show timestamped last-known swaps during a provider outage.
 
 Use Command or Ctrl + K to open ticker search. Arrow keys select a result, Enter opens
-the instrument and Escape closes search. Command or Ctrl + B toggles the sidebar.
+the instrument and Escape closes search. Command or Ctrl + B expands or collapses the left navigation.
+Reorder the watchlist with its grips, Alt + Up/Down, or the move menu. Manual order is
+stored in the browser.
 
 Run `npm test`, `npm run typecheck` and `npm run build` before deployment.
 After confirming authentication with `npx cf auth whoami`, set `OVERVIEW_HOSTNAME` to

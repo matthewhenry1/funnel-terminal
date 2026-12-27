@@ -134,7 +134,7 @@ Evaluate AP World and Business as the primary feed for urgent reporting. Reuters
 
 ### Historical charts are core MVP
 
-The Overview now reads timestamped oracle rounds, published Treasury and WTI observations, and sampled Tendies swap prices through `GET /api/history`. The Tendies chart uses WETH per token. The quote above it uses USD. The remaining chart milestone is verified trade-derived OHLCV and broader interval coverage.
+The Overview now reads timestamped oracle rounds, published Treasury and WTI observations, and sampled Tendies swap prices through `GET /api/history`. The All range reaches the published Treasury and WTI archives. Other All ranges show the sampled coverage available from the active oracle phase or a bounded Tendies pool backfill. Tendies can show timestamped last-known swaps during upstream outages. The Tendies chart uses WETH per token. The quote above it uses USD. The remaining chart milestone is verified trade-derived OHLCV and broader interval coverage.
 
 The chart should answer “How did this instrument change over the selected period?” Make **1D, 1W and 1M** usable at launch for supported trading feeds. Proposed resolutions are 5 minutes for 1D, 30 minutes for 1W and one day for 1M. Use the active or latest completed session for 1D equities and a rolling 24 hours for continuously traded assets. Use trailing seven days and one calendar month for the longer ranges. Record the market calendar, session and adjustment basis. Daily series such as US10Y and WTI use their published observations in the historical chart. Display the latest release date on 1D and available daily observations on 1W and 1M.
 

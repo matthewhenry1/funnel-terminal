@@ -27,13 +27,13 @@ Primary text on the solid data panel measures about **14.7:1** in light mode and
 
 ## Chart and source presentation
 
-- Lead with instrument name, ticker, value, unit, and change. Keep source, timestamp, and comparison basis in the keyboard-accessible **Data source** disclosure. Show an explicit state when a quote or range is unavailable.
-- Give supported instruments 1D, 1W, and 1M ranges. Daily Treasury and WTI series use 1W and 1M. Plot actual timestamped values and label shorter coverage. Keep oracle rounds, daily releases, and trades distinct in both the API and the chart.
+- Lead with instrument name, ticker, value, unit, and change. Keep source, timestamp, and comparison basis behind the compact, keyboard-accessible **Data source** info control. Show an explicit state when a quote or range is unavailable.
+- Give supported instruments 1D, 1W, 1M, and All ranges. For daily Treasury and WTI series, 1D selects the latest release day. Longer ranges use published observations. Plot actual timestamped values and label shorter coverage. Keep oracle rounds, daily releases, and trades distinct in both the API and the chart.
 - Label history in the unit the source supplies. A USD quote and a WETH pool history are separate measurements. Use seconds when multiple points fall in the same displayed minute. Reserve candlesticks for actual open, high, low, and close values.
 - Keep the Wire chronological. Use the publisher name and publication time on each row. Put a publisher-supplied excerpt and required credits inside the item. Show a publisher filter when multiple sources are available.
 
 ## Interaction and review
 
-Use Command or Ctrl + K to search by ticker or name, arrows and Enter to select, and Escape to close. Use Command or Ctrl + B to toggle the sidebar. Provide visible controls for both actions and keep focus visible. On narrow screens, prioritize the current quote and chart, then the watchlist and Wire.
+Use Command or Ctrl + K to search by ticker or name, arrows and Enter to select, and Escape to close. Use Command or Ctrl + B to expand or collapse the left navigation. Keep the theme selector separate at the right edge of the header. Chart, Watchlist, and Wire links focus the destination. On narrow screens the navigation expands in the page flow, with the chart first and the Wire below the watchlist. The watchlist selects an instrument from the whole row and supports consistent drag, keyboard, and menu-based reordering through a dedicated grip.
 
-Review a change in both themes, at 320px and at a desktop width. Test keyboard search, sidebar, selectors, chart range selection, the source disclosure, reduced motion, and reduced transparency. Verify that actual data survives the layout change and that a missing series displays an honest empty state.
+Review a change in both themes, at 320px, 1440px, and 1920px. Test keyboard search, sidebar, selectors, chart range selection, the source disclosure, reduced motion, and reduced transparency. Verify that actual data survives the layout change and that a missing series displays an honest empty state.

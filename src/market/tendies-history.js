@@ -1,11 +1,17 @@
 import { tendiesPoolAddress, tendiesPoolSource, tendiesRpcUrl } from "./tendies.js";
+import { tendiesHistoryBaseline } from "./tendies-history-baseline.js";
 
 const swapTopic = "0xc42079f94a6350d7e6235f29174924f928cc2ac818eb64fed8004e115fbcca67";
 const sampleCount = 20;
 const logWindow = 48_000;
 const probeBlockTimeMs = 75;
+const maxHeadLag = 5 * 60_000;
 const batchSize = 10;
 const endpoints = ["https://robinhood.rpc.pinax.network", "https://robinhood.api.pocket.network", tendiesRpcUrl];
+const sourceUrl = "https://robinhoodchain.blockscout.com/address/" + tendiesPoolAddress;
+// Creation time reported by the existing DEX Screener pair feed. It limits the scan only;
+// displayed prices and times still require a matching swap log and canonical block.
+const poolCreatedAt = 1781825528000;
 
 function quantity(value) {
   if (typeof value !== "string" || !/^0x[\da-f]{1,13}$/i.test(value)) return NaN;
@@ -120,34 +126,47 @@ async function loadEndpoint(endpoint, requestedFrom, requestedTo, signal) {
   const blocks = await rpc(endpoint, numbers.map(block => blockRequest(hex(block))), signal);
   const byBlock = new Map(blocks.map(blockPoint).filter(Boolean).map(point => [point.number, point]));
 
-  const points = [];
+  const points = new Map();
   for (const swap of swaps) {
     const block = byBlock.get(swap.block);
     if (block?.hash === swap.hash && block.at >= requestedFrom && block.at <= requestedTo) {
-      points.push({ at: block.at, value: swap.value });
+      points.set(block.at, { at: block.at, value: swap.value });
     }
   }
-  const complete = anchors[0].at <= requestedFrom && windows.length === sampleCount &&
+  const complete = anchors[0].at <= requestedFrom && windows.length === sampleCount && latest.at >= requestedTo - maxHeadLag &&
     logs.every(Array.isArray) && blocks.every(blockPoint);
-  return { points, complete, failure: points.length ? null : "swap blocks" };
+  return { points: [...points.values()], complete, failure: points.size ? null : "swap blocks" };
 }
 
 export async function queryTendiesHistory(requestedFrom, requestedTo) {
+  const samplingFrom = requestedFrom ?? poolCreatedAt;
+  const inRange = point => point.at >= samplingFrom && point.at <= requestedTo;
   const budget = AbortSignal.timeout(6500);
   let best = { points: [], complete: false };
   const failures = [];
   for (const endpoint of endpoints) {
     if (budget.aborted) break;
     const signal = AbortSignal.any([budget, AbortSignal.timeout(2500)]);
-    const result = await loadEndpoint(endpoint, requestedFrom, requestedTo, signal);
+    const result = await loadEndpoint(endpoint, samplingFrom, requestedTo, signal);
     if (result.failure) failures.push(new URL(endpoint).hostname + ": " + result.failure);
     if (result.complete && result.points.length >= 2) {
-      return { source: tendiesPoolSource, unit: "WETH", points: result.points, complete: true };
+      best = result;
+      break;
     }
     if (result.points.length > best.points.length) {
       best = { points: result.points, complete: false };
     }
   }
   if (!best.points.length) console.warn("Tendies history unavailable", failures.join(", "));
-  return { source: tendiesPoolSource, unit: "WETH", ...best };
+  const points = new Map(best.points.map(point => [point.at, point]));
+  let retainedAt;
+  if (points.size < 2 && tendiesHistoryBaseline.pool.toLowerCase() === tendiesPoolAddress.toLowerCase()) {
+    for (const point of tendiesHistoryBaseline.points) {
+      if (!inRange(point) || points.has(point.at)) continue;
+      points.set(point.at, point);
+      retainedAt = tendiesHistoryBaseline.observedAt;
+    }
+  }
+  return { source: tendiesPoolSource, sourceUrl, unit: "WETH", points: [...points.values()], retainedAt,
+    samplingFrom, complete: best.complete && requestedFrom !== null && retainedAt === undefined };
 }
