@@ -28,10 +28,12 @@ function mockPool(t, { token1 = contract, oracleAgeSeconds = 60, useFallback = f
       oracleRound: hex(12, 200_000_000_000, 0, blockSeconds - oracleAgeSeconds, 12),
     };
     if (calls.length > 2) {
-      const past = requests.find(request => request.id === "block");
-      if (past) {
-        const at = blockSeconds - 0x12345 + Number(BigInt(past.params[0])) - 20000;
-        values.block = { timestamp: "0x" + at.toString(16) };
+      const past = requests.filter(request => request.method === "eth_getBlockByNumber");
+      if (past.length) {
+        for (const request of past) {
+          const at = blockSeconds - 0x12345 + Number(BigInt(request.params[0])) - 20000;
+          values[request.id] = { timestamp: "0x" + at.toString(16) };
+        }
       } else {
         values.pastSlot = hex(2n ** 96n, 0, 0, 0, 0, 0, 0);
         values.pastOracle = hex(11, 200_000_000_000, 0, blockSeconds - 86_460, 11);

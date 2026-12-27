@@ -311,6 +311,7 @@ main {
   background: color-mix(in srgb, var(--panel) 65%, var(--section));
 }
 .instrument { grid-area: chart; padding: 22px var(--gutter) 16px; }
+.instrument-no-feed { margin: 12px 0 0; color: var(--muted); font-size: 13px; }
 .watchlist { grid-area: watchlist; border-top: 1px solid var(--border); }
 .panel { min-width: 0; }
 .instrument-title { display: flex; align-items: center; gap: 11px; min-width: 0; }

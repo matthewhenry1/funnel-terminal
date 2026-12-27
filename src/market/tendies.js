@@ -57,7 +57,7 @@ function blockTag(number) {
 }
 
 async function rollingPoolStats(endpoint, head, wethDecimals, tokenDecimals, oracleDecimals, ethUsd, currentPrice) {
-  const signal = AbortSignal.timeout(2800);
+  const signal = AbortSignal.timeout(5500);
   const cutoff = hexNumber(head.timestamp) - daySeconds;
   const getBlock = async number => (await rpc(endpoint, [
     rpcRequest("block", "eth_getBlockByNumber", [blockTag(number), false]),
@@ -69,11 +69,20 @@ async function rollingPoolStats(endpoint, head, wethDecimals, tokenDecimals, ora
   while (newer.number - older.number > 1) {
     const span = newer.number - older.number;
     const share = (cutoff - older.at) / (newer.at - older.at);
-    const offset = Math.min(span - 1, Math.max(1, Math.round(span * Math.max(.15, Math.min(.85, share)))));
-    const number = older.number + offset;
-    const at = hexNumber((await getBlock(number)).timestamp);
-    if (at <= cutoff) older = { number, at };
-    else newer = { number, at };
+    const estimated = Math.min(span - 1, Math.max(1, Math.round(span * share)));
+    const probes = [...new Set([estimated, ...Array.from({ length: 7 }, (_, index) =>
+      Math.max(1, Math.floor(span * (index + 1) / 8)))])]
+      .sort((a, b) => a - b).map(offset => older.number + offset);
+    const blocks = await rpc(endpoint, probes.map(number =>
+      rpcRequest("probe-" + number, "eth_getBlockByNumber", [blockTag(number), false])), signal);
+    for (const number of probes) {
+      const at = hexNumber(blocks.get("probe-" + number)?.timestamp);
+      if (at > cutoff) {
+        newer = { number, at };
+        break;
+      }
+      older = { number, at };
+    }
   }
 
   const historicalBlock = blockTag(older.number);

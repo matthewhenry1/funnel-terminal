@@ -468,14 +468,16 @@ function App() {
               <div className="instrument-title"><AssetMark id={quote.id}/><div>
                 <span className="eyebrow">{disclosure ? "Private valuation" : quote.id === tendies.id ? tendies.chain : quote.id}</span>
                 <h2 id="instrument-name" tabIndex={-1}>{quote.name}</h2></div></div>
-              {issue && <span className="pill">{status(quote)}</span>}
+              {issue && quote.state !== "unconnected" && <span className="pill">{status(quote)}</span>}
             </div>
             {disclosure ? <div className="valuation">
               <div className="quote"><strong>{valuationLabel(disclosure.valuationUsd)}</strong> USD</div>
               <p>{disclosure.basis === "funding_post_money" ? "Post-money funding valuation" : "Implied employee tender valuation"}</p>
               <p className="muted">{disclosure.company} disclosure · <time dateTime={disclosure.publishedOn}>
                 {date.format(new Date(disclosure.publishedOn))}</time></p>
-            </div> : <>
+            </div> : quote.state === "unconnected" ? <p className="instrument-no-feed" role="status">
+              Price and chart feed unavailable.
+            </p> : <>
             <div className="quote"><strong>{value(quote)}</strong>{quote.unit !== "%" && <span>{quote.unit}</span>}<Change quote={quote}/>
               {quote.id === tendies.id && quote.comparison === "Rolling 24 hours · TENDIES / WETH" && <span>24h WETH</span>}
             </div>
@@ -488,8 +490,8 @@ function App() {
               <div className="contract-detail"><dt>Contract</dt><dd><code>{tendies.contract}</code></dd></div>
             </dl>}
             <Chart quote={quote}/>
-            {hasCompanyNews(quote.id) && <CompanyNews id={quote.id}/>}
             </>}
+            {hasCompanyNews(quote.id) && <CompanyNews id={quote.id}/>}
           </section>
           <Watchlist items={tracked} selectedId={instrument} compareChange={compareChange}
             onSelect={(id, moveFocus) => moveFocus || !sidebarOpen ? focusInstrument(id) : setInstrument(id)}
