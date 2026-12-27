@@ -202,15 +202,19 @@ async function queryPoolAt(endpoint) {
     poolValue = Number(BigInt(wethBalance)) / 10 ** wethDecimals * ethUsd +
       Number(BigInt(tendiesBalance)) / 10 ** tokenDecimals * value;
   }
-  const rolling = await rollingPoolStats(endpoint, block, wethDecimals, tokenDecimals, oracleDecimals, ethUsd, value)
-    .catch(() => ({ change: null, volume24h: null, comparison: "USD estimate from WETH pool" }));
+  const alternate = endpoint === rpcUrl ? fallbackRpcUrl : rpcUrl;
+  const primary = await rollingPoolStats(endpoint, block, wethDecimals, tokenDecimals, oracleDecimals, ethUsd, value)
+    .catch(() => null);
+  const backup = primary?.change != null && primary.volume24h != null ? null :
+    await rollingPoolStats(alternate, block, wethDecimals, tokenDecimals, oracleDecimals, ethUsd, value).catch(() => null);
+  const priceHistory = primary?.change != null ? primary : backup;
   return {
     id: tendies.id, state: "available", source: tendiesPoolSource, sourceUrl, unit: "USD",
-    value, change: rolling.change, changeUnit: "%",
-    comparison: rolling.comparison, points: [],
+    value, change: priceHistory?.change ?? null, changeUnit: "%",
+    comparison: priceHistory?.comparison ?? "USD estimate from WETH pool", points: [],
     observation: { source: tendiesPoolSource, observedAt, retrievedAt, freshness: "snapshot",
       isStale: retrievedAt - observedAt > blockStaleAfterMs || retrievedAt - oracleObservedAt > ethStaleAfterMs },
-    market: { pool, pair: "TENDIES / WETH", liquidity: poolValue, volume24h: rolling.volume24h },
+    market: { pool, pair: "TENDIES / WETH", liquidity: poolValue, volume24h: primary?.volume24h ?? backup?.volume24h ?? null },
     reference: { chainId, blockNumber, usdConversion: { source: "Chainlink · Robinhood Chain",
       contract: ethFeed, roundId: String(round), observedAt: oracleObservedAt, value: ethUsd } },
   };

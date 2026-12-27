@@ -10,7 +10,7 @@ import { queryCompanyValuations } from "./market/company-valuations.js";
 
 async function marketData(request, context) {
   const cache = globalThis.caches?.default;
-  const key = new Request(new URL("/api/market-data?schema=10", request.url));
+  const key = new Request(new URL("/api/market-data?schema=11", request.url));
   const cached = await cache?.match(key);
   if (cached) return cached;
 
