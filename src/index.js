@@ -9,9 +9,13 @@ import { queryTendiesPool } from "./market/tendies.js";
 import { handleMcpRequest } from "./mcp/server.js";
 import { queryFreshCompanyValuations } from "./market/company-valuations.js";
 
+function marketDataKey(request, env) {
+  return new Request(new URL("/api/market-data?schema=14&equities=" + massiveEnabled(env), request.url));
+}
+
 async function marketData(request, context, env) {
   const cache = globalThis.caches?.default;
-  const key = new Request(new URL("/api/market-data?schema=14&equities=" + massiveEnabled(env), request.url));
+  const key = marketDataKey(request, env);
   const cached = await cache?.match(key);
   if (cached) return cached;
 
@@ -40,9 +44,17 @@ async function marketHistory(request, context, params, env) {
 
   async function refresh() {
     const series = providerEquity ? await queryMassiveCandles(id, range, env.MASSIVE_API_KEY).catch(() => null) : null;
-    const history = series?.candles.length ? {
-      ...series, kind: "candles", points: series.candles.map(bar => ({ at: bar.at, value: bar.close })),
-    } : await queryMarketHistory(id, range);
+    let history;
+    if (series?.candles.length) {
+      history = { ...series, kind: "candles", points: series.candles.map(bar => ({ at: bar.at, value: bar.close })) };
+    } else {
+      const snapshot = liveSources[id]?.startsWith("Chainlink")
+        ? await cache?.match(marketDataKey(request, env)).then(response => response?.json()).catch(() => undefined)
+        : undefined;
+      const anchor = snapshot?.quotes?.find(quote =>
+        quote.id === id && quote.state === "available" && quote.reference?.roundId);
+      history = await queryMarketHistory(id, range, anchor);
+    }
     // Keep the saved series when the provider returns fewer observations without advancing it.
     if (saved && (history.retainedAt || !history.points.length ||
         (history.coverage.observedTo <= saved.history.coverage.observedTo &&

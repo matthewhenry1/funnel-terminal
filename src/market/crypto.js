@@ -65,7 +65,7 @@ function priorRoundRequests(ids, latest) {
   });
 }
 
-export async function queryCryptoQuotes(ids = cryptoIds) {
+export async function queryCryptoQuotes(ids = cryptoIds, { includeComparison = true } = {}) {
   const requests = ids.flatMap(id => [
     call(id, id, latestRoundSelector), call(id, id + ":decimals", decimalsSelector),
   ]);
@@ -73,7 +73,7 @@ export async function queryCryptoQuotes(ids = cryptoIds) {
   const retrievedAt = Date.now();
   const precision = new Map(ids.map(id => [id, decodeDecimals(results.get(id + ":decimals"))]));
   const latest = new Map(ids.map(id => [id, decodeRound(results.get(id), retrievedAt, precision.get(id))]));
-  const historicalRequests = priorRoundRequests(ids, latest);
+  const historicalRequests = includeComparison ? priorRoundRequests(ids, latest) : [];
   const history = historicalRequests.length ? await rpc(historicalRequests).catch(() => new Map()) : new Map();
 
   return ids.map(id => {

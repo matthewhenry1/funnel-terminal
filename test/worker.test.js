@@ -97,6 +97,30 @@ test("a history request depends only on its instrument's provider", async t => {
   assert.equal(calls.length, 2);
 });
 
+test("oracle history starts from the cached market observation without reading the latest round again", async t => {
+  const now = Date.UTC(2026, 11, 27, 17);
+  t.mock.method(Date, "now", () => now);
+  const current = {
+    id: "NVDA", state: "available", value: 141.45, source: "Chainlink equity reference",
+    observation: { observedAt: now, freshness: "delayed" },
+    reference: { chainId: 56, roundId: String((2n << 64n) + 100n), contract: "0x" + "a".repeat(40) },
+    points: [{ at: now, value: 141.45 }],
+  };
+  Object.defineProperty(globalThis, "caches", {
+    configurable: true,
+    value: { default: { match: async key => new URL(key.url).pathname === "/api/market-data"
+      ? Response.json({ quotes: [current] }) : undefined } },
+  });
+  t.after(() => { delete globalThis.caches; });
+  const rpc = t.mock.method(globalThis, "fetch", async (_url, options) => {
+    assert.ok(JSON.parse(options.body).every(item => item.id !== "NVDA"));
+    return Response.json([]);
+  });
+  const result = await (await request("/api/history?id=NVDA&range=1W")).json();
+  assert.equal(rpc.mock.callCount(), 2);
+  assert.deepEqual(result.points, current.points);
+});
+
 test("expired chart history is served immediately and survives a failed refresh", async t => {
   let now = Date.UTC(2026, 11, 27, 17);
   t.mock.method(Date, "now", () => now);

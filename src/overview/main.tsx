@@ -391,7 +391,7 @@ function PrivateChart({ marks }: { marks: typeof privatePricing.sharePriceHistor
   const points = marks.map(mark => ({ at: Date.parse(mark.asOf), value: mark.sharePriceUsd }));
   return <div className="chart">
     <div className="chart-toolbar">
-      <span className="chart-status">Fund marks · {marks.at(-1)?.shareClass}</span>
+      <span className="chart-status">Reported fund marks · {marks.at(-1)?.shareClass}</span>
       <div className="chart-actions">
         <ChartSource>
           {marks.map(mark => <div key={mark.asOf}>

@@ -1,7 +1,7 @@
 import { queryTendiesHistory } from "./tendies-history.js";
 import { instruments, liveSources, tendies } from "./instruments.js";
 import { queryWtiHistory } from "./macro.js";
-import { queryInstrumentQuote, queryTreasuryHistory } from "./sources.js";
+import { queryHistoryAnchor, queryTreasuryHistory } from "./sources.js";
 
 const day = 86_400_000;
 
@@ -17,7 +17,7 @@ const decimalsSelector = "0x313ce567";
 // HyperEVM accepts at most 20 calls per batch.
 const oracleSampleCount = 20;
 const probeOffsets = [
-  1, 2, 4, 8, 12, 16, 24, 32, 48, 64, 96, 128, 256, 512,
+  1, 2, 3, 4, 8, 16, 24, 32, 48, 64, 96, 128, 256, 512,
   1024, 2048, 4096, 8192,
 ];
 
@@ -138,7 +138,7 @@ export async function queryMarketHistory(id, range, quote, now = Date.now()) {
       return historyResult({ id, range, unit, source, sourceUrl }, "daily", sampleDailyPoints(points), coverage, complete);
     }
   }
-  if (quote === undefined) quote = await queryInstrumentQuote(id);
+  if (quote === undefined) quote = await queryHistoryAnchor(id);
   const base = { id, range, unit, source: quote?.source ?? (Object.hasOwn(liveSources, id) ? liveSources[id] : null),
     sourceUrl: quote?.sourceUrl };
   if (quote?.state !== "available" || quote.id !== id) {

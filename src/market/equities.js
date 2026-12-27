@@ -69,16 +69,16 @@ function priorRequests(contract, id, round) {
   });
 }
 
-export function queryEquityReferences(ids = equityReferenceIds) {
-  return queryReferences(ids, contracts, primaryRpc, fallbackRpc, 56);
+export function queryEquityReferences(ids = equityReferenceIds, { includeComparison = true } = {}) {
+  return queryReferences(ids, contracts, primaryRpc, fallbackRpc, 56, includeComparison);
 }
 
-export async function queryAnthropicReference() {
-  const [quote] = await queryReferences(["ANT"], anthropicContracts, robinhoodRpc, robinhoodFallback, 4663);
+export async function queryAnthropicReference({ includeComparison = true } = {}) {
+  const [quote] = await queryReferences(["ANT"], anthropicContracts, robinhoodRpc, robinhoodFallback, 4663, includeComparison);
   return { ...quote, sourceUrl: robinhoodSource };
 }
 
-async function queryReferences(ids, addresses, primary, fallback, chainId) {
+async function queryReferences(ids, addresses, primary, fallback, chainId, includeComparison) {
   const requests = ids.flatMap(id => [
     call(addresses[id], id, "0xfeaf968c"), call(addresses[id], id + ":decimals", "0x313ce567"),
   ]);
@@ -90,7 +90,8 @@ async function queryReferences(ids, addresses, primary, fallback, chainId) {
   const retrievedAt = Date.now();
   const decimals = new Map(ids.map(id => [id, precision(results.get(id + ":decimals"))]));
   const latest = new Map(ids.map(id => [id, roundData(results.get(id), retrievedAt, decimals.get(id))]));
-  const historicalRequests = [...latest].flatMap(([id, data]) => data ? priorRequests(addresses[id], id, data.round) : []);
+  const historicalRequests = includeComparison
+    ? [...latest].flatMap(([id, data]) => data ? priorRequests(addresses[id], id, data.round) : []) : [];
   const history = historicalRequests.length ? await rpc(endpoint, historicalRequests).catch(() => new Map()) : new Map();
   const missingHistory = historicalRequests.filter(request => !history.has(request.id));
   if (missingHistory.length) {

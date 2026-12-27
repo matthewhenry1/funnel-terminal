@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { CandlestickSeries, ColorType, createChart, LineSeries } from "lightweight-charts";
+import { CandlestickSeries, ColorType, createChart, LineSeries, LineStyle } from "lightweight-charts";
 import type { IChartApi, ISeriesApi, UTCTimestamp } from "lightweight-charts";
 
 type Observation = { at: number; value: number };
@@ -96,7 +96,8 @@ export function HistoryPlot({ points, candles, daily, discrete, formatPrice, uni
     } else if (instance.type === "line") {
       instance.series.applyOptions({
         pointMarkersVisible: discrete || points.length === 1,
-        lineVisible: !discrete && points.length > 1,
+        lineVisible: points.length > 1,
+        lineStyle: discrete ? LineStyle.Dashed : LineStyle.Solid,
       });
       instance.series.setData(points.map(point => ({ time: (point.at / 1000) as UTCTimestamp, value: point.value })));
     }
@@ -133,7 +134,7 @@ export function HistoryPlot({ points, candles, daily, discrete, formatPrice, uni
         onChange={event => inspect(points[Number(event.target.value)])}/>}
     </div>
     <div className="chart-footer">
-      {points.length > 1 && <div className="chart-zoom">
+      {!discrete && points.length > 1 && <div className="chart-zoom">
         <button type="button" aria-label="Zoom out" onClick={() => zoom(1.5)}>−</button>
         <button type="button" aria-label="Zoom in" onClick={() => zoom(1 / 1.5)}>+</button>
         <button type="button" onClick={() => api.current?.chart.timeScale().fitContent()}>Reset view</button>

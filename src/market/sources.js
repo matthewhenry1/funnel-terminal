@@ -154,12 +154,16 @@ async function loadQuote({ load, ...metadata }) {
   }
 }
 
-export async function queryInstrumentQuote(id) {
+export async function queryHistoryAnchor(id) {
   if (id === "NET") return cloudflarePublishedClose();
+  const options = { includeComparison: false };
+  if (id === "ANT") {
+    return loadQuote({ id, source: equityReferenceSource, load: () => queryAnthropicReference(options) });
+  }
   const individual = quoteSources.find(source => source.id === id);
   if (individual) return loadQuote(individual);
-  if (cryptoIds.includes(id)) return (await queryCryptoQuotes([id]))[0];
-  if (equityReferenceIds.includes(id)) return (await queryEquityReferences([id]))[0];
+  if (cryptoIds.includes(id)) return (await queryCryptoQuotes([id], options))[0];
+  if (equityReferenceIds.includes(id)) return (await queryEquityReferences([id], options))[0];
   return null;
 }
 
