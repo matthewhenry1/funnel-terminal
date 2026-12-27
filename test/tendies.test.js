@@ -9,7 +9,7 @@ function hex(...values) {
   return "0x" + values.map(value => BigInt(value).toString(16).padStart(64, "0")).join("");
 }
 
-function mockPool(t, { token1 = contract, oracleAgeSeconds = 60, useFallback = false } = {}) {
+function mockPool(t, { token1 = contract, oracleAgeSeconds = 60, useFallback = false, archive = false } = {}) {
   const blockSeconds = Math.floor(Date.now() / 1000) - 5;
   const calls = [];
   t.mock.method(globalThis, "fetch", async (url, options) => {
@@ -17,14 +17,39 @@ function mockPool(t, { token1 = contract, oracleAgeSeconds = 60, useFallback = f
     assert.equal(url, useFallback ? "https://robinhood.rpc.pinax.network" : "https://rpc.mainnet.chain.robinhood.com");
     const requests = JSON.parse(options.body);
     calls.push(requests);
+    if (calls.length > 2 && !archive) return new Response(null, { status: 503 });
     const values = calls.length === 1 ? {
       chain: "0x1237",
       block: { number: "0x12345", timestamp: "0x" + blockSeconds.toString(16) },
     } : {
       token0: hex(wrappedEth), token1: hex(token1), slot0: hex(2n ** 97n, 0, 0, 0, 0, 0, 1),
       liquidity: hex(100), ethDecimals: hex(18), tokenDecimals: hex(16), oracleDecimals: hex(8),
+      wethBalance: hex(2n * 10n ** 18n), tendiesBalance: hex(300n * 10n ** 16n),
       oracleRound: hex(12, 200_000_000_000, 0, blockSeconds - oracleAgeSeconds, 12),
     };
+    if (calls.length > 2) {
+      const past = requests.find(request => request.id === "block");
+      if (past) {
+        const at = blockSeconds - 0x12345 + Number(BigInt(past.params[0])) - 20000;
+        values.block = { timestamp: "0x" + at.toString(16) };
+      } else {
+        values.pastSlot = hex(2n ** 96n, 0, 0, 0, 0, 0, 0);
+        values.pastOracle = hex(11, 200_000_000_000, 0, blockSeconds - 86_460, 11);
+        values.swaps = [{
+          address: "0x237609918F330ADD285b8bC5f8f2922283D1C4C5",
+          topics: ["0xc42079f94a6350d7e6235f29174924f928cc2ac818eb64fed8004e115fbcca67"],
+          data: hex((1n << 256n) - 10n ** 18n, 0, 0, 0, 0),
+        }];
+        if (archive === "logs") {
+          delete values.pastSlot;
+          delete values.pastOracle;
+          values.priorSwaps = [{
+            ...values.swaps[0], blockNumber: "0x1", logIndex: "0x1",
+            data: hex(0, 0, 2n ** 96n, 0, 0),
+          }];
+        }
+      }
+    }
     return Response.json(requests.toReversed().map(({ id }) => ({ id, result: values[id] })));
   });
   return { calls, blockSeconds };
@@ -33,7 +58,7 @@ function mockPool(t, { token1 = contract, oracleAgeSeconds = 60, useFallback = f
 test("direct Tendies quote converts pool units with same-block ETH/USD and retains provenance", async t => {
   const { calls, blockSeconds } = mockPool(t);
   const quote = await queryTendiesPool();
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
   assert.ok(calls[1].every(({ method, params }) => method === "eth_call" && params[1] === "0x12345"));
   assert.equal(quote.value, 5);
   assert.equal(quote.source, tendiesPoolSource);
@@ -42,6 +67,7 @@ test("direct Tendies quote converts pool units with same-block ETH/USD and retai
   assert.equal(quote.reference.usdConversion.value, 2000);
   assert.equal(quote.observation.isStale, false);
   assert.equal(quote.change, null);
+  assert.equal(quote.market.liquidity, 5500);
   assert.equal(quote.market.volume24h, null);
 });
 
@@ -58,5 +84,20 @@ test("marks the USD estimate stale when the ETH oracle exceeds its heartbeat", a
 test("direct pool quote retries a provider outage with the verified alternate", async t => {
   const { calls } = mockPool(t, { useFallback: true });
   assert.equal((await queryTendiesPool()).value, 5);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
+});
+
+test("pool rolling metrics use the cutoff state and count one side of each swap", async t => {
+  mockPool(t, { archive: true });
+  const quote = await queryTendiesPool();
+  assert.equal(quote.market.volume24h, 2000);
+  assert.equal(quote.change, -75);
+});
+
+test("historical swap logs supply a WETH-based return when archive contract reads are unavailable", async t => {
+  mockPool(t, { archive: "logs" });
+  const quote = await queryTendiesPool();
+  assert.equal(quote.market.volume24h, 2000);
+  assert.equal(quote.change, -75);
+  assert.equal(quote.comparison, "Rolling 24 hours · TENDIES / WETH");
 });

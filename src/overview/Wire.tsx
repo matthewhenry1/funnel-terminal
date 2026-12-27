@@ -10,6 +10,7 @@ type NewsItem = {
   title: string;
   summary?: string | null;
   sourceUrl?: string;
+  originalUrl?: string;
   author?: string;
   license?: { name: string; url: string };
   attributionNote?: string;
@@ -89,23 +90,21 @@ export function Wire({ official }: { official: OfficialWire | null }) {
           "No recent headlines."}</p>}
       {visiblePosts.map(item => {
         const stamp = item.publishedAt ?? item.observedAt;
+        const headlineUrl = item.originalUrl ?? item.sourceUrl;
         return <article key={item.id}>
-        <div className="article-meta">{item.source}
-          {stamp != null && <> · {item.publishedAt === null && "Seen "}<time dateTime={new Date(stamp).toISOString()}>
-            {postedAt.format(stamp)} UTC</time></>}
-          {item.discoverySourceUrl && <> · via <a href={item.discoverySourceUrl}>GDELT</a></>}
-        </div>
-        {item.summary || item.license ? <details>
-          <summary>{item.title}</summary>
+          <div className="article-meta">{item.source}
+            {stamp != null && <> · {item.publishedAt === null && "Seen "}<time dateTime={new Date(stamp).toISOString()}>
+              {postedAt.format(stamp)} UTC</time></>}
+            {item.discoverySourceUrl && <> · via <a href={item.discoverySourceUrl}>GDELT</a></>}
+            {item.originalUrl && item.sourceUrl && <> · <a href={item.sourceUrl}>Discussion</a></>}
+          </div>
+          <h3>{headlineUrl ? <a href={headlineUrl}>{item.title}</a> : item.title}</h3>
+          {item.summary && <p className="wire-excerpt">{item.summary}</p>}
           {item.license && <p className="wire-credit">
-            {item.author ? item.author + " · " : ""}{item.source}{" · "}
-            {item.sourceUrl && <><a href={item.sourceUrl}>Original article</a>{" · "}</>}
-            <a href={item.license.url}>{item.license.name}</a>
-            {item.attributionNote && <>{" · "}{item.attributionNote}</>}
+            {item.author ? item.author + " · " : ""}<a href={item.license.url}>{item.license.name}</a>
+            {item.attributionNote && <> · {item.attributionNote}</>}
           </p>}
-          {item.summary && <p>{item.summary}</p>}
-        </details> : <h3>{item.discoverySourceUrl && item.sourceUrl ? <a href={item.sourceUrl}>{item.title}</a> : item.title}</h3>}
-      </article>;
+        </article>;
       })}
     </div>
   </section>;

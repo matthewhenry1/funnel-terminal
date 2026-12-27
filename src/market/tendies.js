@@ -10,6 +10,8 @@ const ethFeed = "0x78F3556b67E17Df817D51Ef5a990cDaF09E8d3A9";
 const sourceUrl = "https://docs.robinhood.com/chain/connecting/";
 const ethStaleAfterMs = (86_400 + 600) * 1000;
 const blockStaleAfterMs = 5 * 60 * 1000;
+const daySeconds = 86_400;
+const swapTopic = "0xc42079f94a6350d7e6235f29174924f928cc2ac818eb64fed8004e115fbcca67";
 
 export const tendiesPoolSource = "Uniswap v3 · Robinhood Chain";
 
@@ -50,6 +52,88 @@ function precision(result) {
   return Number(decimals);
 }
 
+function blockTag(number) {
+  return "0x" + number.toString(16);
+}
+
+async function rollingPoolStats(endpoint, head, wethDecimals, tokenDecimals, oracleDecimals, ethUsd, currentPrice) {
+  const signal = AbortSignal.timeout(2800);
+  const cutoff = hexNumber(head.timestamp) - daySeconds;
+  const getBlock = async number => (await rpc(endpoint, [
+    rpcRequest("block", "eth_getBlockByNumber", [blockTag(number), false]),
+  ], signal)).get("block");
+  let newer = { number: hexNumber(head.number), at: hexNumber(head.timestamp) };
+  let older = { number: Math.max(0, newer.number - 2_500_000), at: 0 };
+  older.at = hexNumber((await getBlock(older.number)).timestamp);
+  if (older.at > cutoff) throw new Error("Pool archive does not cover the 24-hour cutoff");
+  while (newer.number - older.number > 1) {
+    const span = newer.number - older.number;
+    const share = (cutoff - older.at) / (newer.at - older.at);
+    const offset = Math.min(span - 1, Math.max(1, Math.round(span * Math.max(.15, Math.min(.85, share)))));
+    const number = older.number + offset;
+    const at = hexNumber((await getBlock(number)).timestamp);
+    if (at <= cutoff) older = { number, at };
+    else newer = { number, at };
+  }
+
+  const historicalBlock = blockTag(older.number);
+  const previousWindow = Math.max(0, older.number - (hexNumber(head.number) - older.number));
+  const results = await rpc(endpoint, [
+    rpcRequest("swaps", "eth_getLogs", [{
+      address: pool, topics: [swapTopic], fromBlock: blockTag(newer.number), toBlock: head.number,
+    }]),
+    rpcRequest("pastSlot", "eth_call", [{ to: pool, data: "0x3850c7bd" }, historicalBlock]),
+    rpcRequest("pastOracle", "eth_call", [{ to: ethFeed, data: "0xfeaf968c" }, historicalBlock]),
+    rpcRequest("priorSwaps", "eth_getLogs", [{
+      address: pool, topics: [swapTopic], fromBlock: blockTag(previousWindow), toBlock: historicalBlock,
+    }]),
+  ], signal);
+
+  const isPoolSwap = log => !log.removed && log.address?.toLowerCase() === pool.toLowerCase() &&
+    log.topics?.[0] === swapTopic && /^0x[\da-f]{320}$/i.test(log.data ?? "");
+  let volume24h = null;
+  const logs = results.get("swaps");
+  if (Array.isArray(logs) && logs.length < 10_000 && logs.every(isPoolSwap)) {
+    const volume = logs.reduce((total, log) => {
+      const delta = BigInt.asIntN(256, BigInt(log.data.slice(0, 66)));
+      return total + (delta < 0n ? -delta : delta);
+    }, 0n);
+    volume24h = Number(volume) / 10 ** wethDecimals * ethUsd;
+  }
+
+  let change = null;
+  let comparison = "USD estimate from WETH pool";
+  try {
+    const [sqrtPrice] = words(results.get("pastSlot"), 7);
+    const [, answer, , updatedAt] = words(results.get("pastOracle"), 5);
+    if (sqrtPrice > 0n && sqrtPrice < 1n << 160n && answer > 0n && answer < 1n << 255n &&
+        updatedAt > 0n && Number(updatedAt) <= older.at && older.at - Number(updatedAt) <= ethStaleAfterMs / 1000) {
+      const pastTokenPerEth = (Number(sqrtPrice) / 2 ** 96) ** 2 * 10 ** (wethDecimals - tokenDecimals);
+      const prior = Number(answer) / 10 ** oracleDecimals / pastTokenPerEth;
+      change = (currentPrice / prior - 1) * 100;
+      comparison = "Rolling 24 hours · USD estimate";
+    }
+  } catch {
+    // Some providers serve logs but lack historical state.
+  }
+  if (change === null) {
+    const priorSwaps = results.get("priorSwaps");
+    if (Array.isArray(priorSwaps) && priorSwaps.length < 10_000 && priorSwaps.every(isPoolSwap)) {
+      const last = priorSwaps.toSorted((a, b) => hexNumber(b.blockNumber) - hexNumber(a.blockNumber) ||
+        hexNumber(b.logIndex) - hexNumber(a.logIndex))[0];
+      if (last) {
+        const sqrtPrice = BigInt("0x" + last.data.slice(130, 194));
+        if (sqrtPrice > 0n && sqrtPrice < 1n << 160n) {
+          const prior = (2 ** 96 / Number(sqrtPrice)) ** 2 * 10 ** (tokenDecimals - wethDecimals);
+          change = (currentPrice / ethUsd / prior - 1) * 100;
+          comparison = "Rolling 24 hours · TENDIES / WETH";
+        }
+      }
+    }
+  }
+  return { volume24h, change, comparison };
+}
+
 async function queryPoolAt(endpoint) {
   const signal = AbortSignal.timeout(2500);
   const head = await rpc(endpoint, [
@@ -61,6 +145,7 @@ async function queryPoolAt(endpoint) {
   const blockNumber = hexNumber(block?.number);
   const observedAt = hexNumber(block?.timestamp) * 1000;
   const call = (id, to, data) => rpcRequest(id, "eth_call", [{ to, data }, block.number]);
+  const balanceOfPool = "0x70a08231" + pool.slice(2).padStart(64, "0");
   const state = await rpc(endpoint, [
     call("token0", pool, "0x0dfe1681"),
     call("token1", pool, "0xd21220a7"),
@@ -68,6 +153,8 @@ async function queryPoolAt(endpoint) {
     call("liquidity", pool, "0x1a686502"),
     call("ethDecimals", wrappedEth, "0x313ce567"),
     call("tokenDecimals", tendies.contract, "0x313ce567"),
+    call("wethBalance", wrappedEth, balanceOfPool),
+    call("tendiesBalance", tendies.contract, balanceOfPool),
     call("oracleDecimals", ethFeed, "0x313ce567"),
     call("oracleRound", ethFeed, "0xfeaf968c"),
   ], signal);
@@ -85,8 +172,9 @@ async function queryPoolAt(endpoint) {
 
   // slot0 encodes sqrt(raw token1 / raw token0) scaled by 2^96.
   // After decimal adjustment, invert TENDIES per WETH to obtain WETH per TENDIES.
-  const tokensPerEth = (Number(sqrtPriceX96) / 2 ** 96) ** 2 *
-    10 ** (precision(state.get("ethDecimals")) - precision(state.get("tokenDecimals")));
+  const wethDecimals = precision(state.get("ethDecimals"));
+  const tokenDecimals = precision(state.get("tokenDecimals"));
+  const tokensPerEth = (Number(sqrtPriceX96) / 2 ** 96) ** 2 * 10 ** (wethDecimals - tokenDecimals);
   const [round, answer, , updatedAt] = words(state.get("oracleRound"), 5);
   const oracleObservedAt = Number(updatedAt) * 1000;
   const retrievedAt = Date.now();
@@ -95,14 +183,25 @@ async function queryPoolAt(endpoint) {
       !Number.isSafeInteger(observedAt) || observedAt > retrievedAt || observedAt <= 0) {
     throw new Error("The ETH / USD oracle did not return a valid observation at the pool block");
   }
-  const ethUsd = Number(answer) / 10 ** precision(state.get("oracleDecimals"));
+  const oracleDecimals = precision(state.get("oracleDecimals"));
+  const ethUsd = Number(answer) / 10 ** oracleDecimals;
   const value = ethUsd / tokensPerEth;
+  let poolValue = null;
+  const wethBalance = state.get("wethBalance");
+  const tendiesBalance = state.get("tendiesBalance");
+  if ([wethBalance, tendiesBalance].every(balance => typeof balance === "string" && /^0x[\da-f]{64}$/i.test(balance))) {
+    poolValue = Number(BigInt(wethBalance)) / 10 ** wethDecimals * ethUsd +
+      Number(BigInt(tendiesBalance)) / 10 ** tokenDecimals * value;
+  }
+  const rolling = await rollingPoolStats(endpoint, block, wethDecimals, tokenDecimals, oracleDecimals, ethUsd, value)
+    .catch(() => ({ change: null, volume24h: null, comparison: "USD estimate from WETH pool" }));
   return {
     id: tendies.id, state: "available", source: tendiesPoolSource, sourceUrl, unit: "USD",
-    value, change: null, changeUnit: "%", comparison: "USD estimate from WETH pool", points: [],
+    value, change: rolling.change, changeUnit: "%",
+    comparison: rolling.comparison, points: [],
     observation: { source: tendiesPoolSource, observedAt, retrievedAt, freshness: "snapshot",
       isStale: retrievedAt - observedAt > blockStaleAfterMs || retrievedAt - oracleObservedAt > ethStaleAfterMs },
-    market: { pool, pair: "TENDIES / WETH", liquidity: null, volume24h: null },
+    market: { pool, pair: "TENDIES / WETH", liquidity: poolValue, volume24h: rolling.volume24h },
     reference: { chainId, blockNumber, usdConversion: { source: "Chainlink · Robinhood Chain",
       contract: ethFeed, roundId: String(round), observedAt: oracleObservedAt, value: ethUsd } },
   };

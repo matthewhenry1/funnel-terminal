@@ -740,3 +740,15 @@ tbody small { display: block; font-weight: 400; }
 .wire-discovery-status { margin: 0; padding: 6px var(--gutter); color: var(--muted); font-size: 11px; }
 .wire h3 a { color: inherit; text-decoration: none; }
 .wire h3 a:is(:hover, :focus-visible) { text-decoration: underline; }
+
+.wire-excerpt {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.article-meta a { color: inherit; text-underline-offset: .18em; }

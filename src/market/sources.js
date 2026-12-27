@@ -1,7 +1,7 @@
 import { tendies } from "./instruments.js";
 import { wtiQuote, wtiSource } from "./macro.js";
 import { queryOfficialWire } from "./wire.js";
-import { queryTendiesPool } from "./tendies.js";
+import { queryTendiesPool, tendiesPoolAddress } from "./tendies.js";
 import { equityReferenceIds, equityReferenceSource, queryAnthropicReference, queryEquityReferences } from "./equities.js";
 import { cryptoIds, cryptoSource, queryCryptoQuotes } from "./crypto.js";
 
@@ -105,8 +105,14 @@ export function selectTendiesPool(pools) {
 }
 
 async function dexTendiesQuote() {
-  const pools = await read("https://api.dexscreener.com/token-pairs/v1/robinhood/" + tendies.contract, "json", 2000);
-  const pool = selectTendiesPool(pools);
+  const forTrackedPair = pools => selectTendiesPool((pools ?? []).filter(
+    item => item.pairAddress?.toLowerCase() === tendiesPoolAddress.toLowerCase(),
+  ));
+  const pairResponse = await read("https://api.dexscreener.com/latest/dex/pairs/robinhood/" + tendiesPoolAddress,
+    "json", 2300).catch(() => null);
+  const pool = forTrackedPair(pairResponse?.pairs) ?? forTrackedPair(
+    await read("https://api.dexscreener.com/token-pairs/v1/robinhood/" + tendies.contract, "json", 1800),
+  );
   if (!pool) return { id: tendies.id, state: "no-market", source: dexSource, sourceUrl: dexSourceUrl };
   return {
     id: tendies.id, state: "available", source: dexSource, sourceUrl: dexSourceUrl,

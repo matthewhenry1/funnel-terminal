@@ -39,7 +39,7 @@ test("Tendies chooses the most liquid valid base pool for its chain and contract
 test("market endpoint supplies real-source values and represents provider failure independently", async t => {
   t.mock.method(globalThis, "fetch", async url => {
     if (String(url).startsWith("https://home.treasury.gov/")) return new Response(treasuryCsv);
-    if (String(url).startsWith("https://api.dexscreener.com/")) return Response.json([pool]);
+    if (String(url).includes("/latest/dex/pairs/")) return Response.json({ pairs: [pool] });
     return new Response(null, { status: 503 });
   });
   const request = () => worker.fetch(new Request("https://example.test/api/market-data"));
@@ -51,6 +51,8 @@ test("market endpoint supplies real-source values and represents provider failur
   const token = data.quotes.find(({ id }) => id === tendies.id);
   assert.equal(token.value, 0.00325);
   assert.equal(token.market.liquidity, 140000);
+  assert.equal(token.market.volume24h, 5000);
+  assert.equal(token.change, -0.05);
   assert.equal(token.observation.observedAt, null);
   assert.ok(Number.isFinite(token.observation.retrievedAt));
 

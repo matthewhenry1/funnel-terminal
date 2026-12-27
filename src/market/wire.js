@@ -36,14 +36,18 @@ function itemFromEntry(entry, publisher) {
   const queryId = publisher.queryId ? link.searchParams.get("id") : null;
   if (publisher.queryId && !/^\d+$/.test(queryId ?? "")) return null;
 
-  const description = publisher.headlinesOnly ? "" : plainText(entry.description);
+  const description = publisher.headlinesOnly ? "" : plainText(entry.description)
+    .replace(/\s*The post .+ appeared first on .+\.?$/i, "").trim();
   const sourceCategories = [...new Set(entry.categories.map(category => plainText(category)).filter(Boolean))];
   const sourceUrl = link.origin + link.pathname + (queryId ? "?id=" + queryId : "");
+  const original = publisher.id === "hn" ? URL.parse(entry.link?.trim() ?? "") : null;
   return {
     id: publisher.id + ":" + (rights?.itemId ?? queryId ?? link.pathname.split("/").filter(Boolean).at(-1).replace(/\.htm$/, "")),
     source: publisher.name, sourceUrl, publishedAt, observedAt: null,
     category: publisher.category, sourceCategory: sourceCategories[0] ?? "",
     title, summary: description && description !== title ? description : null, instruments: [],
+    ...(original?.protocol === "https:" && !original.username && !original.password &&
+      original.href !== sourceUrl ? { originalUrl: original.href } : {}),
     ...(rights?.metadata ?? {}),
     ...(sourceCategories.length > 1 ? { sourceCategories } : {}),
   };
@@ -115,7 +119,7 @@ const publishers = [
   {
     id: "eia", name: "U.S. Energy Information Administration", origin: "https://www.eia.gov",
     feeds: ["https://www.eia.gov/rss/todayinenergy.xml"], path: /^\/todayinenergy\/detail\.php$/i,
-    queryId: true, headlinesOnly: true, limit: 6, category: null, encoding: "iso-8859-1",
+    queryId: true, limit: 6, category: null, encoding: "iso-8859-1",
   },
 ];
 

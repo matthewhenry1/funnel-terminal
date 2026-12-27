@@ -10,10 +10,10 @@ Connect a Streamable HTTP client to `/mcp` on the same host as the dashboard. Th
 | Candles | Explicit coverage gap until trade-derived OHLC is connected |
 | Movers | Ranked only within the same comparison basis, unit, start and end timestamps |
 | News | Chronological publisher records, filterable by publisher, editorial metadata, instrument identifiers explicitly supplied by the source, and publication time |
-| Robinhood Chain activity | Verified Tendies pool quote and history link, with unavailable volume, buyer and liquidity fields called out |
+| Robinhood Chain activity | Tendies pool quote, estimated pool value and rolling 24-hour volume, a history link, and explicit coverage gaps |
 | Robinhood Chain launches | Explicit coverage gap until launch events are ingested |
 
-MCP excludes DEX Screener quote and liquidity fields. The Tendies snapshot uses the on-chain Uniswap adapter. Approved news records preserve publisher attribution and applicable license details. Both interfaces use the same stable instrument identifiers. Watchlist order is local to the browser. Pass `trackedIds` to query a different list.
+The Tendies snapshot uses the on-chain Uniswap adapter in MCP. Pool value estimates value both token balances in USD. Volume sums the absolute WETH amount once per swap over 24 hours and converts the total at the snapshot's ETH/USD reference. The comparison field states whether the price change uses USD estimates or the TENDIES/WETH pair. Approved news records preserve publisher attribution and applicable license details. Both interfaces use the same stable instrument identifiers. Watchlist order is local to the browser. Pass `trackedIds` to query a different list.
 
 The `market://overview`, `market://quotes`, `market://quotes/{id}`, `market://wire` and `market://robinhood/tokens/TENDIES` resources support change notifications over the 2026 subscription stream. Each open stream checks the current read model once per minute and closes after five minutes. It emits updates only for resources whose source data changed. Changes in retrieval time alone do not trigger updates. Legacy clients can read the same resources and tools through their supported protocol.
 

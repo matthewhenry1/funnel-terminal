@@ -103,6 +103,7 @@ function projectWire(wire, filter = {}) {
       category: item.category ?? null, sourceCategory: item.sourceCategory ?? "",
       instruments: item.instruments,
       ...(item.discoverySourceUrl && { discoverySourceUrl: item.discoverySourceUrl }),
+      ...(item.originalUrl && { originalUrl: item.originalUrl }),
       ...(item.sourceCategories && { sourceCategories: item.sourceCategories }),
       ...(item.author && { author: item.author }),
       ...(item.license && { license: item.license }),
@@ -257,7 +258,11 @@ export function createQueries(services) {
       return { chain: tendies.chain, token: findInstrument(id),
         state: quote.state === "available" ? "partial" : "unavailable", quote,
         historyUri: resourceUris.history(id, "1W"),
-        unavailableMetrics: ["liquidity", "volume24h", "buyerCount", "volumeAcceleration", "tradeEvents"],
+        unavailableMetrics: [
+          ...(quote.market?.liquidity == null ? ["liquidity"] : []),
+          ...(quote.market?.volume24h == null ? ["volume24h"] : []),
+          "buyerCount", "volumeAcceleration", "tradeEvents",
+        ],
       };
     },
   };

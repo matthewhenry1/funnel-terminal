@@ -476,11 +476,15 @@ function App() {
               <p className="muted">{disclosure.company} disclosure · <time dateTime={disclosure.publishedOn}>
                 {date.format(new Date(disclosure.publishedOn))}</time></p>
             </div> : <>
-            <div className="quote"><strong>{value(quote)}</strong>{quote.unit !== "%" && <span>{quote.unit}</span>}<Change quote={quote}/></div>
+            <div className="quote"><strong>{value(quote)}</strong>{quote.unit !== "%" && <span>{quote.unit}</span>}<Change quote={quote}/>
+              {quote.id === tendies.id && quote.comparison === "Rolling 24 hours · TENDIES / WETH" && <span>24h WETH</span>}
+            </div>
             {quote.id === tendies.id && <dl className="token-stats">
               <div><dt>Pool</dt><dd>{quote.market?.pair ?? "—"}</dd></div>
-              <div><dt>Pool liquidity</dt><dd>{quote.market?.liquidity == null ? "—" : usd.format(quote.market.liquidity)}</dd></div>
-              <div><dt>24h volume</dt><dd>{quote.market?.volume24h == null ? "—" : usd.format(quote.market.volume24h)}</dd></div>
+              <div><dt>{quote.source === "DEX Screener" ? "Pool liquidity" : "Pool value (est.)"}</dt>
+                <dd>{quote.market?.liquidity == null ? "—" : usd.format(quote.market.liquidity)}</dd></div>
+              <div><dt>{quote.source === "DEX Screener" ? "24h volume" : "24h volume (est.)"}</dt>
+                <dd>{quote.market?.volume24h == null ? "—" : usd.format(quote.market.volume24h)}</dd></div>
               <div className="contract-detail"><dt>Contract</dt><dd><code>{tendies.contract}</code></dd></div>
             </dl>}
             <Chart quote={quote}/>
