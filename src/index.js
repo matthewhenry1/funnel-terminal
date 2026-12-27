@@ -10,7 +10,7 @@ import { handleMcpRequest } from "./mcp/server.js";
 import { queryFreshCompanyValuations } from "./market/company-valuations.js";
 
 function marketDataKey(request, env) {
-  return new Request(new URL("/api/market-data?schema=14&equities=" + massiveEnabled(env), request.url));
+  return new Request(new URL("/api/market-data?schema=15&equities=" + massiveEnabled(env), request.url));
 }
 
 async function marketData(request, context, env) {
@@ -22,8 +22,10 @@ async function marketData(request, context, env) {
   const data = await queryMarketData(env?.MASSIVE_API_KEY);
   const upstreamFailure = data.wire.state === "unavailable" ||
     data.quotes.some(quote => quote.state === "unavailable");
+  const partialTendies = data.quotes.some(quote => quote.id === "TENDIES" &&
+    quote.state === "available" && quote.change == null);
   const response = Response.json(data, { headers: {
-    "Cache-Control": upstreamFailure ? "no-store" : "public, max-age=60",
+    "Cache-Control": upstreamFailure ? "no-store" : `public, max-age=${partialTendies ? 15 : 60}`,
   } });
   if (cache && context && !upstreamFailure) context.waitUntil(cache.put(key, response.clone()));
   return response;
