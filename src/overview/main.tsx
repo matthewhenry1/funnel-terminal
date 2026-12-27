@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { cloudflarePublishedClose, publishedCloseSource } from "../market/published-equity-close.js";
 import { queryCompanyValuations } from "../market/company-valuations.js";
 import { instruments, liveSources, tendies } from "../market/instruments.js";
 import { SearchIcon, SidebarIcon, TickerSearch } from "./TickerSearch.js";
@@ -19,7 +20,8 @@ type Market = {
   liquidity: number | null;
   volume24h: number | null;
 };
-const privateCompanies = queryCompanyValuations(undefined).valuations
+const privatePricing = queryCompanyValuations(undefined);
+const privateCompanies = privatePricing.valuations
   .filter(record => !record.symbol)
   .map(record => ({
     id: record.companyId, name: record.company, group: "private", unit: "USD", disclosure: record,
@@ -31,16 +33,18 @@ function valuationLabel(amount: number) {
 
 type Quote = {
   disclosure?: typeof privateCompanies[number]["disclosure"];
+  shareMark?: typeof privatePricing.sharePrices[number];
   id: string; name: string; group: string; unit: string;
   value: number | null; change: number | null; changeUnit: string; comparison: string;
   points: { at: number; value: number }[];
-  observation: { source: string; observedAt: number | null; freshness: string; isStale: boolean; retrievedAt?: number } | null;
+  observation: { source: string; observedAt: number | null; freshness: string; isStale: boolean; retrievedAt?: number | null } | null;
   state?: "available" | "unavailable" | "no-market" | "loading" | "unconnected";
   source?: string;
+  sourceUrl?: string;
   market?: Market;
 };
 type LiveQuote = Pick<Quote, "id" | "state" | "source"> & Partial<Pick<Quote,
-  "value" | "change" | "changeUnit" | "comparison" | "points" | "observation" | "market">>;
+  "value" | "change" | "changeUnit" | "comparison" | "points" | "observation" | "market" | "sourceUrl">>;
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const tokenPrice = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 6 });
 const number = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -310,6 +314,27 @@ function Sparkline({ quote }: { quote: Quote }) {
   </svg>;
 }
 
+function CloudflareChart({ theme }: { theme: string }) {
+  const [dark, setDark] = useState(() => window.matchMedia("(prefers-color-scheme: dark)").matches);
+  useEffect(() => {
+    const system = window.matchMedia("(prefers-color-scheme: dark)");
+    const update = () => setDark(system.matches);
+    system.addEventListener("change", update);
+    return () => system.removeEventListener("change", update);
+  }, []);
+  const options = {
+    symbols: [["Cloudflare", "NYSE:NET|1M"]],
+    width: "100%", height: "100%", locale: "en", isTransparent: true,
+    colorTheme: theme === "dark" || (theme === "system" && dark) ? "dark" : "light",
+  };
+  return <div className="external-chart">
+    <iframe title="Cloudflare NYSE price history on TradingView" loading="lazy"
+      src={"https://www.tradingview-widget.com/embed-widget/symbol-overview/?locale=en#" +
+        encodeURIComponent(JSON.stringify(options))}/>
+    <a href="https://www.tradingview.com/symbols/NYSE-NET/">NET chart by TradingView</a>
+  </div>;
+}
+
 function App() {
   const [instrument, setInstrument] = useState("US10Y");
   const [officialWire, setOfficialWire] = useState<OfficialWire | null>(null);
@@ -317,17 +342,30 @@ function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem("terminal-watchlist") !== "below");
   const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl ";
+  const [sharePrices, setSharePrices] = useState(privatePricing.sharePrices);
   const [live, setLive] = useState<LiveQuote[] | null>(null);
   const quotes = [...instruments, tendies, ...privateCompanies].map<Quote>(item => {
-    const result = live?.find(entry => entry.id === item.id);
+    const result = live?.find(entry => entry.id === item.id) ?? (item.id === "NET" ? cloudflarePublishedClose() : undefined);
     const source = result?.source ?? providers[item.id];
-    return { ...item, value: null, change: null, changeUnit: item.unit === "%" ? "bp" : "%",
+    return { ...item, shareMark: sharePrices.find(mark => mark.companyId === item.id), value: null, change: null, changeUnit: item.unit === "%" ? "bp" : "%",
       comparison: "", observation: null, points: [], source,
       state: source ? (live ? "unavailable" : "loading") : "unconnected", ...result };
   });
   const quote = quotes.find(item => item.id === instrument)!;
   const disclosure = quote.disclosure;
+  const shareMark = quote.shareMark;
+  const reportedClose = quote.source === publishedCloseSource;
   const issue = !disclosure && (quote.state !== "available" || quote.observation?.isStale);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/company-valuations", { signal: controller.signal }).then(async response => {
+      if (!response.ok) return;
+      const result: typeof privatePricing = await response.json();
+      if (!controller.signal.aborted && Array.isArray(result.sharePrices)) setSharePrices(result.sharePrices);
+    }).catch(() => {});
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -471,10 +509,17 @@ function App() {
               <div className="instrument-title"><AssetMark id={quote.id}/><div>
                 <span className="eyebrow">{disclosure ? "Private valuation" : quote.id === tendies.id ? tendies.chain : quote.id}</span>
                 <h2 id="instrument-name" tabIndex={-1}>{quote.name}</h2></div></div>
-              {issue && quote.state !== "unconnected" && <span className="pill">{status(quote)}</span>}
+              {issue && !reportedClose && quote.state !== "unconnected" && <span className="pill">{status(quote)}</span>}
             </div>
             {disclosure ? <div className="valuation">
-              <div className="quote"><strong>{valuationLabel(disclosure.valuationUsd)}</strong> USD</div>
+              {shareMark && <>
+                <div className="quote"><strong>{number.format(shareMark.sharePriceUsd)}</strong><span>USD per share</span></div>
+                <p className="private-mark-source">
+                  <a href={shareMark.sourceUrl}>{shareMark.source} fair-value mark</a> · {shareMark.shareClass} ·{" "}
+                  <time dateTime={shareMark.asOf}>{date.format(new Date(shareMark.asOf))}</time>
+                </p>
+              </>}
+              <div className={shareMark ? "private-valuation-value" : "quote"}><strong>{valuationLabel(disclosure.valuationUsd)}</strong>{!shareMark && <span>USD</span>}</div>
               <p>{disclosure.basis === "funding_post_money" ? "Post-money funding valuation" : "Implied employee tender valuation"}</p>
               <p className="muted">{disclosure.company} disclosure · <time dateTime={disclosure.publishedOn}>
                 {date.format(new Date(disclosure.publishedOn))}</time></p>
@@ -496,13 +541,22 @@ function App() {
                 <dd>{quote.market?.volume24h == null ? "—" : usd.format(quote.market.volume24h)}</dd></div>
               <div className="contract-detail"><dt>Contract</dt><dd><code>{tendies.contract}</code></dd></div>
             </dl>}
-            <Chart quote={quote}/>
+            {reportedClose ? <>
+              <p className="instrument-no-feed"><a href={quote.sourceUrl}>Reported close</a> ·{" "}
+                {quote.observation?.observedAt != null && date.format(quote.observation.observedAt)}
+              </p>
+              <CloudflareChart theme={theme}/>
+            </> : <Chart quote={quote}/>}
             </>}
             {hasCompanyNews(quote.id) && <CompanyNews id={quote.id}/>}
           </section>
           <Watchlist items={tracked} selectedId={instrument} compareChange={compareChange}
             onSelect={(id, moveFocus) => moveFocus || !sidebarOpen ? focusInstrument(id) : setInstrument(id)}
-            renderPrice={item => item.disclosure ? valuationLabel(item.disclosure.valuationUsd) : value(item)} renderChange={item => <Change quote={item}/>}
+            renderPrice={item => item.shareMark ? number.format(item.shareMark.sharePriceUsd) :
+              item.disclosure ? valuationLabel(item.disclosure.valuationUsd) : value(item)}
+            renderLabel={item => item.shareMark ? "Fund mark" :
+              item.source === publishedCloseSource && item.observation?.observedAt != null ?
+                `Close · ${date.format(item.observation.observedAt)}` : undefined} renderChange={item => <Change quote={item}/>}
             renderTrend={item => <Sparkline quote={item}/>}/>
           <aside className="sidebar" id="wire-panel" aria-label="Market context" tabIndex={-1}>
             <Wire official={officialWire}/>

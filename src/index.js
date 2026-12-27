@@ -7,11 +7,11 @@ import { historyRanges, queryMarketHistory } from "./market/history.js";
 import { liveSources } from "./market/instruments.js";
 import { queryTendiesPool } from "./market/tendies.js";
 import { handleMcpRequest } from "./mcp/server.js";
-import { queryCompanyValuations } from "./market/company-valuations.js";
+import { queryFreshCompanyValuations } from "./market/company-valuations.js";
 
 async function marketData(request, context, env) {
   const cache = globalThis.caches?.default;
-  const key = new Request(new URL("/api/market-data?schema=12&equities=" + massiveEnabled(env), request.url));
+  const key = new Request(new URL("/api/market-data?schema=13&equities=" + massiveEnabled(env), request.url));
   const cached = await cache?.match(key);
   if (cached) return cached;
 
@@ -34,7 +34,7 @@ async function marketHistory(request, context, params, env) {
   }
 
   const cache = globalThis.caches?.default;
-  const key = new Request(new URL(`/api/history?id=${id}&range=${range}&schema=5&equities=${providerEquity}`, request.url));
+  const key = new Request(new URL(`/api/history?id=${id}&range=${range}&schema=6&equities=${providerEquity}`, request.url));
   const cached = await cache?.match(key).catch(() => undefined);
   const saved = cached ? await cached.json() : null;
 
@@ -101,6 +101,21 @@ async function discoveryNews(request, context) {
   return response;
 }
 
+async function companyValuations(request, context, companyId) {
+  const filter = companyId ?? "";
+  if (filter && !["anthropic", "openai", "stripe"].includes(filter)) {
+    return Response.json({ valuations: [], sharePrices: [] });
+  }
+  const key = new Request(new URL("/api/company-valuations?schema=2&company=" + filter, request.url));
+  const cache = globalThis.caches?.default;
+  const saved = await cache?.match(key).catch(() => undefined);
+  if (saved) return saved;
+  const data = await queryFreshCompanyValuations(companyId);
+  const response = Response.json(data, { headers: { "Cache-Control": "public, max-age=3600" } });
+  if (cache && context) context.waitUntil(cache.put(key, response.clone()));
+  return response;
+}
+
 export default {
   fetch(request, env, context) {
     const { pathname, searchParams } = new URL(request.url);
@@ -110,6 +125,7 @@ export default {
         marketHistory: async (id, range) => (await marketHistory(request, context,
           new URLSearchParams({ id, range }), env)).json(),
         queryTendiesPool,
+        companyValuations: async id => (await companyValuations(request, context, id)).json(),
         equityProviderEnabled: massiveEnabled(env),
         equityCandles: (id, range, interval) => queryMassiveCandles(id, range, env.MASSIVE_API_KEY, Date.now(), interval)
           .catch(() => ({})),
@@ -125,11 +141,12 @@ export default {
     }
     if (pathname === "/") return env.ASSETS.fetch(request);
 
-    if (["/api/market-data", "/api/history", "/api/company-news", "/api/news-discovery"].includes(pathname)) {
+    if (["/api/market-data", "/api/history", "/api/company-news", "/api/news-discovery", "/api/company-valuations"].includes(pathname)) {
       const result = pathname === "/api/history"
         ? marketHistory(request, context, searchParams, env)
         : pathname === "/api/company-news" ? companyNews(request, context, searchParams.get("id"))
           : pathname === "/api/news-discovery" ? discoveryNews(request, context)
+          : pathname === "/api/company-valuations" ? companyValuations(request, context, searchParams.get("company") ?? undefined)
           : marketData(request, context, env);
       return result.then(response => request.method === "HEAD"
         ? new Response(null, { status: response.status, headers: response.headers }) : response);
@@ -138,8 +155,6 @@ export default {
     let response;
     if (pathname === "/health") {
       response = Response.json({ status: "ok" });
-    } else if (pathname === "/api/company-valuations") {
-      response = Response.json(queryCompanyValuations(searchParams.get("company") ?? undefined));
     } else {
       const cursor = searchParams.get("cursor") ?? "0";
       response = /^[0-3]$/.test(cursor)

@@ -25,14 +25,25 @@ test("root serves the Overview asset", async () => {
   assert.equal(request("/", "HEAD").body, null);
 });
 
-test("company valuations return dated issuer disclosures without deriving a share price", async () => {
-  const { valuations } = await request("/api/company-valuations?company=stripe").json();
+test("company valuations keep issuer disclosures and dated fund marks distinct", async t => {
+  const { valuations, sharePrices } = await (await request("/api/company-valuations?company=stripe")).json();
   assert.equal(valuations.length, 1);
   assert.equal(valuations[0].valuationUsd, 159_000_000_000);
   assert.equal(valuations[0].publishedOn, "2026-02-24");
   assert.equal(valuations[0].basis, "employee_tender_implied");
   assert.equal(valuations[0].sharePriceUsd, null);
-  assert.deepEqual(await request("/api/company-valuations?company=unknown").json(), { valuations: [] });
+  assert.equal(sharePrices[0].sharePriceUsd, 67.03);
+  assert.equal(sharePrices[0].shareClass, "Common stock");
+  assert.equal(sharePrices[0].basis, "fund_fair_value");
+
+  t.mock.method(globalThis, "fetch", async () => new Response(
+    '12/24/2026,ARKK,OPENAI GROUP PBC SERIES C,,PPOPENAIC,"254,476","$252,456,045.85",4.43%',
+  ));
+  const openAi = await (await request("/api/company-valuations?company=openai")).json();
+  assert.equal(openAi.sharePrices[0].sharePriceUsd, 992.06);
+  assert.equal(openAi.sharePrices[0].asOf, "2026-12-24");
+  assert.deepEqual(await (await request("/api/company-valuations?company=unknown")).json(),
+    { valuations: [], sharePrices: [] });
 });
 
 test("Overview snapshots match the shared query through deterministic replay", async () => {
@@ -49,6 +60,13 @@ test("Overview snapshots match the shared query through deterministic replay", a
   assert.equal(snapshots[3].launches[0].symbol, "ORBT");
   assert.equal(snapshots[0].quotes.find(({ id }) => id === "TSLA").value, null);
   assert.equal(request("/api/overview?cursor=4", "HEAD").status, 400);
+});
+
+test("NET history returns a dated close when trade bars are unconfigured", async () => {
+  const history = await (await request("/api/history?id=NET&range=1D")).json();
+  assert.equal(history.state, "partial");
+  assert.equal(history.kind, "daily");
+  assert.deepEqual(history.points, [{ at: Date.UTC(2026, 11, 24, 18), value: 396.92 }]);
 });
 
 test("history rejects unsupported instruments and ranges at the route boundary", async () => {

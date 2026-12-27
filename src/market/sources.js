@@ -1,3 +1,4 @@
+import { cloudflarePublishedClose } from "./published-equity-close.js";
 import { massiveEquityIds, massiveSource, queryMassiveQuotes } from "./massive-equities.js";
 import { tendies } from "./instruments.js";
 import { wtiQuote, wtiSource } from "./macro.js";
@@ -154,6 +155,7 @@ async function loadQuote({ load, ...metadata }) {
 }
 
 export async function queryInstrumentQuote(id) {
+  if (id === "NET") return cloudflarePublishedClose();
   const individual = quoteSources.find(source => source.id === id);
   if (individual) return loadQuote(individual);
   if (cryptoIds.includes(id)) return (await queryCryptoQuotes([id]))[0];
@@ -162,7 +164,7 @@ export async function queryInstrumentQuote(id) {
 }
 
 async function equityQuotesFor(key) {
-  if (!key) return queryEquityReferences();
+  if (!key) return [...await queryEquityReferences(), cloudflarePublishedClose()];
   const quotes = await queryMassiveQuotes(key).catch(() => []);
   const received = new Set(quotes.map(item => item.id));
   const missingReferences = equityReferenceIds.filter(id => id !== "XAU" && !received.has(id));
@@ -171,8 +173,8 @@ async function equityQuotesFor(key) {
   const anthropic = covered.has("ANT") ? [] : [
     await loadQuote({ id: "ANT", source: equityReferenceSource, load: queryAnthropicReference }),
   ];
-  return [...quotes, ...fallback, ...anthropic,
-    ...massiveEquityIds.filter(id => id !== "ANT" && !covered.has(id))
+  return [...quotes, ...fallback, ...anthropic, ...(received.has("NET") ? [] : [cloudflarePublishedClose()]),
+    ...massiveEquityIds.filter(id => id !== "ANT" && id !== "NET" && !covered.has(id))
       .map(id => ({ id, source: massiveSource, state: "unavailable" }))];
 }
 

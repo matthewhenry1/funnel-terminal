@@ -1,3 +1,4 @@
+import { publishedCloseSource } from "../market/published-equity-close.js";
 import { massiveSource } from "../market/massive-equities.js";
 import { discoveryPublisherId, discoverySourceUrl } from "../market/news-discovery.js";
 import { hasCompanyNews } from "../market/company-news.js";
@@ -60,6 +61,7 @@ function permittedQuote(candidate) {
   if (candidate.id === tendies.id) {
     return candidate.source === poolSource && candidate.reference?.chainId === 4663;
   }
+  if (candidate.id === "NET" && candidate.source === publishedCloseSource) return true;
   if (candidate.source === massiveSource) return byId.get(candidate.id)?.group === "equity";
   if (governmentRateSources[candidate.id]) return governmentRateSources[candidate.id].includes(candidate.source);
   return candidate.source?.startsWith("Chainlink") && Object.hasOwn(sourceDirectory, candidate.reference?.chainId);
@@ -211,7 +213,8 @@ export function createQueries(services) {
       const permitted = series.state === "unavailable" ||
         (series.kind === "candles" && series.source === massiveSource && instrument.group === "equity") || (
         id === tendies.id ? series.source === poolSource && series.kind === "swap" :
-          series.kind === "daily" ? governmentRateSources[id]?.includes(series.source) :
+          series.kind === "daily" ? (id === "NET" && series.source === publishedCloseSource) ||
+              governmentRateSources[id]?.includes(series.source) :
             series.kind === "oracle" && series.source?.startsWith("Chainlink")
       );
       if (!permitted) return {

@@ -16,12 +16,13 @@ function readOrder(): string[] {
   }
 }
 
-export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, compareChange, renderPrice, renderChange, renderTrend }: {
+export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, compareChange, renderPrice, renderLabel, renderChange, renderTrend }: {
   items: T[];
   selectedId: string;
   onSelect: (id: string, moveFocus: boolean) => void;
   compareChange: (a: T, b: T) => number;
   renderPrice: (item: T) => ReactNode;
+  renderLabel: (item: T) => string | undefined;
   renderChange: (item: T) => ReactNode;
   renderTrend: (item: T) => ReactNode;
 }) {
@@ -178,7 +179,8 @@ export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, c
           </div>}
           <button className="watch-select" aria-pressed={item.id === selectedId} onClick={event =>
             onSelect(item.id, event.detail === 0 || window.matchMedia("(width < 1100px)").matches)}>
-            <AssetMark id={item.id}/><span>{item.group === "private" ? item.name : item.id}<small>{item.group === "private" ? "Valuation" : item.name}</small></span>
+            <AssetMark id={item.id}/><span>{item.group === "private" ? item.name : item.id}
+              <small>{renderLabel(item) ?? (item.group === "private" ? "Valuation" : item.name)}</small></span>
           </button>
         </div></th>
         <td>{renderPrice(item)}</td><td>{renderChange(item)}</td><td className="trend">{renderTrend(item)}</td>

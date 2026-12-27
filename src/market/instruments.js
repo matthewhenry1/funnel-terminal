@@ -24,6 +24,7 @@ export const liveSources = {
   NVDA: "Chainlink equity reference",
   TSLA: "Chainlink equity reference",
   ANT: "Chainlink equity reference",
+  NET: "Published market close",
 };
 
 export const instruments = [
