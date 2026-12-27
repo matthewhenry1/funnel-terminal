@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { CandlestickSeries, ColorType, createChart, LineSeries, LineStyle } from "lightweight-charts";
+import { CandlestickSeries, ColorType, createChart, LineSeries } from "lightweight-charts";
 import type { IChartApi, ISeriesApi, UTCTimestamp } from "lightweight-charts";
 
 type Observation = { at: number; value: number };
@@ -8,17 +8,18 @@ type ChartInstance = { chart: IChartApi } & (
   { type: "line"; series: ISeriesApi<"Line"> } | { type: "candles"; series: ISeriesApi<"Candlestick"> }
 );
 
-export function HistoryPlot({ points, candles, daily, discrete, formatPrice, unit, formatTime }: {
+export function HistoryPlot({ points, candles, daily, preview, formatPrice, unit, formatTime }: {
   points: Observation[];
   candles?: Candle[];
   daily: boolean;
-  discrete?: boolean;
+  preview: boolean;
   formatPrice: (price: number) => string;
   unit: string;
   formatTime: (at: number) => string;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const api = useRef<ChartInstance | null>(null);
+  const wasPreview = useRef(preview);
   const [inspectedAt, setInspectedAt] = useState<number | null>(null);
   const index = inspectedAt === null ? -1 : points.findIndex(point => point.at === inspectedAt);
   const selected = index < 0 ? points.length - 1 : index;
@@ -45,7 +46,7 @@ export function HistoryPlot({ points, candles, daily, discrete, formatPrice, uni
     const base = { lastValueVisible: false, priceLineVisible: false };
     const instance: ChartInstance = hasCandles ?
       { chart, type: "candles", series: chart.addSeries(CandlestickSeries, { ...base, borderVisible: false }) } :
-      { chart, type: "line", series: chart.addSeries(LineSeries, { ...base, lineWidth: 2, pointMarkersRadius: 3 }) };
+      { chart, type: "line", series: chart.addSeries(LineSeries, { ...base, lineWidth: 2, crosshairMarkerRadius: 3 }) };
     api.current = instance;
     chart.subscribeCrosshairMove(event => {
       if (event.sourceEvent && typeof event.time === "number") {
@@ -94,16 +95,11 @@ export function HistoryPlot({ points, candles, daily, discrete, formatPrice, uni
       instance.series.setData(candles.map(({ at, open, high, low, close }) =>
         ({ time: (at / 1000) as UTCTimestamp, open, high, low, close })));
     } else if (instance.type === "line") {
-      instance.series.applyOptions({
-        pointMarkersVisible: discrete || points.length === 1,
-        lineVisible: points.length > 1,
-        lineStyle: discrete ? LineStyle.Dashed : LineStyle.Solid,
-      });
       instance.series.setData(points.map(point => ({ time: (point.at / 1000) as UTCTimestamp, value: point.value })));
     }
-    if (points.length === 1) chart.timeScale().setVisibleLogicalRange({ from: -1, to: 1 });
-    else if (priorCount <= 1) chart.timeScale().fitContent();
-  }, [daily, discrete, points, candles, formatPrice, unit]);
+    if (!priorCount || (wasPreview.current && !preview)) chart.timeScale().fitContent();
+    wasPreview.current = preview;
+  }, [daily, points, candles, preview, formatPrice, unit]);
 
   function inspect(point: Observation) {
     setInspectedAt(point.at);
@@ -124,6 +120,7 @@ export function HistoryPlot({ points, candles, daily, discrete, formatPrice, uni
 
   return <>
     <div className="chart-readout">
+      <span>{index < 0 ? "Latest plotted" : "Inspecting"}</span>
       <strong>{formatPrice(active.value)}{unit}</strong>
       <span>{formatTime(active.at)}</span>
     </div>
@@ -134,7 +131,7 @@ export function HistoryPlot({ points, candles, daily, discrete, formatPrice, uni
         onChange={event => inspect(points[Number(event.target.value)])}/>}
     </div>
     <div className="chart-footer">
-      {!discrete && points.length > 1 && <div className="chart-zoom">
+      {points.length > 1 && <div className="chart-zoom">
         <button type="button" aria-label="Zoom out" onClick={() => zoom(1.5)}>−</button>
         <button type="button" aria-label="Zoom in" onClick={() => zoom(1 / 1.5)}>+</button>
         <button type="button" onClick={() => api.current?.chart.timeScale().fitContent()}>Reset view</button>

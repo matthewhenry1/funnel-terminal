@@ -1,8 +1,8 @@
 # Overview design review
 
-Proposed for review · Implementation paused
+Approved design direction
 
-The first glance should land on the selected instrument, then the latest report. The second glance should reveal the age and basis of each number. Keep the existing workspace and shortcuts. This proposal covers presentation only. [DESIGN.md](DESIGN.md) describes the current implementation.
+The first glance should land on the selected instrument, then the latest report. The second glance should reveal the age and basis of each number. Keep the existing workspace and shortcuts. This plan covers presentation. [DESIGN.md](DESIGN.md) describes the current implementation.
 
 ## What to change first
 
@@ -44,6 +44,7 @@ Calculated contrast on the reading surface in table order from primary text thro
 ## Review sequence
 
 - **First proof** — Capture the same Stripe and dense BTC states before and after at 1440 × 900 in both themes. Review the lowercase title, alignment, glass at rest and glass above scrolling text. Approve the material and type before extending them.
+- **Sort by change** — Label each comparison basis, keep the highest value first within each group, and place unavailable comparisons last.
 - **Interaction proof** — Walk through search → selection → chart inspection → source → Wire → return. Include daily Treasury, stale and unavailable fixtures. Check that incoming updates preserve selection, focus and scroll. Verify Cmd/Ctrl+K, arrows, Enter, Escape, Cmd/Ctrl+B, keyboard reorder and touch equivalents.
 - **Release check** — Test 320, 390, 800, 1099, 1100, 1440 and 1920px, both themes, 200% zoom, increased contrast, reduced motion and reduced transparency. Check small text at 4.5:1 and meaningful graphical marks at 3:1 on actual backgrounds. Inspect scroll performance with the palette open. Compare identical fixture values, units, timestamps and source links before and after.
 - **Five-second test** — Show five readers a dense fixture briefly. Ask which instrument moved, over what period, how fresh it was and what the latest headline reported. Aim for four complete answers. Repeat with Stripe and require all five to identify the figure as a dated fund mark. These tests are proposed.

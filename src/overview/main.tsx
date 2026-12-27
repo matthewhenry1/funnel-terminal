@@ -52,6 +52,7 @@ const number = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximu
 const clock = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", hour: "2-digit", minute: "2-digit" });
 const preciseClock = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 const date = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" });
+const shortDate = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "short" });
 const dateStamp = (at: number) => date.format(at) + " · " + preciseClock.format(at) + " UTC";
 const time = (at: number) => clock.format(at);
 const value = (quote: Quote, amount = quote.value) => amount === null ? "—" :
@@ -64,9 +65,9 @@ function status(quote: Quote) {
   const observation = quote.observation;
   if (!observation) return "Unavailable";
   if (observation.isStale) return "Stale";
-  if (observation.freshness === "delayed") return "Reference";
+  if (observation.freshness === "delayed") return "Delayed";
   if (observation.freshness === "live") return "Intraday";
-  return observation.freshness;
+  return observation.freshness === "daily" ? "Daily" : observation.freshness;
 }
 
 function observationLabel(quote: Quote) {
@@ -89,8 +90,12 @@ function compareChange(a: Quote, b: Quote) {
 
 function Change({ quote }: { quote: Quote }) {
   const { change, changeUnit } = quote;
-  if (change === null) return <span className="muted" title={quote.disclosure
-    ? "No trading-session change for a fund mark" : "Comparison observation unavailable"}>—</span>;
+  if (change === null) {
+    const reason = quote.disclosure
+      ? "No trading-session change for a private valuation"
+      : "Comparison observation unavailable";
+    return <abbr className="missing-comparison" title={reason} aria-label={reason}>—</abbr>;
+  }
   if (change === 0) return <span className="muted">{changeUnit === "bp" ? "0 bp" : "0.00%"}</span>;
   const digits = changeUnit === "bp" ? 0 : 2;
   return <span className={change >= 0 ? "up" : "down"}>
@@ -310,12 +315,16 @@ function Chart({ quote, showListedHistory }: { quote: Quote; showListedHistory?:
           {showListedHistory && <div><dt>Chart view</dt><dd>
             <button type="button" onClick={showListedHistory}>Exchange history</button>
           </dd></div>}
-          <div><dt>Chart library</dt><dd>TradingView Lightweight Charts™ · Copyright © 2025 TradingView, Inc.</dd></div>
+          {points.length > 1 && <div><dt>Chart library</dt><dd>TradingView Lightweight Charts™ · Copyright © 2025 TradingView, Inc.</dd></div>}
         </ChartSource>
       </div>
     </div>}
-    <div className="chart-viewport" key={preview ? "preview" : range ?? "recent"}>
-      {points.length > 0 ? <HistoryPlot points={points} candles={current?.candles} daily={daily || current?.interval === "1d" || current?.interval === "1mo"}
+    <div className={points.length === 1 ? "chart-single" : "chart-viewport"} key={range ?? "recent"}>
+      {points.length === 1 ? <div className="chart-readout">
+        <strong>{formatPrice(points[0].value)}{chartUnit === "%" ? "" : " " + chartUnit}</strong>
+        <span>{daily ? date.format(points[0].at) : dateStamp(points[0].at)}</span>
+      </div> : points.length > 1 ? <HistoryPlot points={points} candles={current?.candles} preview={preview}
+        daily={daily || current?.interval === "1d" || current?.interval === "1mo"}
         unit={chartUnit === "%" ? "" : " " + chartUnit} formatPrice={formatPrice}
         formatTime={daily ? date.format : dateStamp}/> :
         <div className={loading ? "empty chart-empty chart-loading" : "empty chart-empty"} role="status">
@@ -334,12 +343,17 @@ function Chart({ quote, showListedHistory }: { quote: Quote; showListedHistory?:
 }
 
 function Sparkline({ quote }: { quote: Quote }) {
-  if (!quote.points.length) return null;
-  const prices = quote.points.map(point => point.value);
+  const observedAt = quote.observation?.observedAt;
+  if (observedAt == null || quote.unit !== "USD" || quote.id === tendies.id) return null;
+  const points = quote.points.filter(point => point.at >= observedAt - 7 * 86_400_000 && point.at <= observedAt);
+  if (points.length < 3 || points.at(-1)?.at !== observedAt) return null;
+  const prices = points.map(point => point.value);
   const low = Math.min(...prices);
   const span = Math.max(...prices) - low || 1;
-  return <svg className={quote.change !== null && quote.change < 0 ? "down" : "up"} viewBox="0 0 68 20" width="68" height="20" aria-hidden="true">
-    <polyline className="trace" points={prices.map((price, index) => (index * 67 / Math.max(1, prices.length - 1)) + "," + (18 - 16 * (price - low) / span)).join(" ")}/>
+  const windowStart = observedAt - 7 * 86_400_000;
+  return <svg className="muted" viewBox="0 0 56 20" width="56" height="20" role="img" aria-label="Reference observations within seven days of the latest quote">
+    <polyline className="trace" points={points.map(point =>
+      (1 + 54 * (point.at - windowStart) / (observedAt - windowStart)) + "," + (18 - 16 * (point.value - low) / span)).join(" ")}/>
   </svg>;
 }
 
@@ -384,10 +398,10 @@ function ListedChart({ quote, symbol, theme }: { quote: Quote; symbol: string; t
     width: "100%", height: "100%", locale: "en", chartOnly: true, noTimeScale: false,
     isTransparent: false, hideDateRanges: true, chartType: "line",
     colorTheme: darkChart ? "dark" : "light",
-    backgroundColor: darkChart ? "#212734" : "#fcfdff",
-    lineColor: darkChart ? "#d5dfef" : "#4d5e78",
-    fontColor: darkChart ? "#b9c3d6" : "#535f74",
-    gridLineColor: darkChart ? "#343e4f" : "#e9edf4",
+    backgroundColor: darkChart ? "#141516" : "#ffffff",
+    lineColor: darkChart ? "#e4e3de" : "#303234",
+    fontColor: darkChart ? "#a4a6a8" : "#606366",
+    gridLineColor: darkChart ? "#262729" : "#ededeb",
   };
   if (reference) return <Chart quote={quote} showListedHistory={() => setReference(false)}/>;
   const reportedClose = quote.source === publishedCloseSource;
@@ -400,6 +414,7 @@ function ListedChart({ quote, symbol, theme }: { quote: Quote; symbol: string; t
           {quote.source && <div><dt>Quote provider</dt><dd>{reportedClose ?
             <a href={quote.sourceUrl}>Reported close</a> : quote.source}</dd></div>}
           {quote.observation && <div><dt>Quote time</dt><dd>{observationLabel(quote)}</dd></div>}
+          {quote.comparison && <div><dt>Comparison</dt><dd>{quote.comparison}</dd></div>}
           <div><dt>History</dt><dd><a href={widgetUrl}>TradingView</a> · Delayed</dd></div>
           {!reportedClose && <div><dt>Chart view</dt><dd>
             <button type="button" onClick={() => setReference(true)}>Reference history</button>
@@ -420,23 +435,61 @@ function ListedChart({ quote, symbol, theme }: { quote: Quote; symbol: string; t
   </div>;
 }
 
-function PrivateChart({ marks }: { marks: typeof privatePricing.sharePriceHistory }) {
-  const points = marks.map(mark => ({ at: Date.parse(mark.asOf), value: mark.sharePriceUsd }));
-  return <div className="chart">
-    <div className="chart-toolbar">
-      <span className="chart-status">Reported fund marks · {marks.at(-1)?.shareClass}</span>
-      <div className="chart-actions">
-        <ChartSource>
-          {marks.map(mark => <div key={mark.asOf}>
-            <dt>{date.format(new Date(mark.asOf))}</dt><dd><a href={mark.sourceUrl}>{mark.source}</a></dd>
-          </div>)}
-        </ChartSource>
-      </div>
+function PrivateHistory({ marks }: { marks: typeof privatePricing.sharePriceHistory }) {
+  const first = marks[0];
+  if (!first) return <p className="instrument-no-feed">No comparable fund marks available.</p>;
+  const start = Date.parse(first.asOf);
+  const duration = Date.parse(marks.at(-1)!.asOf) - start;
+  const observations = marks.map(mark => ({
+    mark, position: duration ? (Date.parse(mark.asOf) - start) / duration : 0,
+  }));
+  const useAxis = marks.length > 1 && marks.length <= 3 && observations.every(({ position }, index) =>
+    index === 0 || position - observations[index - 1].position >= 0.32);
+  return <section className="private-history" aria-labelledby="fund-history">
+    <div className="private-history-head">
+      <h3 id="fund-history">Reported fund marks</h3>
+      <ChartSource>
+        {marks.map(mark => <div key={mark.asOf}>
+          <dt>{date.format(new Date(mark.asOf))}</dt><dd><a href={mark.sourceUrl}>{mark.source}</a></dd>
+        </div>)}
+      </ChartSource>
     </div>
-    <div className="chart-viewport">
-      <HistoryPlot points={points} daily discrete unit=" USD per share" formatPrice={number.format} formatTime={date.format}/>
+    <div className={useAxis ? "fund-axis" : "fund-records"}>
+      {observations.map(({ mark, position }) => <div key={mark.asOf} className="fund-point"
+        style={useAxis ? { insetInlineStart: (position * 100) + "%" } : undefined}>
+        <strong>{number.format(mark.sharePriceUsd)}</strong>
+        <time dateTime={mark.asOf}>{date.format(new Date(mark.asOf))}</time>
+      </div>)}
     </div>
-  </div>;
+  </section>;
+}
+
+function Appearance({ theme, onChange }: { theme: string; onChange: (value: string) => void }) {
+  const menu = useRef<HTMLDetailsElement>(null);
+  function close(restoreFocus = false) {
+    if (!menu.current?.open) return;
+    menu.current.open = false;
+    if (restoreFocus) menu.current.querySelector("summary")?.focus();
+  }
+
+  return <details ref={menu} className="theme-control" onBlur={event => {
+    if (!event.currentTarget.contains(event.relatedTarget)) close();
+  }} onKeyDown={event => {
+    if (event.key === "Escape") close(true);
+  }}>
+    <summary aria-label="Color theme" title="Color theme">
+      <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.35" aria-hidden="true">
+        <circle cx="10" cy="10" r="6.5"/><path d="M10 3.5a6.5 6.5 0 0 1 0 13Z" fill="currentColor" stroke="none"/>
+      </svg>
+    </summary>
+    <div className="appearance-options" role="group" aria-label="Appearance">
+      {[["system", "System"], ["light", "Light"], ["dark", "Dark"]].map(([id, label]) =>
+        <button key={id} type="button" aria-pressed={theme === id} onClick={() => {
+          onChange(id);
+          close(true);
+        }}>{label}</button>)}
+    </div>
+  </details>;
 }
 
 function App() {
@@ -458,8 +511,6 @@ function App() {
   const quote = quotes.find(item => item.id === instrument)!;
   const disclosure = quote.disclosure;
   const shareMark = quote.shareMark;
-  const reportedClose = quote.source === publishedCloseSource;
-  const issue = !disclosure && (quote.state !== "available" || quote.observation?.isStale);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -572,17 +623,12 @@ function App() {
   const tracked = quotes.filter(item => item.group !== "macro");
   return <>
     <header className="bar"><div className="bar-inner">
-      <h1>Terminal</h1>
+      <h1>terminal</h1>
       <button type="button" className="search-trigger" id="open-search" aria-haspopup="dialog"
         aria-keyshortcuts="Meta+K Control+K" aria-label="Find a ticker" onClick={() => setSearchOpen(true)}>
         <SearchIcon/><span>Find a ticker</span><kbd>{shortcut}K</kbd>
       </button>
-      <div className="theme-control">
-        <label className="visually-hidden" htmlFor="theme">Color theme</label>
-        <select id="theme" value={theme} onChange={event => setTheme(event.target.value)}>
-          <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
-        </select>
-      </div>
+      <Appearance theme={theme} onChange={setTheme}/>
     </div></header>
     {searchOpen && <TickerSearch instruments={quotes.filter(item => item.state !== "unconnected" || item.disclosure)}
       onClose={closeSearch} onSelect={id => { setSearchOpen(false); focusInstrument(id); }}/> }
@@ -604,9 +650,9 @@ function App() {
             <button key={item.id} aria-pressed={instrument === item.id} onClick={() => setInstrument(item.id)}>
               <span className="macro-label muted"><span>{item.name}</span><b>{item.id}</b></span>
               <strong>{value(item)} {item.value !== null && item.unit !== "%" && <small>{item.unit}</small>}</strong>
-              <span className="macro-meta">{item.change !== null && <Change quote={item}/>}
-                <small>{item.observation?.observedAt != null
-                  ? date.format(item.observation.observedAt).slice(0, 6) : status(item)}</small></span>
+              <span className="macro-meta"><Change quote={item}/>
+                <small>{[status(item), item.observation?.observedAt != null &&
+                  shortDate.format(item.observation.observedAt)].filter(Boolean).join(" · ")}</small></span>
             </button>)}
         </section>
         <div className="dashboard">
@@ -618,7 +664,6 @@ function App() {
                 <span className="eyebrow">{disclosure ? "Private" : quote.id === tendies.id ? tendies.chain : quote.id}</span>
                 <h2 id="instrument-name" tabIndex={-1}>{quote.name}</h2></div></div>
               <div className="instrument-actions">
-                {issue && !reportedClose && quote.state !== "unconnected" && <span className="pill">{status(quote)}</span>}
                 <button type="button" className="expand-toggle" aria-controls="watchlist" aria-pressed={!sidebarOpen}
                   aria-keyshortcuts="Meta+B Control+B"
                   aria-label={sidebarOpen ? "Expand chart" : "Restore chart layout"}
@@ -634,12 +679,20 @@ function App() {
             {disclosure ? <div className="valuation">
               {shareMark && <>
                 <div className="quote"><strong>{number.format(shareMark.sharePriceUsd)}</strong><span>USD per share</span></div>
-                <PrivateChart marks={pricing.sharePriceHistory.filter(mark => mark.companyId === quote.id)}/>
+                <p className="quote-meta">{shareMark.shareClass} · Fund mark · <time dateTime={shareMark.asOf}>
+                  {date.format(new Date(shareMark.asOf))}</time></p>
+                <PrivateHistory marks={pricing.sharePriceHistory.filter(mark =>
+                  mark.companyId === quote.id && mark.shareClass === shareMark.shareClass &&
+                  mark.basis === shareMark.basis && mark.source === shareMark.source)}/>
               </>}
-              <div className={shareMark ? "private-valuation-value" : "quote"}><strong>{valuationLabel(disclosure.valuationUsd)}</strong>{!shareMark && <span>USD</span>}</div>
-              <p>{disclosure.basis === "funding_post_money" ? "Post-money funding valuation" : "Implied employee tender valuation"}</p>
-              <p className="muted">{disclosure.company} disclosure · <time dateTime={disclosure.publishedOn}>
-                {date.format(new Date(disclosure.publishedOn))}</time></p>
+              <div className={shareMark ? "private-valuation" : "private-valuation primary-valuation"}>
+                <strong>{valuationLabel(disclosure.valuationUsd)}</strong>
+                <div>
+                  <h3>{disclosure.basis === "funding_post_money" ? "Post-money funding valuation" : "Implied employee tender valuation"}</h3>
+                  <p className="quote-meta"><a href={disclosure.sourceUrl}>{disclosure.company} disclosure</a> · <time dateTime={disclosure.publishedOn}>
+                    {date.format(new Date(disclosure.publishedOn))}</time></p>
+                </div>
+              </div>
               {disclosure.pricingSources.length > 0 && <div className="private-pricing">
                 <h3>Private share pricing</h3>
                 {disclosure.pricingSources.map(source => <a key={source.url} href={source.url}>{source.name}</a>)}
@@ -648,9 +701,15 @@ function App() {
               Price and chart feed unavailable.
             </p> : <>
             <div className="quote"><strong>{value(quote)}</strong>{quote.unit !== "%" && <span>{quote.unit}</span>}
-              {quote.change !== null && <Change quote={quote}/>}
-              {quote.id === tendies.id && quote.comparison === "Rolling 24 hours · TENDIES / WETH" && <span>24h WETH</span>}
+              {quote.value !== null && <span className="quote-change"><Change quote={quote}/>
+                {quote.change !== null && quote.comparison && <small>{quote.comparison}</small>}</span>}
             </div>
+            <p className="quote-meta">
+              {quote.source === publishedCloseSource && quote.state === "available" && !quote.observation?.isStale
+                ? "Reported close" : status(quote)}
+              {quote.observation && " · " + observationLabel(quote)}
+              {quote.value !== null && quote.change === null && " · Comparison unavailable"}
+            </p>
             {quote.id === tendies.id && <dl className="token-stats">
               <div><dt>Pool</dt><dd>{quote.market?.pair ?? "—"}</dd></div>
               <div><dt>{quote.source === "DEX Screener" ? "Pool liquidity" : "Pool value (est.)"}</dt>
@@ -667,6 +726,8 @@ function App() {
             {hasCompanyNews(quote.id) && <CompanyNews id={quote.id}/>}
           </section>
           <Watchlist items={tracked} selectedId={instrument} compareChange={compareChange}
+            changeGroup={item => item.change === null ? "Change unavailable" :
+              (item.comparison || "Comparison period unavailable") + " · " + item.changeUnit}
             onSelect={(id, moveFocus) => moveFocus || !sidebarOpen ? focusInstrument(id) : setInstrument(id)}
             renderPrice={item => item.shareMark ? number.format(item.shareMark.sharePriceUsd) :
               item.disclosure ? valuationLabel(item.disclosure.valuationUsd) : value(item)}

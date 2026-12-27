@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { wireChannel } from "../market/wire-channels.js";
 
 type NewsItem = {
@@ -84,22 +84,59 @@ export function Wire({ official }: { official: OfficialWire | null }) {
     {channel === "world" && (!discovery || discovery === "unavailable") && <p className="wire-discovery-status" role="status">
       {discovery === "unavailable" ? "AP and Reuters discovery is temporarily unavailable." : "Checking AP and Reuters headlines…"}
     </p>}
-    <div key={channel} className="official-posts" tabIndex={0} role="region" aria-label="Wire headlines">
-      {visiblePosts.length === 0 && <p className="empty" role="status">{!official ? "Loading headlines…" :
-        unavailable ? "Headlines are temporarily unavailable." :
-          "No recent headlines."}</p>}
-      {visiblePosts.map(item => {
+    <Headlines key={channel + ":" + activePublisher} posts={visiblePosts}
+      empty={!official ? "Loading headlines…" : unavailable ? "Headlines are temporarily unavailable." : "No recent headlines."}/>
+  </section>;
+}
+
+function Headlines({ posts, empty }: { posts: NewsItem[]; empty: string }) {
+  const region = useRef<HTMLDivElement>(null);
+  const previous = useRef<NewsItem[]>([]);
+  const [pending, setPending] = useState<Set<string>>(() => new Set());
+
+  useLayoutEffect(() => {
+    const prior = previous.current;
+    previous.current = posts;
+    const priorIds = new Set(prior.map(item => item.id));
+    const firstKnown = posts.findIndex(item => priorIds.has(item.id));
+    if (firstKnown <= 0) return;
+    const regionBox = region.current!.getBoundingClientRect();
+    const toolbarBottom = document.querySelector(".bar")?.getBoundingClientRect().bottom ?? 0;
+    const scrolled = matchMedia("(min-width: 1100px)").matches ? region.current!.scrollTop > 4 :
+      regionBox.top < toolbarBottom && regionBox.bottom > toolbarBottom;
+    if (scrolled) setPending(ids => new Set([...ids, ...posts.slice(0, firstKnown).map(item => item.id)]));
+  }, [posts]);
+
+  const count = posts.filter(item => pending.has(item.id)).length;
+  function showNew() {
+    setPending(new Set());
+    const list = region.current!;
+    list.focus({ preventScroll: true });
+    if (matchMedia("(min-width: 1100px)").matches) list.scrollTop = 0;
+    else list.scrollIntoView({ block: "start" });
+  }
+
+  return <div className="wire-feed">
+    {count > 0 && <div className="wire-update">
+      <button type="button" onClick={showNew}>{count} new {count === 1 ? "headline" : "headlines"} ↑</button>
+    </div>}
+    <div ref={region} className="official-posts" tabIndex={0} role="region" aria-label="Wire headlines">
+      {posts.length === 0 && <p className="empty" role="status">{empty}</p>}
+      {posts.filter(item => !pending.has(item.id)).map(item => {
         const stamp = item.publishedAt ?? item.observedAt;
         const headlineUrl = item.originalUrl ?? item.sourceUrl;
         return <article key={item.id}>
+          <h3>{headlineUrl ? <a href={headlineUrl}>{item.title}</a> : item.title}</h3>
           <div className="article-meta">{item.source}
             {stamp != null && <> · {item.publishedAt === null && "Seen "}<time dateTime={new Date(stamp).toISOString()}>
               {postedAt.format(stamp)} UTC</time></>}
             {item.discoverySourceUrl && <> · via <a href={item.discoverySourceUrl}>GDELT</a></>}
             {item.originalUrl && item.sourceUrl && <> · <a href={item.sourceUrl}>Discussion</a></>}
           </div>
-          <h3>{headlineUrl ? <a href={headlineUrl}>{item.title}</a> : item.title}</h3>
-          {item.summary && <p className="wire-excerpt">{item.summary}</p>}
+          {item.summary && <details className="wire-disclosure">
+            <summary>Publisher excerpt</summary>
+            <p>{item.summary}</p>
+          </details>}
           {item.license && <p className="wire-credit">
             {item.author ? item.author + " · " : ""}<a href={item.license.url}>{item.license.name}</a>
             {item.attributionNote && <> · {item.attributionNote}</>}
@@ -107,5 +144,5 @@ export function Wire({ official }: { official: OfficialWire | null }) {
         </article>;
       })}
     </div>
-  </section>;
+  </div>;
 }

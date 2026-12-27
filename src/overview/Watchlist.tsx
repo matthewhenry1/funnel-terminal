@@ -16,11 +16,12 @@ function readOrder(): string[] {
   }
 }
 
-export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, compareChange, renderPrice, renderChange, renderTrend }: {
+export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, compareChange, changeGroup, renderPrice, renderChange, renderTrend }: {
   items: T[];
   selectedId: string;
   onSelect: (id: string, moveFocus: boolean) => void;
   compareChange: (a: T, b: T) => number;
+  changeGroup: (item: T) => string;
   renderPrice: (item: T) => ReactNode;
   renderChange: (item: T) => ReactNode;
   renderTrend: (item: T) => ReactNode;
@@ -40,6 +41,14 @@ export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, c
   if (sort === "symbol") rows.sort((a, b) => a.id.localeCompare(b.id));
   else if (sort === "change") rows.sort(compareChange);
   else rows.sort((a, b) => (positions.get(a.id) ?? Infinity) - (positions.get(b.id) ?? Infinity));
+
+  const groups = new Map<string, T[]>();
+  for (const item of rows) {
+    const label = sort === "change" ? changeGroup(item) : "";
+    const group = groups.get(label);
+    if (group) group.push(item);
+    else groups.set(label, [item]);
+  }
 
   function focusGrip(id: string) {
     requestAnimationFrame(() => document.getElementById("move-" + id)?.focus());
@@ -135,8 +144,10 @@ export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, c
     <p id="watchlist-reorder-help" className="visually-hidden">Drag to reorder, press Alt and an arrow key, or open move options.</p>
     <p className="visually-hidden" role="status" aria-live="polite">{announcement}</p>
     <div className="watchlist-scroll" ref={scrollArea}>
-    <table><thead><tr><th scope="col">Instrument</th><th scope="col">Value (USD)</th><th scope="col">Change</th><th scope="col" className="trend">Trend</th></tr></thead>
-      <tbody ref={body}>{rows.map((item, index) => <tr key={item.id} data-instrument={item.id}
+    <table><thead><tr><th scope="col">Instrument</th><th scope="col">Value (USD)</th><th scope="col">Change</th><th scope="col" className="trend">7D trend</th></tr></thead>
+      {[...groups].map(([label, group]) => <tbody key={label} ref={sort === "manual" ? body : undefined}>
+        {label && <tr className="watch-change-group"><th scope="rowgroup" colSpan={4}>{label}</th></tr>}
+        {group.map((item, index) => <tr key={item.id} data-instrument={item.id}
         className={item.id === selectedId ? "selected" : ""}
         onClick={event => {
           if (!(event.target instanceof Element) || event.target.closest("button, a, .watch-reorder")) return;
@@ -189,7 +200,8 @@ export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, c
           </button>
         </div></th>
         <td>{renderPrice(item)}</td><td>{renderChange(item)}</td><td className="trend">{renderTrend(item)}</td>
-      </tr>)}</tbody>
+        </tr>)}
+      </tbody>)}
     </table>
     </div>
   </section>;
