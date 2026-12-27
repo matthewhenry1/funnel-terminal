@@ -37,11 +37,6 @@ test("Overview snapshots match the shared query through deterministic replay", a
   assert.ok(spx(1).points.every(({ at }, index, points) => index === 0 || at > points[index - 1].at));
   assert.equal(snapshots[2].news[0].id, "wire-4");
   assert.equal(snapshots[3].launches[0].symbol, "ORBT");
-  const [tendies] = snapshots[0].trackedTokens;
-  assert.equal(tendies.name, "Tendies");
-  assert.equal(tendies.chain, "Robinhood Chain");
-  assert.equal(new URL(tendies.sourceUrl).pathname, "/token/" + tendies.contract);
-  assert.deepEqual(snapshots[3].trackedTokens, [tendies]);
   assert.equal(snapshots[0].quotes.find(({ id }) => id === "TSLA").value, null);
   assert.equal(request("/api/overview?cursor=4", "HEAD").status, 400);
 });
