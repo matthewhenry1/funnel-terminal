@@ -204,3 +204,26 @@ test("modern subscription emits observed deltas, filters other URIs and stops af
   assert.equal(notifications.length, 1);
   await reconnected.close();
 });
+
+test("authorized equity coverage exposes Massive quotes and OHLCV to MCP", async t => {
+  const { data, services } = fixture();
+  services.equityProviderEnabled = true;
+  const net = { ...data.quotes.find(item => item.id === "NVDA"), id: "NET", source: "Massive",
+    sourceUrl: "https://massive.com/docs/rest/stocks/overview", reference: null };
+  data.quotes.push(net);
+  const bar = { at: at, open: 151, high: 158, low: 150, close: 157, volume: 400 };
+  services.marketHistory = async () => ({
+    id: "NET", range: "1W", kind: "candles", state: "available", source: "Massive",
+    sourceUrl: net.sourceUrl, unit: "USD", interval: "30m", adjustedForSplits: true,
+    candles: [bar], points: [{ at: at, value: bar.close }],
+    coverage: { requestedFrom: at - 1000, requestedTo: at + 1000, observedFrom: at, observedTo: at },
+  });
+  const client = await connect(t, services);
+  const searched = await client.callTool({ name: "search_instruments", arguments: { query: "NET", connectedOnly: true } });
+  assert.equal(searched.structuredContent.instruments[0].connected, true);
+  const quotes = await client.callTool({ name: "get_quotes", arguments: { ids: ["NET"] } });
+  assert.equal(quotes.structuredContent.quotes[0].source, "Massive");
+  const result = await client.callTool({ name: "get_candles", arguments: { id: "NET", range: "1W" } });
+  assert.equal(result.isError, undefined);
+  assert.deepEqual(result.structuredContent.candles, [bar]);
+});

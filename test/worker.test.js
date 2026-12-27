@@ -156,3 +156,40 @@ test("news discovery preserves headline and seen time without inventing a public
   assert.equal(items[1].summary, null);
   assert.equal(items[1].discoverySourceUrl, "https://www.gdeltproject.org/");
 });
+
+test("licensed equities surface NET with provider close comparisons and split-adjusted bars", async t => {
+  const now = Date.UTC(2026, 11, 27, 22);
+  const barAt = Date.UTC(2026, 11, 24, 18);
+  t.mock.method(Date, "now", () => now);
+  const env = { MASSIVE_API_KEY: "test-only" };
+  t.mock.method(globalThis, "fetch", async (input, init) => {
+    const url = new URL(input);
+    if (url.host !== "api.massive.com") return new Response(null, { status: 503 });
+    assert.equal(init.headers.Authorization, "Bearer test-only");
+    assert.equal(url.searchParams.has("apiKey"), false);
+    if (url.pathname.includes("/snapshot/")) {
+      assert.match(url.searchParams.get("tickers"), /\bNET\b/);
+      return Response.json({ status: "DELAYED", tickers: [
+        { ticker: "NET", min: { t: barAt, c: 220 }, prevDay: { c: 200 } },
+      ] });
+    }
+    assert.match(url.pathname, /\/v2\/aggs\/ticker\/NET\/range\/5\/minute\//);
+    assert.equal(url.searchParams.get("adjusted"), "true");
+    return Response.json({ status: "DELAYED", results: [
+      { t: barAt - 86_400_000, o: 206, h: 222, l: 205, c: 210, v: 400 },
+      { t: barAt, o: 210, h: 225, l: 209, c: 220, v: 450 },
+    ] });
+  });
+  const request = path => worker.fetch(new Request("https://example.test" + path), env);
+  const market = await (await request("/api/market-data")).json();
+  const net = market.quotes.find(quote => quote.id === "NET");
+  assert.equal(net.value, 220);
+  assert.equal(net.source, "Massive");
+  assert.equal(net.observation.freshness, "delayed");
+  assert.ok(Math.abs(net.change - 10) < 1e-10);
+  const history = await (await request("/api/history?id=NET&range=1D")).json();
+  assert.equal(history.kind, "candles");
+  assert.deepEqual(history.points, [{ at: barAt, value: 220 }]);
+  assert.deepEqual(history.candles, [{ at: barAt, open: 210, high: 225, low: 209, close: 220, volume: 450 }]);
+  assert.equal(history.adjustedForSplits, true);
+});

@@ -1,23 +1,30 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { ColorType, createChart, LineSeries } from "lightweight-charts";
+import { CandlestickSeries, ColorType, createChart, LineSeries } from "lightweight-charts";
 import type { IChartApi, ISeriesApi, UTCTimestamp } from "lightweight-charts";
 
 type Observation = { at: number; value: number };
+type Candle = { at: number; open: number; high: number; low: number; close: number; volume: number };
+type ChartInstance = { chart: IChartApi } & (
+  { type: "line"; series: ISeriesApi<"Line"> } | { type: "candles"; series: ISeriesApi<"Candlestick"> }
+);
 
-export function HistoryPlot({ points, daily, formatPrice, unit, formatTime }: {
+export function HistoryPlot({ points, candles, daily, formatPrice, unit, formatTime }: {
   points: Observation[];
+  candles?: Candle[];
   daily: boolean;
   formatPrice: (price: number) => string;
   unit: string;
   formatTime: (at: number) => string;
 }) {
   const container = useRef<HTMLDivElement>(null);
-  const api = useRef<{ chart: IChartApi; series: ISeriesApi<"Line"> } | null>(null);
+  const api = useRef<ChartInstance | null>(null);
   const [inspectedAt, setInspectedAt] = useState<number | null>(null);
   const index = inspectedAt === null ? -1 : points.findIndex(point => point.at === inspectedAt);
   const selected = index < 0 ? points.length - 1 : index;
   const active = points[selected];
-  const values = points.map(point => point.value);
+  const hasCandles = Boolean(candles?.length);
+  const lows = candles?.length ? candles.map(bar => bar.low) : points.map(point => point.value);
+  const highs = candles?.length ? candles.map(bar => bar.high) : lows;
 
   useLayoutEffect(() => {
     const element = container.current!;
@@ -34,13 +41,11 @@ export function HistoryPlot({ points, daily, formatPrice, unit, formatTime }: {
       timeScale: { timeVisible: !daily, secondsVisible: !daily },
       rightPriceScale: { scaleMargins: { top: 0.15, bottom: 0.15 } },
     });
-    const series = chart.addSeries(LineSeries, {
-      lineWidth: 2,
-      pointMarkersRadius: 3,
-      lastValueVisible: false,
-      priceLineVisible: false,
-    });
-    api.current = { chart, series };
+    const base = { lastValueVisible: false, priceLineVisible: false };
+    const instance: ChartInstance = hasCandles ?
+      { chart, type: "candles", series: chart.addSeries(CandlestickSeries, { ...base, borderVisible: false }) } :
+      { chart, type: "line", series: chart.addSeries(LineSeries, { ...base, lineWidth: 2, pointMarkersRadius: 3 }) };
+    api.current = instance;
     chart.subscribeCrosshairMove(event => {
       if (event.sourceEvent && typeof event.time === "number") {
         setInspectedAt(Math.round(event.time * 1000));
@@ -56,7 +61,9 @@ export function HistoryPlot({ points, daily, formatPrice, unit, formatTime }: {
         timeScale: { borderColor: styles.borderTopColor },
         crosshair: { vertLine: { color: styles.outlineColor }, horzLine: { color: styles.outlineColor } },
       });
-      series.applyOptions({ color: styles.textDecorationColor });
+      if (instance.type === "line") instance.series.applyOptions({ color: styles.textDecorationColor });
+      else instance.series.applyOptions({ upColor: styles.borderLeftColor, downColor: styles.borderRightColor,
+        wickUpColor: styles.borderLeftColor, wickDownColor: styles.borderRightColor });
     }
 
     updateColors();
@@ -72,7 +79,7 @@ export function HistoryPlot({ points, daily, formatPrice, unit, formatTime }: {
       chart.remove();
       api.current = null;
     };
-  }, [daily]);
+  }, [daily, hasCandles]);
 
   useLayoutEffect(() => {
     const instance = api.current;
@@ -80,12 +87,17 @@ export function HistoryPlot({ points, daily, formatPrice, unit, formatTime }: {
     const { chart, series } = instance;
     const firstRender = series.data().length === 0;
     series.applyOptions({
-      pointMarkersVisible: points.length === 1,
       priceFormat: { type: "custom", formatter: formatPrice, minMove: unit === " WETH" ? 0.000000001 : 0.01 },
     });
-    series.setData(points.map(point => ({ time: (point.at / 1000) as UTCTimestamp, value: point.value })));
+    if (instance.type === "candles" && candles) {
+      instance.series.setData(candles.map(({ at, open, high, low, close }) =>
+        ({ time: (at / 1000) as UTCTimestamp, open, high, low, close })));
+    } else if (instance.type === "line") {
+      instance.series.applyOptions({ pointMarkersVisible: points.length === 1 });
+      instance.series.setData(points.map(point => ({ time: (point.at / 1000) as UTCTimestamp, value: point.value })));
+    }
     if (firstRender) chart.timeScale().fitContent();
-  }, [daily, points, formatPrice, unit]);
+  }, [daily, points, candles, formatPrice, unit]);
 
   function inspect(point: Observation) {
     setInspectedAt(point.at);
@@ -123,8 +135,8 @@ export function HistoryPlot({ points, daily, formatPrice, unit, formatTime }: {
       </div>}
     </div>
     {points.length > 1 && <dl className="chart-stats" aria-label="Plotted observations">
-      <div><dt>Observed low</dt><dd>{formatPrice(Math.min(...values))}{unit}</dd></div>
-      <div><dt>Observed high</dt><dd>{formatPrice(Math.max(...values))}{unit}</dd></div>
+      <div><dt>Observed low</dt><dd>{formatPrice(Math.min(...lows))}{unit}</dd></div>
+      <div><dt>Observed high</dt><dd>{formatPrice(Math.max(...highs))}{unit}</dd></div>
       <div><dt>Observations</dt><dd>{points.length.toLocaleString()}</dd></div>
     </dl>}
   </>;

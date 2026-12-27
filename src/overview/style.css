@@ -396,7 +396,9 @@ main {
   min-height: 0;
   color: var(--muted);
   text-decoration-color: var(--chart-ink);
-  border-color: var(--chart-grid);
+  border-top-color: var(--chart-grid);
+  border-left-color: var(--up);
+  border-right-color: var(--down);
   outline-color: var(--accent);
 }
 .chart-footer {
@@ -753,3 +755,7 @@ tbody small { display: block; font-weight: 400; }
   line-height: 1.45;
 }
 .article-meta a { color: inherit; text-underline-offset: .18em; }
+
+.private-pricing { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 12px; margin-top: 16px; }
+.private-pricing h3 { margin: 0; font-size: 12px; }
+.private-pricing a { color: var(--accent); font-size: 12px; text-underline-offset: .18em; }

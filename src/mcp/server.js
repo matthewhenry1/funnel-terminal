@@ -59,6 +59,7 @@ function buildServer(services, era) {
       id: z.string(), companyId: z.string(), company: z.string(), symbol: z.string().optional(),
       publishedOn: z.iso.date(), basis: z.enum(["funding_post_money", "employee_tender_implied"]),
       valuationUsd: z.number().positive(), sharePriceUsd: z.null(), sourceUrl: z.url(),
+      pricingSources: z.array(z.strictObject({ name: z.string(), url: z.url() })),
     })) }), ({ companyId }) => queryCompanyValuations(companyId));
   register("get_market_overview", "Latest macro quotes, tracked instruments and permitted publisher wire records. Pass trackedIds to use your own watchlist.",
     z.strictObject({ trackedIds: schemas.instrumentIds.optional() }), schemas.overview, query.overview);
@@ -72,7 +73,7 @@ function buildServer(services, era) {
   register("get_history", "Timestamped daily, oracle or swap observations with actual coverage. ALL is bounded by the source and can be partial.",
     z.strictObject({ id: schemas.instrumentId, range: schemas.historyRange }), schemas.history,
     ({ id, range }) => query.history(id, range));
-  register("get_candles", "Report OHLC coverage for the requested instrument. Use get_history for available observations.",
+  register("get_candles", "Return source-backed OHLCV bars where available. Use get_history for sampled observations.",
     z.strictObject({ id: schemas.instrumentId, range: schemas.historyRange,
       interval: z.string().trim().min(1).max(16).optional() }), schemas.candles, query.candles);
   register("get_movers", "Rank tracked gainers and losers only within matching comparison windows and units. Results explain exclusions.",

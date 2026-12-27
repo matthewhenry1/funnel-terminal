@@ -55,7 +55,7 @@ export const overview = z.strictObject({
   instruments: z.array(instrumentSchema), quotes: z.array(quote), wire,
 });
 export const history = z.strictObject({
-  id: z.string(), range: historyRange, kind: z.enum(["daily", "oracle", "swap"]).nullable(), state,
+  id: z.string(), range: historyRange, kind: z.enum(["daily", "oracle", "swap", "candles"]).nullable(), state,
   unit: z.string().nullable(), source: z.string().nullable(), sourceUrl: z.string().optional(),
   points: z.array(point), retainedAt: epoch.optional(), emptyReason: z.string().optional(),
   coverage: z.strictObject({
@@ -63,10 +63,19 @@ export const history = z.strictObject({
     observedFrom: epoch.nullable(), observedTo: epoch.nullable(), samplingFrom: epoch.nullable().optional(),
   }),
 });
-export const candles = z.strictObject({
-  id: z.string(), range: historyRange, state: z.literal("unavailable"), interval: z.string().nullable(),
-  candles: z.tuple([]), reason: z.literal("ohlc_feed_not_connected"), historyTool: z.literal("get_history"),
-});
+export const candles = z.union([
+  z.strictObject({
+    id: z.string(), range: historyRange, state: z.literal("unavailable"), interval: z.string().nullable(),
+    candles: z.tuple([]), reason: z.literal("ohlc_feed_not_connected"), historyTool: z.literal("get_history"),
+  }),
+  z.strictObject({
+    id: z.string(), range: historyRange, state, interval: z.string(),
+    source: z.string(), sourceUrl: z.string(), unit: z.literal("USD"), adjustedForSplits: z.boolean(),
+    coverage: history.shape.coverage,
+    candles: z.array(z.strictObject({ at: epoch, open: z.number(), high: z.number(), low: z.number(),
+      close: z.number(), volume: z.number() })),
+  }),
+]);
 export const movers = z.strictObject({
   asOf: epoch.nullable(), excluded: z.array(z.strictObject({ id: z.string(), reason: z.string() })),
   groups: z.array(z.strictObject({

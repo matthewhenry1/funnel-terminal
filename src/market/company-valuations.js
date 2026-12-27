@@ -1,4 +1,15 @@
 // Dated issuer disclosures. A company valuation is not a per-share quote.
+/** @type {Record<string, { name: string, url: string }[]>} */
+const priceSources = {
+  openai: [
+    { name: "Nasdaq Private Market", url: "https://www.nasdaqprivatemarket.com/company/open-ai/" },
+    { name: "Clarity pricing via Stock Analysis", url: "https://stockanalysis.com/private/openai/" },
+  ],
+  stripe: [
+    { name: "Forge", url: "https://forgeglobal.com/stripe_stock/" },
+  ],
+};
+
 const issuerValuations = [
   {
     id: "anthropic-series-h-2026-05-28",
@@ -35,6 +46,7 @@ const issuerValuations = [
 
 export function queryCompanyValuations(companyId) {
   return {
-    valuations: issuerValuations.filter(item => !companyId || item.companyId === companyId),
+    valuations: issuerValuations.filter(item => !companyId || item.companyId === companyId)
+      .map(item => ({ ...item, pricingSources: priceSources[item.companyId] ?? [] })),
   };
 }

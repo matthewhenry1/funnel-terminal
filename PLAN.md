@@ -136,7 +136,9 @@ Evaluate AP World and Business as the primary feed for urgent reporting. Reuters
 
 ### Historical charts are core MVP
 
-The instrument detail view renders these observations with TradingView Lightweight Charts. See the [charting engine backlog](./BACKLOG.md#charting-engine) for the remaining chart work.
+The instrument detail view renders these observations with TradingView Lightweight Charts. See the [market data source catalog](./SOURCES.md) for preferred feeds and activation status.
+
+See the [charting engine backlog](./BACKLOG.md#charting-engine) for the remaining chart work.
 
 The Overview now reads timestamped oracle rounds, published Treasury and WTI observations, and sampled Tendies swap prices through `GET /api/history`. The All range reaches the published Treasury and WTI archives. Other All ranges show the sampled coverage available from the active oracle phase or a bounded Tendies pool backfill. Tendies can show timestamped last-known swaps during upstream outages. The Tendies chart uses WETH per token. The quote above it uses USD. The remaining chart milestone is verified trade-derived OHLCV and broader interval coverage.
 

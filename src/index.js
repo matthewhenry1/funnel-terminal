@@ -1,3 +1,4 @@
+import { massiveEnabled, massiveEquityIds, queryMassiveCandles } from "./market/massive-equities.js";
 import { queryDiscoveryNews } from "./market/news-discovery.js";
 import { hasCompanyNews, queryCompanyNews } from "./market/company-news.js";
 import { queryOverview } from "./overview/fixtures.js";
@@ -8,13 +9,13 @@ import { queryTendiesPool } from "./market/tendies.js";
 import { handleMcpRequest } from "./mcp/server.js";
 import { queryCompanyValuations } from "./market/company-valuations.js";
 
-async function marketData(request, context) {
+async function marketData(request, context, env) {
   const cache = globalThis.caches?.default;
-  const key = new Request(new URL("/api/market-data?schema=11", request.url));
+  const key = new Request(new URL("/api/market-data?schema=12&equities=" + massiveEnabled(env), request.url));
   const cached = await cache?.match(key);
   if (cached) return cached;
 
-  const data = await queryMarketData();
+  const data = await queryMarketData(env?.MASSIVE_API_KEY);
   const upstreamFailure = data.wire.state === "unavailable" ||
     data.quotes.some(quote => quote.state === "unavailable");
   const response = Response.json(data, { headers: {
@@ -24,20 +25,24 @@ async function marketData(request, context) {
   return response;
 }
 
-async function marketHistory(request, context, params) {
+async function marketHistory(request, context, params, env) {
   const id = params.get("id") ?? "";
   const range = params.get("range") ?? "";
-  if (!Object.hasOwn(liveSources, id) || !Object.hasOwn(historyRanges, range)) {
+  const providerEquity = massiveEnabled(env) && massiveEquityIds.includes(id);
+  if ((!Object.hasOwn(liveSources, id) && !providerEquity) || !Object.hasOwn(historyRanges, range)) {
     return Response.json({ error: "A supported instrument and a range of 1D, 1W, 1M, or ALL are required" }, { status: 400 });
   }
 
   const cache = globalThis.caches?.default;
-  const key = new Request(new URL(`/api/history?id=${id}&range=${range}&schema=4`, request.url));
+  const key = new Request(new URL(`/api/history?id=${id}&range=${range}&schema=5&equities=${providerEquity}`, request.url));
   const cached = await cache?.match(key).catch(() => undefined);
   const saved = cached ? await cached.json() : null;
 
   async function refresh() {
-    const history = await queryMarketHistory(id, range);
+    const series = providerEquity ? await queryMassiveCandles(id, range, env.MASSIVE_API_KEY).catch(() => null) : null;
+    const history = series?.candles.length ? {
+      ...series, kind: "candles", points: series.candles.map(bar => ({ at: bar.at, value: bar.close })),
+    } : await queryMarketHistory(id, range);
     // Keep the saved series when the provider returns fewer observations without advancing it.
     if (saved && (history.retainedAt || !history.points.length ||
         (history.coverage.observedTo <= saved.history.coverage.observedTo &&
@@ -101,10 +106,13 @@ export default {
     const { pathname, searchParams } = new URL(request.url);
     if (pathname === "/mcp") {
       return handleMcpRequest(request, {
-        marketData: async () => (await marketData(request, context)).json(),
+        marketData: async () => (await marketData(request, context, env)).json(),
         marketHistory: async (id, range) => (await marketHistory(request, context,
-          new URLSearchParams({ id, range }))).json(),
+          new URLSearchParams({ id, range }), env)).json(),
         queryTendiesPool,
+        equityProviderEnabled: massiveEnabled(env),
+        equityCandles: (id, range, interval) => queryMassiveCandles(id, range, env.MASSIVE_API_KEY, Date.now(), interval)
+          .catch(() => ({})),
         discoveryNews: async () => (await discoveryNews(request, context)).json(),
         companyNews: async id => (await companyNews(request, context, id)).json(),
       });
@@ -119,10 +127,10 @@ export default {
 
     if (["/api/market-data", "/api/history", "/api/company-news", "/api/news-discovery"].includes(pathname)) {
       const result = pathname === "/api/history"
-        ? marketHistory(request, context, searchParams)
+        ? marketHistory(request, context, searchParams, env)
         : pathname === "/api/company-news" ? companyNews(request, context, searchParams.get("id"))
           : pathname === "/api/news-discovery" ? discoveryNews(request, context)
-          : marketData(request, context);
+          : marketData(request, context, env);
       return result.then(response => request.method === "HEAD"
         ? new Response(null, { status: response.status, headers: response.headers }) : response);
     }

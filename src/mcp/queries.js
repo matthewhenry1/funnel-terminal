@@ -1,3 +1,4 @@
+import { massiveSource } from "../market/massive-equities.js";
 import { discoveryPublisherId, discoverySourceUrl } from "../market/news-discovery.js";
 import { hasCompanyNews } from "../market/company-news.js";
 import { wireChannel } from "../market/wire-channels.js";
@@ -41,10 +42,10 @@ export const resourceUris = {
   history: (id, range) => `market://history/${id}/${range}`,
 };
 
-export function findInstrument(id) {
+export function findInstrument(id, equityProviderEnabled = false) {
   const instrument = byId.get(id);
   if (!instrument) throw new Error("Unknown instrument: " + id);
-  return instrument;
+  return equityProviderEnabled && instrument.group === "equity" ? { ...instrument, connected: true } : instrument;
 }
 
 function missingQuote(id, reason, source = null) {
@@ -59,12 +60,13 @@ function permittedQuote(candidate) {
   if (candidate.id === tendies.id) {
     return candidate.source === poolSource && candidate.reference?.chainId === 4663;
   }
+  if (candidate.source === massiveSource) return byId.get(candidate.id)?.group === "equity";
   if (governmentRateSources[candidate.id]) return governmentRateSources[candidate.id].includes(candidate.source);
   return candidate.source?.startsWith("Chainlink") && Object.hasOwn(sourceDirectory, candidate.reference?.chainId);
 }
 
-function projectQuote(id, candidate, reason = "source_unavailable") {
-  const instrument = findInstrument(id);
+function projectQuote(id, candidate, reason = "source_unavailable", equityProviderEnabled) {
+  const instrument = findInstrument(id, equityProviderEnabled);
   if (!instrument.connected) return missingQuote(id, "source_not_connected");
   if (!candidate || candidate.state !== "available") {
     return missingQuote(id, reason, liveSources[id] === "DEX Screener" ? poolSource : liveSources[id]);
@@ -133,6 +135,8 @@ async function revision(value) {
 }
 
 export function createQueries(services) {
+  const instrumentFor = id => findInstrument(id, services.equityProviderEnabled);
+  const instrumentsWithCoverage = catalogs.map(item => instrumentFor(item.id));
   let snapshot;
   let chainQuote;
   const readMarket = () => snapshot ??= Promise.resolve().then(services.marketData).then(data => {
@@ -144,8 +148,8 @@ export function createQueries(services) {
 
   const readQuotes = async ids => {
     const requested = [...new Set(ids)];
-    requested.forEach(findInstrument);
-    if (requested.every(id => !findInstrument(id).connected)) return requested.map(id => missingQuote(id, "source_not_connected"));
+    requested.forEach(id => instrumentFor(id));
+    if (requested.every(id => !instrumentFor(id).connected)) return requested.map(id => missingQuote(id, "source_not_connected"));
     const data = await readMarket();
     return Promise.all(requested.map(async id => {
       let candidate = data.quotes.find(item => item.id === id);
@@ -154,7 +158,7 @@ export function createQueries(services) {
         chainQuote ??= Promise.resolve().then(services.queryTendiesPool).catch(() => null);
         candidate = await chainQuote;
       }
-      return projectQuote(id, candidate, id === tendies.id ? "onchain_quote_unavailable" : "source_unavailable");
+      return projectQuote(id, candidate, id === tendies.id ? "onchain_quote_unavailable" : "source_unavailable", services.equityProviderEnabled);
     }));
   };
 
@@ -183,7 +187,7 @@ export function createQueries(services) {
   return {
     search: ({ query = "", group, connectedOnly = false, limit = 20 }) => {
       const match = query.trim().toLowerCase();
-      const results = catalogs.filter(item => (!group || item.group === group) && (!connectedOnly || item.connected) &&
+      const results = instrumentsWithCoverage.filter(item => (!group || item.group === group) && (!connectedOnly || item.connected) &&
         (!match || item.id.toLowerCase().includes(match) || item.name.toLowerCase().includes(match)));
       results.sort((a, b) => Number(b.id.toLowerCase() === match) - Number(a.id.toLowerCase() === match));
       return { instruments: results.slice(0, limit) };
@@ -191,20 +195,21 @@ export function createQueries(services) {
     overview: async ({ trackedIds = watchlist } = {}) => {
       const ids = [...new Set([...macros, ...trackedIds])];
       const [quotes, wire] = await Promise.all([readQuotes(ids), readWire()]);
-      const snapshot = { simulated: false, asOf: commonAsOf(quotes, wire), instruments: ids.map(findInstrument), quotes, wire };
+      const snapshot = { simulated: false, asOf: commonAsOf(quotes, wire), instruments: ids.map(instrumentFor), quotes, wire };
       return { ...snapshot, revision: await revision(snapshot) };
     },
     quotes: async (ids = catalogs.map(item => item.id)) => ({ quotes: await readQuotes(ids) }),
     wire: readWire,
     history: async (id, range) => {
-      const instrument = findInstrument(id);
+      const instrument = instrumentFor(id);
       if (!instrument.connected) return {
         id, range, state: "unavailable", kind: null, unit: instrument.unit, source: null, points: [],
         coverage: { requestedFrom: null, requestedTo: Date.now(), observedFrom: null, observedTo: null },
         emptyReason: "source_not_connected",
       };
       const series = await services.marketHistory(id, range);
-      const permitted = series.state === "unavailable" || (
+      const permitted = series.state === "unavailable" ||
+        (series.kind === "candles" && series.source === massiveSource && instrument.group === "equity") || (
         id === tendies.id ? series.source === poolSource && series.kind === "swap" :
           series.kind === "daily" ? governmentRateSources[id]?.includes(series.source) :
             series.kind === "oracle" && series.source?.startsWith("Chainlink")
@@ -218,8 +223,16 @@ export function createQueries(services) {
         points, retainedAt, emptyReason, coverage } = series;
       return { id: resultId, range: resultRange, kind, state, unit, source, sourceUrl, points, retainedAt, emptyReason, coverage };
     },
-    candles: ({ id, range, interval }) => {
-      findInstrument(id);
+    candles: async ({ id, range, interval }) => {
+      const instrument = instrumentFor(id);
+      if (instrument.group === "equity" && services.equityProviderEnabled) {
+        const series = interval ? await services.equityCandles(id, range, interval) :
+          await services.marketHistory(id, range);
+        if (series.source === massiveSource) {
+          const { state, adjustedForSplits, source, sourceUrl, unit, coverage, candles } = series;
+          return { id, range, interval: series.interval, state, adjustedForSplits, source, sourceUrl, unit, coverage, candles };
+        }
+      }
       return { id, range, interval: interval ?? null, state: "unavailable", candles: [],
         reason: "ohlc_feed_not_connected", historyTool: "get_history" };
     },

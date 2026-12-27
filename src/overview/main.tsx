@@ -97,7 +97,9 @@ type History = {
   id: string;
   range: ChartRange;
   state: "available" | "partial" | "unavailable";
-  kind: "oracle" | "daily" | "swap" | null;
+  kind: "oracle" | "daily" | "swap" | "candles" | null;
+  candles?: { at: number; open: number; high: number; low: number; close: number; volume: number }[];
+  interval?: string;
   unit: string;
   source: string | null;
   sourceUrl?: string;
@@ -133,7 +135,7 @@ function savedHistory(id: string, range: ChartRange | null, unit: string): Histo
 function Chart({ quote }: { quote: Quote }) {
   const isTendies = quote.id === tendies.id;
   const daily = dailyHistory.has(quote.id);
-  const supported = Object.hasOwn(providers, quote.id);
+  const supported = Object.hasOwn(providers, quote.id) || quote.source === "Massive";
   const [range, setRange] = useState<ChartRange | null>(() => supported ? daily ? "1M" : "1W" : null);
   const unit = isTendies ? "WETH" : quote.unit;
   const [history, setHistory] = useState<History | "error" | null>(() => savedHistory(quote.id, range, unit));
@@ -233,7 +235,8 @@ function Chart({ quote }: { quote: Quote }) {
       refreshing && current?.points.length ? "Saved history" :
         current?.state === "partial" ? "Partial history" : null;
   const canRetry = !refreshing && (unavailable || refreshFailed);
-  const basis = current?.kind === "swap" ? "Pool price after sampled swaps, in WETH per TENDIES." :
+  const basis = current?.kind === "candles" ? "Split-adjusted trade bars. May include extended-hours trading." :
+    current?.kind === "swap" ? "Pool price after sampled swaps, in WETH per TENDIES." :
     current?.kind === "oracle" ? "Sampled reference-price updates from the active Chainlink feed phase." :
       current?.kind === "daily" && range === "ALL" ? "Published daily observations sampled to retain highs and lows." :
         current?.kind === "daily" ? "Published daily observations." : null;
@@ -279,7 +282,7 @@ function Chart({ quote }: { quote: Quote }) {
       </div>
     </div>}
     <div className="chart-viewport" key={preview ? "preview" : range ?? "recent"}>
-      {points.length > 0 ? <HistoryPlot points={points} daily={daily}
+      {points.length > 0 ? <HistoryPlot points={points} candles={current?.candles} daily={daily || current?.interval === "1d" || current?.interval === "1mo"}
         unit={chartUnit === "%" ? "" : " " + chartUnit} formatPrice={formatPrice}
         formatTime={daily ? date.format : dateStamp}/> :
         <div className={loading ? "empty chart-empty chart-loading" : "empty chart-empty"} role="status">
@@ -475,6 +478,10 @@ function App() {
               <p>{disclosure.basis === "funding_post_money" ? "Post-money funding valuation" : "Implied employee tender valuation"}</p>
               <p className="muted">{disclosure.company} disclosure · <time dateTime={disclosure.publishedOn}>
                 {date.format(new Date(disclosure.publishedOn))}</time></p>
+              {disclosure.pricingSources.length > 0 && <div className="private-pricing">
+                <h3>Private share pricing</h3>
+                {disclosure.pricingSources.map(source => <a key={source.url} href={source.url}>{source.name}</a>)}
+              </div>}
             </div> : quote.state === "unconnected" ? <p className="instrument-no-feed" role="status">
               Price and chart feed unavailable.
             </p> : <>

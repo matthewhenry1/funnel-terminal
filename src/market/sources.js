@@ -1,3 +1,4 @@
+import { massiveEquityIds, massiveSource, queryMassiveQuotes } from "./massive-equities.js";
 import { tendies } from "./instruments.js";
 import { wtiQuote, wtiSource } from "./macro.js";
 import { queryOfficialWire } from "./wire.js";
@@ -160,11 +161,26 @@ export async function queryInstrumentQuote(id) {
   return null;
 }
 
-export async function queryMarketData() {
+async function equityQuotesFor(key) {
+  if (!key) return queryEquityReferences();
+  const quotes = await queryMassiveQuotes(key).catch(() => []);
+  const received = new Set(quotes.map(item => item.id));
+  const missingReferences = equityReferenceIds.filter(id => id !== "XAU" && !received.has(id));
+  const fallback = await queryEquityReferences([...missingReferences, "XAU"]);
+  const covered = new Set([...received, ...fallback.map(item => item.id)]);
+  const anthropic = covered.has("ANT") ? [] : [
+    await loadQuote({ id: "ANT", source: equityReferenceSource, load: queryAnthropicReference }),
+  ];
+  return [...quotes, ...fallback, ...anthropic,
+    ...massiveEquityIds.filter(id => id !== "ANT" && !covered.has(id))
+      .map(id => ({ id, source: massiveSource, state: "unavailable" }))];
+}
+
+export async function queryMarketData(equityKey) {
   const [individualQuotes, cryptoQuotes, equityQuotes, wire] = await Promise.all([
-    Promise.all(quoteSources.map(loadQuote)),
+    Promise.all(quoteSources.filter(source => !equityKey || source.id !== "ANT").map(loadQuote)),
     queryCryptoQuotes().catch(() => cryptoIds.map(id => ({ id, source: cryptoSource, state: "unavailable" }))),
-    queryEquityReferences(),
+    equityQuotesFor(equityKey),
     queryOfficialWire(),
   ]);
   return { simulated: false, quotes: [...individualQuotes, ...cryptoQuotes, ...equityQuotes], wire };
