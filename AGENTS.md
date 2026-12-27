@@ -122,7 +122,7 @@ Defer market-wide screening, wallet intelligence, liquidation tracking, derivati
 ## Engineering workflow
 
 - Respect the requested scope. A discussion of product direction or a documentation change does not authorize starting the next milestone.
-- Intended Mac checkout is `/Users/matthenry/code/funnel-terminal`. Use the actual checkout in remote environments.
+- Use repository-relative paths. Keep device-specific details out of tracked files and commit messages.
 - Use native Git operations. Inspect branch, status, remotes and diff before changes. Preserve unrelated work, stage explicit paths, check the staged diff and make focused commits. Rewrite shared history only on explicit instruction and check the remote head first.
 - Use Cloudflare `cf` exclusively with `cloudflare.config.ts`. No Wrangler. Verify the account with `cf auth whoami` before account operations. Keep credentials, local environment files and generated output out of Git.
 - Run applicable checks for each change. For UI work test desktop, mobile, keyboard interaction and both color schemes. Report local tests, GitHub publication and Cloudflare deployment separately.
