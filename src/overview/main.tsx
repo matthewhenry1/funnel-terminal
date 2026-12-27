@@ -178,7 +178,7 @@ function ChartSource({ children }: { children: ReactNode }) {
   </details>;
 }
 
-function Chart({ quote }: { quote: Quote }) {
+function Chart({ quote, showListedHistory }: { quote: Quote; showListedHistory?: () => void }) {
   const isTendies = quote.id === tendies.id;
   const daily = dailyHistory.has(quote.id);
   const supported = Object.hasOwn(providers, quote.id) || quote.source === "Massive";
@@ -307,6 +307,9 @@ function Chart({ quote }: { quote: Quote }) {
             {date.format(coverage.observedFrom)}{coverage.observedTo !== coverage.observedFrom && " – " + date.format(coverage.observedTo)}
           </dd></div>}
           {current?.retainedAt && <div><dt>Stored through</dt><dd>{dateStamp(current.retainedAt)}</dd></div>}
+          {showListedHistory && <div><dt>Chart view</dt><dd>
+            <button type="button" onClick={showListedHistory}>Exchange history</button>
+          </dd></div>}
           <div><dt>Chart library</dt><dd>TradingView Lightweight Charts™ · Copyright © 2025 TradingView, Inc.</dd></div>
         </ChartSource>
       </div>
@@ -341,16 +344,19 @@ function Sparkline({ quote }: { quote: Quote }) {
 }
 
 const widgetPeriods = { "1D": "1d|1", "1W": "1w|15", "1M": "1m|30", ALL: "all|1M" };
-const widgetUrl = "https://www.tradingview.com/symbols/NYSE-NET/";
+const listedSymbols: Record<string, string> = {
+  AAPL: "NASDAQ:AAPL", AMZN: "NASDAQ:AMZN", GOOGL: "NASDAQ:GOOGL", META: "NASDAQ:META",
+  MSFT: "NASDAQ:MSFT", NVDA: "NASDAQ:NVDA", TSLA: "NASDAQ:TSLA", NET: "NYSE:NET",
+};
 
-function TradingViewFrame({ src, dark }: { src: string; dark: boolean }) {
+function TradingViewFrame({ src, dark, label }: { src: string; dark: boolean; label: string }) {
   const [ready, setReady] = useState(false);
   const reveal = useRef<number>(0);
   useEffect(() => () => window.clearTimeout(reveal.current), []);
 
   return <div className="chart-body external-chart-slot" aria-busy={!ready}>
-    {!ready && <div className="chart-placeholder" role="status">Loading NYSE history…</div>}
-    <iframe className="external-chart" title="Cloudflare NYSE price history on TradingView"
+    {!ready && <div className="chart-placeholder" role="status">Loading exchange history…</div>}
+    <iframe className="external-chart" title={label}
       style={{ colorScheme: dark ? "dark" : "light" }} src={src} data-ready={ready}
       onLoad={() => {
         window.clearTimeout(reveal.current);
@@ -359,7 +365,8 @@ function TradingViewFrame({ src, dark }: { src: string; dark: boolean }) {
   </div>;
 }
 
-function CloudflareChart({ quote, theme }: { quote: Quote; theme: string }) {
+function ListedChart({ quote, symbol, theme }: { quote: Quote; symbol: string; theme: string }) {
+  const [reference, setReference] = useState(false);
   const [range, setRange] = useState<ChartRange>("1W");
   const [dark, setDark] = useState(() => window.matchMedia("(prefers-color-scheme: dark)").matches);
   useEffect(() => {
@@ -369,8 +376,10 @@ function CloudflareChart({ quote, theme }: { quote: Quote; theme: string }) {
     return () => system.removeEventListener("change", update);
   }, []);
   const darkChart = theme === "dark" || (theme === "system" && dark);
+  const exchange = symbol.startsWith("NASDAQ:") ? "Nasdaq" : "NYSE";
+  const widgetUrl = "https://www.tradingview.com/symbols/" + symbol.replace(":", "-") + "/";
   const options = {
-    symbols: [["Cloudflare", "NYSE:NET"]],
+    symbols: [[quote.name, symbol]],
     dateRanges: [widgetPeriods[range]],
     width: "100%", height: "100%", locale: "en", chartOnly: true, noTimeScale: false,
     isTransparent: false, hideDateRanges: true, chartType: "line",
@@ -380,22 +389,30 @@ function CloudflareChart({ quote, theme }: { quote: Quote; theme: string }) {
     fontColor: darkChart ? "#b9c3d6" : "#535f74",
     gridLineColor: darkChart ? "#343e4f" : "#e9edf4",
   };
+  if (reference) return <Chart quote={quote} showListedHistory={() => setReference(false)}/>;
+  const reportedClose = quote.source === publishedCloseSource;
   return <div className="chart">
     <div className="chart-toolbar">
-      <span className="chart-status">NYSE history</span>
+      <span className="chart-status">{exchange} history</span>
       <div className="chart-actions">
         <ChartRanges range={range} ranges={chartRanges} onSelect={next => next && setRange(next)}/>
         <ChartSource>
-          <div><dt>Quote</dt><dd><a href={quote.sourceUrl}>Reported close</a></dd></div>
+          {quote.source && <div><dt>Quote provider</dt><dd>{reportedClose ?
+            <a href={quote.sourceUrl}>Reported close</a> : quote.source}</dd></div>}
+          {quote.observation && <div><dt>Quote time</dt><dd>{observationLabel(quote)}</dd></div>}
           <div><dt>History</dt><dd><a href={widgetUrl}>TradingView</a> · Delayed</dd></div>
+          {!reportedClose && <div><dt>Chart view</dt><dd>
+            <button type="button" onClick={() => setReference(true)}>Reference history</button>
+          </dd></div>}
         </ChartSource>
       </div>
     </div>
     <div className="chart-viewport">
-      <div className="chart-readout"><strong>{value(quote)} USD</strong><span>
+      <div className="chart-readout">{reportedClose ? <><strong>{value(quote)} USD</strong><span>
         {quote.observation?.observedAt != null ? "Close · " + date.format(quote.observation.observedAt) : "Reported close"}
-      </span></div>
+      </span></> : <span>Delayed · TradingView</span>}</div>
       <TradingViewFrame key={range + ":" + darkChart} dark={darkChart}
+        label={quote.name + " " + exchange + " price history on TradingView"}
         src={"https://www.tradingview-widget.com/embed-widget/symbol-overview/?locale=en#" +
           encodeURIComponent(JSON.stringify(options))}/>
       <div className="external-chart-credit"><a href={widgetUrl}>Chart by TradingView</a></div>
@@ -641,7 +658,9 @@ function App() {
                 <dd>{quote.market?.volume24h == null ? "—" : usd.format(quote.market.volume24h)}</dd></div>
               <div className="contract-detail"><dt>Contract</dt><dd><code>{tendies.contract}</code></dd></div>
             </dl>}
-            {reportedClose ? <CloudflareChart quote={quote} theme={theme}/> : <Chart quote={quote}/>}
+            {listedSymbols[quote.id] && quote.source !== "Massive"
+              ? <ListedChart quote={quote} symbol={listedSymbols[quote.id]} theme={theme}/>
+              : <Chart quote={quote}/>}
 
             </>}
             {hasCompanyNews(quote.id) && <CompanyNews id={quote.id}/>}
