@@ -212,8 +212,15 @@ test("licensed equities surface NET with provider close comparisons and split-ad
     assert.equal(url.searchParams.has("apiKey"), false);
     if (url.pathname.includes("/snapshot/")) {
       assert.match(url.searchParams.get("tickers"), /\bNET\b/);
+      assert.ok(!url.searchParams.get("tickers").split(",").includes("ANT"));
       return Response.json({ status: "DELAYED", tickers: [
         { ticker: "NET", min: { t: barAt, c: 220 }, prevDay: { c: 200 } },
+      ] });
+    }
+    if (url.pathname.includes("/range/1/day/")) {
+      if (!url.pathname.includes("/NET/")) return Response.json({ status: "OK", results: [] });
+      return Response.json({ status: "OK", results: [
+        { t: barAt - 86_400_000, c: 200 }, { t: barAt, c: 220 },
       ] });
     }
     assert.match(url.pathname, /\/v2\/aggs\/ticker\/NET\/range\/5\/minute\//);
@@ -228,7 +235,8 @@ test("licensed equities surface NET with provider close comparisons and split-ad
   const net = market.quotes.find(quote => quote.id === "NET");
   assert.equal(net.value, 220);
   assert.equal(net.source, "Massive");
-  assert.equal(net.observation.freshness, "delayed");
+  assert.equal(net.observation.freshness, "daily");
+  assert.equal(net.comparison, "Regular-session bar closes");
   assert.ok(Math.abs(net.change - 10) < 1e-10);
   const history = await (await request("/api/history?id=NET&range=1D")).json();
   assert.equal(history.kind, "candles");

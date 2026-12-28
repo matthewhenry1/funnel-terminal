@@ -1,7 +1,7 @@
 import { instruments } from "./instruments.js";
 
 export const massiveSource = "Massive";
-export const massiveEquityIds = instruments.filter(item => item.group === "equity").map(item => item.id);
+export const massiveEquityIds = instruments.filter(item => item.group === "equity" && item.id !== "ANT").map(item => item.id);
 const sourceUrl = "https://massive.com/docs/rest/stocks/overview";
 const day = 86_400_000;
 const intervals = { "1m": [1, "minute"], "5m": [5, "minute"], "30m": [30, "minute"],
@@ -9,6 +9,9 @@ const intervals = { "1m": [1, "minute"], "5m": [5, "minute"], "30m": [30, "minut
 const defaults = { "1D": "5m", "1W": "30m", "1M": "1h", ALL: "1mo" };
 const sessionDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York",
   year: "numeric", month: "2-digit", day: "2-digit" });
+const sessionClock = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
 
 export function massiveEnabled(env) {
   return typeof env?.MASSIVE_API_KEY === "string" && env.MASSIVE_API_KEY.length > 0;
@@ -31,14 +34,17 @@ function positive(value) {
 }
 
 export async function queryMassiveQuotes(key, now = Date.now()) {
-  const data = await read("/v2/snapshot/locale/us/markets/stocks/tickers", key, { tickers: massiveEquityIds.join(",") });
+  const data = await read("/v2/snapshot/locale/us/markets/stocks/tickers", key, { tickers: massiveEquityIds.join(",") })
+    .catch(() => ({}));
+  const tradingDate = at => sessionDate.format(at + (sessionClock.format(at) >= "21:00" ? 6 * 3_600_000 : 0));
   const snapshots = (data.tickers ?? []).flatMap(row => {
     const tradeAt = Math.floor((row.lastTrade?.t ?? 0) / 1_000_000);
     const lastTrade = positive(row.lastTrade?.p) && tradeAt > 0 && tradeAt <= now;
     const value = lastTrade ? row.lastTrade.p : row.min?.c;
     const observedAt = lastTrade ? tradeAt : row.min?.t;
     if (!massiveEquityIds.includes(row.ticker) || !positive(value) ||
-        !Number.isSafeInteger(observedAt) || observedAt <= 0 || observedAt > now) return [];
+        !Number.isSafeInteger(observedAt) || observedAt <= 0 || observedAt > now ||
+        tradingDate(observedAt) !== tradingDate(now)) return [];
     const previous = row.prevDay?.c;
     return [{
       id: row.ticker, source: massiveSource, sourceUrl, state: "available", unit: "USD",
@@ -49,15 +55,28 @@ export async function queryMassiveQuotes(key, now = Date.now()) {
     }];
   });
   const received = new Set(snapshots.map(quote => quote.id));
+  const to = sessionDate.format(sessionClock.format(now) >= "20:15" ? now : now - day);
+  const from = sessionDate.format(now - 8 * day);
   const recentCloses = await Promise.all(massiveEquityIds.filter(id => !received.has(id)).map(async id => {
-    const previous = await read(`/v2/aggs/ticker/${id}/prev`, key, { adjusted: "true" }).catch(() => null);
-    const bar = previous?.results?.[0];
-    if (!positive(bar?.c) || !Number.isSafeInteger(bar.t) || bar.t <= 0 || bar.t > now) return null;
+    const daily = await read(`/v2/aggs/ticker/${id}/range/1/day/${from}/${to}`, key, { adjusted: "true", sort: "asc" })
+      .catch(() => null);
+    const bars = new Map();
+    for (const bar of daily?.results ?? []) {
+      if (positive(bar.c) && Number.isSafeInteger(bar.t) && bar.t > 0 && bar.t <= now &&
+          tradingDate(bar.t) >= from && tradingDate(bar.t) <= to) bars.set(tradingDate(bar.t), bar);
+    }
+    const points = [...bars.values()].sort((a, b) => a.t - b.t).map(bar => ({ at: bar.t, value: bar.c }));
+    const latest = points.at(-1);
+    if (!latest) return null;
+    const previous = points.at(-2);
     return {
-      id, source: massiveSource, sourceUrl, state: "available", unit: "USD", value: bar.c,
-      change: null, changeUnit: "%", comparison: "Previous session close",
-      points: [{ at: bar.t, value: bar.c }], observation: {
-        source: massiveSource, observedAt: bar.t, retrievedAt: now, freshness: "daily", isStale: now - bar.t > 4 * day,
+      id, source: massiveSource, sourceUrl, state: "available", unit: "USD", value: latest.value,
+      change: previous ? (latest.value / previous.value - 1) * 100 : null,
+      changeUnit: "%", comparison: "Regular-session bar closes",
+      comparisonWindow: previous ? { from: previous.at, to: latest.at } : null,
+      sessionDate: tradingDate(latest.at),
+      points, observation: {
+        source: massiveSource, observedAt: latest.at, retrievedAt: now, freshness: "daily", isStale: now - latest.at > 5 * day,
       },
     };
   }));

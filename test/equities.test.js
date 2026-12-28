@@ -30,7 +30,7 @@ test("BNB references cover all exact stocks and gold, preserving actual rounds a
   const byId = Object.fromEntries(quotes.map(quote => [quote.id, quote]));
   assert.equal(byId.AAPL.source, equityReferenceSource);
   assert.equal(byId.AAPL.change, 25);
-  assert.equal(byId.AAPL.comparison, "Previous oracle update");
+  assert.equal(byId.AAPL.comparison, "Last oracle price move");
   assert.equal(byId.AAPL.observation.observedAt, now - 1000);
   assert.equal(byId.AAPL.reference.chainId, 56);
   assert.deepEqual(byId.AAPL.points.map(point => point.value), [150, 152, 160, 200]);
@@ -55,4 +55,28 @@ test("reference source falls back for an unavailable RPC and keeps latest when h
   assert.equal(quote.state, "available");
   assert.equal(quote.change, null);
   assert.deepEqual(quote.points, [{ at: now - 2000, value: 200 }]);
+});
+
+test("listed equity compares the last verified move through holiday heartbeat updates", async t => {
+  t.mock.method(Date, "now", () => now);
+  const round = phase + 50n;
+  t.mock.method(globalThis, "fetch", async (_, options) => {
+    const requests = JSON.parse(options.body);
+    return Response.json(requests.map(({ id }) => {
+      if (id.endsWith(":decimals")) return { id, result: "0x" + word(8) };
+      const offset = Number(id.split(":")[1] ?? 0);
+      // Data has three repeat rounds after the value change. The prior price is
+      // in a deeper round and must still be adjacent to the move itself.
+      const result = sample(round - BigInt(offset), offset >= 4 ? 200 : 205, 600 + offset * 86_400);
+      return { id, result };
+    }));
+  });
+  const [quote] = await queryEquityReferences(["TSLA"]);
+  assert.equal(quote.observation.observedAt, now - 600_000);
+  assert.equal(quote.value, 205);
+  assert.ok(Math.abs(quote.change - 2.5) < 1e-10);
+  assert.deepEqual(quote.comparisonWindow, {
+    from: now - (600 + 4 * 86_400) * 1000,
+    to: now - (600 + 3 * 86_400) * 1000,
+  });
 });

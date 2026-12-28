@@ -79,6 +79,8 @@ function projectQuote(id, candidate, reason = "source_unavailable", equityProvid
     sourceUrl: candidate.sourceUrl ?? sourceDirectory[candidate.reference?.chainId] ?? null,
     value: candidate.value, change: candidate.change ?? null, changeUnit: candidate.changeUnit ?? null,
     comparison: candidate.comparison ?? null, points: candidate.points ?? [],
+    ...(candidate.comparisonWindow !== undefined && { comparisonWindow: candidate.comparisonWindow }),
+    ...(candidate.sessionDate && { sessionDate: candidate.sessionDate }),
     observation: candidate.observation, reference: candidate.reference ?? null, market: candidate.market ?? null,
   };
 }
@@ -244,8 +246,8 @@ export function createQueries(services) {
       const groups = new Map();
       const excluded = [];
       for (const quote of quotes) {
-        const from = quote.points.at(-2)?.at;
-        const to = quote.observation?.observedAt;
+        const from = quote.comparisonWindow?.from ?? quote.points.at(-2)?.at;
+        const to = quote.comparisonWindow?.to ?? quote.observation?.observedAt;
         if (quote.state !== "available" || quote.observation.isStale || !Number.isFinite(quote.change) ||
           !Number.isFinite(from) || !Number.isFinite(to) || from >= to || !quote.comparison || !quote.changeUnit) {
           excluded.push({ id: quote.id, reason: quote.state !== "available" ? quote.reason :

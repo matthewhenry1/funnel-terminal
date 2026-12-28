@@ -385,6 +385,7 @@ main {
 .quote-meta { margin-top: 5px; color: var(--muted); font-size: 12px; line-height: 16px; }
 .quote-meta a { color: inherit; text-underline-offset: .18em; }
 .missing-comparison { color: var(--muted); text-decoration: none; }
+.watchlist-move-date { display: block; color: var(--muted); font-size: 0.75em; font-weight: 400; }
 .chart { margin-top: 17px; color: var(--chart-ink); }
 .chart-toolbar {
   display: grid;

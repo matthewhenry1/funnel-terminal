@@ -37,6 +37,8 @@ type Quote = {
   shareMark?: typeof privatePricing.sharePrices[number];
   id: string; name: string; group: string; unit: string;
   value: number | null; change: number | null; changeUnit: string; comparison: string;
+  comparisonWindow?: { from: number; to: number } | null;
+  sessionDate?: string;
   points: { at: number; value: number }[];
   observation: { source: string; observedAt: number | null; freshness: string; isStale: boolean; retrievedAt?: number | null } | null;
   state?: "available" | "unavailable" | "no-market" | "loading" | "unconnected";
@@ -45,7 +47,8 @@ type Quote = {
   market?: Market;
 };
 type LiveQuote = Pick<Quote, "id" | "state" | "source"> & Partial<Pick<Quote,
-  "value" | "change" | "changeUnit" | "comparison" | "points" | "observation" | "market" | "sourceUrl">>;
+  "value" | "change" | "changeUnit" | "comparison" | "comparisonWindow" | "sessionDate" |
+  "points" | "observation" | "market" | "sourceUrl">>;
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const tokenPrice = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 6 });
 const number = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -71,7 +74,7 @@ function observationLabel(quote: Quote, compact = false) {
   if (!observed) return null;
   const formatDate = compact ? shortDate.format : date.format;
   if (observed.observedAt !== null) {
-    const day = formatDate(observed.observedAt);
+    const day = formatDate(quote.sessionDate ? Date.parse(quote.sessionDate) : observed.observedAt);
     if (observed.freshness === "daily") return compact ? day : "As of " + day;
     return (compact ? "" : "Observed ") + day + " · " + time(observed.observedAt) + " UTC";
   }
@@ -82,6 +85,7 @@ function observationLabel(quote: Quote, compact = false) {
 function quoteMetadata(quote: Quote, compact = false) {
   return [
     !compact && quote.source === publishedCloseSource && quote.value !== null ? "Reported close" : null,
+    !compact && quote.source === "Chainlink equity reference" && quote.value !== null ? "Chainlink reference" : null,
     quoteStatus(quote), observationLabel(quote, compact),
   ].filter(Boolean).join(" · ");
 }
@@ -104,6 +108,23 @@ function Change({ quote }: { quote: Quote }) {
   const digits = changeUnit === "bp" ? 0 : 2;
   return <span className={change >= 0 ? "up" : "down"}>
     {change >= 0 ? "+" : "−"}{Math.abs(change).toFixed(digits)}{changeUnit === "bp" ? " bp" : "%"}
+  </span>;
+}
+
+function WatchlistChange({ quote }: { quote: Quote }) {
+  if (quote.change === null) return <Change quote={quote}/>;
+  const end = quote.comparisonWindow?.to ?? quote.observation?.observedAt;
+  const dated = end != null && (quote.observation?.isStale || Date.now() - end > 86_400_000);
+  const kind = quote.source === "Chainlink equity reference" ? "Ref" :
+    quote.observation?.freshness === "daily" ? "Close" : null;
+  const tooltip = [quote.comparison, end != null ? dateStamp(end) : null,
+    quote.sessionDate && "Session " + quote.sessionDate, quote.source].filter(Boolean).join(" · ");
+  return <span title={tooltip}>
+    <Change quote={quote}/>
+    {dated && <small className="watchlist-move-date">
+      {kind && kind + " · "}{shortDate.format(quote.sessionDate ? Date.parse(quote.sessionDate) : end)}
+    </small>}
+    {tooltip && <span className="visually-hidden"> · {tooltip}</span>}
   </span>;
 }
 
@@ -595,7 +616,7 @@ function App() {
             if (entry.change === null && last?.change != null && entry.observation &&
                 last.observation?.observedAt === entry.observation.observedAt && last.value === entry.value &&
                 last.source === entry.source && last.comparison === entry.comparison) {
-              return { ...entry, change: last.change, points: last.points };
+              return { ...entry, change: last.change, comparisonWindow: last.comparisonWindow, points: last.points };
             }
             return entry;
           }));
@@ -785,10 +806,7 @@ function App() {
             onSelect={(id, moveFocus) => moveFocus || !sidebarOpen ? focusInstrument(id) : setInstrument(id)}
             renderPrice={item => item.shareMark ? number.format(item.shareMark.sharePriceUsd) :
               item.disclosure ? valuationLabel(item.disclosure.valuationUsd) : value(item)}
-            renderChange={item => <span title={item.change !== null ? item.comparison : undefined}>
-              <Change quote={item}/>{item.change !== null && item.comparison &&
-                <span className="visually-hidden"> · {item.comparison}</span>}
-            </span>}
+            renderChange={item => <WatchlistChange quote={item}/>}
             renderTrend={item => <Sparkline quote={item}/>}/>
           </div>
           <aside className="sidebar" id="wire-panel" aria-label="Market context" tabIndex={-1}>

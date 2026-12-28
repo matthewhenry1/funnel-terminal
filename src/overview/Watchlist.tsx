@@ -141,7 +141,7 @@ export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, c
           <option value="all">All types</option>
           <option value="equity">Equities</option>
           <option value="crypto">Crypto</option>
-          <option value="private">Private marks</option>
+          <option value="private">Private</option>
         </select>
         <label>Sort <select aria-label="Sort" value={sort} onChange={event => {
           finishDrag();

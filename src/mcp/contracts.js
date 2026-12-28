@@ -34,6 +34,8 @@ export const quote = z.strictObject({
   id: z.string(), state: z.enum(["available", "unavailable", "no-market"]),
   source: z.string().nullable(), sourceUrl: z.string().nullable(), unit: z.string(),
   value: numberOrNull, change: numberOrNull, changeUnit: z.string().nullable(), comparison: z.string().nullable(),
+  comparisonWindow: z.strictObject({ from: epoch, to: epoch }).nullable().optional(),
+  sessionDate: z.iso.date().optional(),
   points: z.array(point), observation: observation.nullable(),
   reference: reference.nullable(), market: market.nullable(), reason: z.string().optional(),
 });

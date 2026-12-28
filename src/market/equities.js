@@ -22,6 +22,7 @@ const robinhoodRpc = "https://robinhood.rpc.pinax.network";
 const robinhoodFallback = "https://rpc.mainnet.chain.robinhood.com";
 const robinhoodSource = "https://reference-data-directory.vercel.app/feeds-robinhood-mainnet.json";
 const offsets = [1n, 2n, 3n];
+const lookback = [4n, 5n, 6n, 7n, 8n, 9n, 10n];
 const heartbeat = { equity: 86_400_000, gold: 600_000 };
 const buffer = 600_000;
 
@@ -60,13 +61,35 @@ function roundData(result, retrievedAt, decimals) {
   return { round, point: { at, value: Number(answer) / 10 ** decimals } };
 }
 
-function priorRequests(contract, id, round) {
-  return offsets.flatMap(offset => {
+function priorRequests(contract, id, round, selectedOffsets = offsets) {
+  return selectedOffsets.flatMap(offset => {
     const previous = round - offset;
     // A proxy's round ID includes its aggregator phase. Stop at the phase boundary.
     if (previous <= 0n || previous >> 64n !== round >> 64n || BigInt.asUintN(64, previous) === 0n) return [];
     return [call(contract, id + ":" + offset, "0x9a6fc8f5" + previous.toString(16).padStart(64, "0"))];
   });
+}
+
+// A heartbeat can republish an identical price on a closed session. Find the
+// last actual value transition, walking adjacent verified rounds only.
+function lastPriceMove(current, olderRounds) {
+  let newer = current;
+  for (const older of olderRounds) {
+    if (older.round !== newer.round - 1n) break;
+    if (older.point.value !== newer.point.value) return { from: older.point, to: newer.point };
+    newer = older;
+  }
+  return null;
+}
+
+function readPrior(id, current, history, retrievedAt, decimals, selectedOffsets) {
+  const prior = [];
+  for (const offset of selectedOffsets) {
+    const older = roundData(history.get(id + ":" + offset), retrievedAt, decimals);
+    if (older && older.round === current.round - offset &&
+        older.point.at < (prior.at(-1)?.point.at ?? current.point.at)) prior.push(older);
+  }
+  return prior;
 }
 
 export function queryEquityReferences(ids = equityReferenceIds, { includeComparison = true } = {}) {
@@ -87,17 +110,36 @@ async function queryReferences(ids, addresses, primary, fallback, chainId, inclu
     endpoint = fallback;
     return rpc(endpoint, requests).catch(() => new Map());
   });
+  const alternate = endpoint === primary ? fallback : primary;
+  const missingLatest = requests.filter(request => !results.has(request.id));
+  if (missingLatest.length && results.size) {
+    const recovered = await rpc(alternate, missingLatest).catch(() => new Map());
+    for (const [id, result] of recovered) results.set(id, result);
+  }
   const retrievedAt = Date.now();
   const decimals = new Map(ids.map(id => [id, precision(results.get(id + ":decimals"))]));
   const latest = new Map(ids.map(id => [id, roundData(results.get(id), retrievedAt, decimals.get(id))]));
   const historicalRequests = includeComparison
     ? [...latest].flatMap(([id, data]) => data ? priorRequests(addresses[id], id, data.round) : []) : [];
-  const history = historicalRequests.length ? await rpc(endpoint, historicalRequests).catch(() => new Map()) : new Map();
-  const missingHistory = historicalRequests.filter(request => !history.has(request.id));
-  if (missingHistory.length) {
-    const alternate = endpoint === primary ? fallback : primary;
-    const recovered = await rpc(alternate, missingHistory).catch(() => new Map());
+  const history = new Map();
+  async function readHistory(requests) {
+    if (!requests.length) return;
+    const results = await rpc(endpoint, requests).catch(() => new Map());
+    const missing = requests.filter(request => !results.has(request.id));
+    const recovered = missing.length ? await rpc(alternate, missing).catch(() => new Map()) : [];
+    for (const [id, result] of results) history.set(id, result);
     for (const [id, result] of recovered) history.set(id, result);
+  }
+  await readHistory(historicalRequests);
+  if (includeComparison && chainId === 56) {
+    const extra = [...latest].flatMap(([id, current]) => {
+      if (id === "XAU" || !current) return [];
+      const prior = readPrior(id, current, history, retrievedAt, decimals.get(id), offsets);
+      return prior.length === offsets.length && prior.every(round => round.point.value === current.point.value)
+        ? priorRequests(addresses[id], id, current.round, lookback) : [];
+    });
+    // Keep batched calls small enough for both public RPC providers.
+    for (let index = 0; index < extra.length; index += 24) await readHistory(extra.slice(index, index + 24));
   }
 
   return ids.map(id => {
@@ -105,17 +147,16 @@ async function queryReferences(ids, addresses, primary, fallback, chainId, inclu
     const source = gold ? goldReferenceSource : equityReferenceSource;
     const current = latest.get(id);
     if (!current) return { id, state: "unavailable", source };
-    const prior = [];
-    for (const offset of offsets) {
-      const older = roundData(history.get(id + ":" + offset), retrievedAt, decimals.get(id));
-      if (older && older.round === current.round - offset &&
-          older.point.at < (prior.at(-1)?.point.at ?? current.point.at)) prior.push(older);
-    }
+    const listed = chainId === 56 && !gold;
+    const prior = readPrior(id, current, history, retrievedAt, decimals.get(id), listed ? [...offsets, ...lookback] : offsets);
     const previous = prior[0]?.round === current.round - 1n ? prior[0].point : null;
+    const transition = listed ? lastPriceMove(current, prior) : previous && { from: previous, to: current.point };
+    const move = transition && (!listed || retrievedAt - transition.to.at <= 7 * 86_400_000) ? transition : null;
     return {
       id, state: "available", source, unit: gold ? "USD/oz" : "USD", value: current.point.value,
-      change: previous ? (current.point.value / previous.value - 1) * 100 : null,
-      changeUnit: "%", comparison: "Previous oracle update",
+      change: move ? (move.to.value / move.from.value - 1) * 100 : null,
+      changeUnit: "%", comparison: listed ? "Last oracle price move" : "Previous oracle update",
+      comparisonWindow: move ? { from: move.from.at, to: move.to.at } : null,
       points: [...prior.toReversed().map(round => round.point), current.point],
       observation: {
         source, observedAt: current.point.at, retrievedAt, freshness: "delayed",
