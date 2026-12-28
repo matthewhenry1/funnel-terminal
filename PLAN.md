@@ -10,7 +10,7 @@ Status — The deployed Overview displays source-backed observations. The determ
 
 Build a permissionless, read-only experience for people and MCP clients. Someone opening the page should be able to scan market observations and the latest reporting from selected publishers within five seconds. An MCP client should be able to query the same permitted source records and subscribe to changes without opening a browser.
 
-See the [Overview redesign plan](OVERVIEW-REDESIGN.md) for visual changes and review criteria. The [desktop header and watchlist design](DESIGN.md#interaction-and-review) defines the reference-movers ribbon and optional type filter.
+See the [Overview redesign plan](OVERVIEW-REDESIGN.md) for visual changes and review criteria. The [desktop header and watchlist design](DESIGN.md#interaction-and-review) defines the Movers ribbon and optional type filter.
 
 ## First milestone
 
@@ -64,7 +64,7 @@ Every observation carries `source`, `observedAt`, optional `publishedAt`, `fresh
 
 ## Event delivery
 
-The browser and MCP use shared market, history and Wire queries. The deployed read-only MCP endpoint gives modern clients bounded snapshot-change subscriptions. Reconnect by reading a fresh snapshot. The retained event log and browser streaming below are planned. Support polling upstream when a provider lacks streaming. Clients should be able to receive updates without repeatedly querying every instrument.
+The browser and MCP use shared market, history and Wire queries. The deployed read-only MCP endpoint gives modern clients bounded snapshot-change subscriptions. Reconnect by reading a fresh snapshot. The filing pilot implements a retained log and a replay cursor for NVDA and AAPL SEC current reports. Broader event coverage and browser streaming are planned. See the [filing event contract](src/mcp/README.md#filing-event-pilot). Support polling upstream when a provider lacks streaming. Clients should be able to receive updates without repeatedly querying every instrument.
 
 1. Normalize provider responses or replayed fixtures through adapters. Validate identity, units and observation time. Mark simulated data explicitly.
 2. Append accepted events with an event ID, topic, entity ID, schema version and ordered cursor. Deduplicate retries. Retain historical onchain records for future analysis and account for chain reorganizations.
@@ -88,6 +88,8 @@ The browser and MCP use shared market, history and Wire queries. The deployed re
 | `get_news` | Chronological records filtered by publisher, time or explicit source-provided categories and instrument IDs |
 | `get_token_launches` | Recent Robinhood Chain launches |
 | `get_token_activity` | Token trading, liquidity, buyer activity and volume changes |
+| `get_events` | Retained SEC 8-K and 8-K/A events after a cursor, filtered to requested pilot issuers |
+| `get_filing_snapshot` | Filing evidence at an optional ingestion cursor, with current collection coverage |
 
 Use shared service methods across UI and MCP. Accept explicit tracked IDs from clients instead of assuming access to browser storage. Validate inputs and return structured errors, partial availability and source metadata. Resource subscriptions complement these tools.
 

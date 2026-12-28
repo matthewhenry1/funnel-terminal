@@ -8,6 +8,16 @@ import { liveSources } from "./market/instruments.js";
 import { queryTendiesPool } from "./market/tendies.js";
 import { handleMcpRequest } from "./mcp/server.js";
 import { queryFreshCompanyValuations } from "./market/company-valuations.js";
+export { FilingLog } from "./events/filing-log.js";
+
+async function filingLog(env, path, body) {
+  const log = env.FILING_LOG.getByName("sec-filings-v1");
+  const response = await log.fetch("https://filing-log/" + path, {
+    method: "POST", body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error("Filing log unavailable");
+  return response.json();
+}
 
 function marketDataKey(request, env) {
   return new Request(new URL("/api/market-data?schema=15&equities=" + massiveEnabled(env), request.url));
@@ -131,10 +141,17 @@ async function companyValuations(request, context, companyId) {
 }
 
 export default {
+  async scheduled(_controller, env) {
+    const snapshot = await filingLog(env, "collect");
+    if (snapshot.coverage.some(source => source.state === "unavailable")) {
+      throw new Error("An SEC issuer submissions request failed. See MCP filing coverage.");
+    }
+  },
   fetch(request, env, context) {
     const { pathname, searchParams } = new URL(request.url);
     if (pathname === "/mcp") {
       return handleMcpRequest(request, {
+        filingLog: env.FILING_LOG ? args => filingLog(env, "read", args) : undefined,
         marketData: async () => (await marketData(request, context, env)).json(),
         marketHistory: async (id, range) => (await marketHistory(request, context,
           new URLSearchParams({ id, range }), env)).json(),

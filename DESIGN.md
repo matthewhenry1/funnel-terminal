@@ -34,7 +34,7 @@ Check composited surfaces at 4.5:1 for small text and 3:1 for meaningful graphic
 
 ## Interaction and review
 
-On wider desktops, Reference moves shows the largest gain and loss among tracked non-stale percentage changes measured against each instrument’s previous oracle update. Each ticker opens its chart.
+On wider desktops, Movers shows the largest gain and loss among tracked non-stale percentage changes measured against each instrument’s previous oracle update. Each ticker opens its chart.
 
 The MVP desktop layout puts the market strip directly below the header, with Watchlist on the left, the selected instrument in the center, and Wire on the right. Keep the three columns visible within the desktop viewport. Let each panel scroll when its content exceeds the available height. Give the chart room to grow on taller displays while keeping the market strip to one row.
 

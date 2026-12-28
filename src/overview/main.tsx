@@ -114,8 +114,8 @@ function ReferenceMoves({ quotes, onSelect }: { quotes: Quote[]; onSelect: (id: 
     .sort(compareChange);
   const moves = [ranked.find(quote => (quote.change ?? 0) > 0), ranked.findLast(quote => (quote.change ?? 0) < 0)];
   if (!moves.some(Boolean)) return null;
-  return <div className="reference-moves" role="group" aria-label="Reference moves since each instrument’s previous oracle update">
-    <span title="Change since each instrument’s previous oracle update">Reference moves</span>
+  return <div className="reference-moves" role="group" aria-label="Movers since each instrument’s previous oracle update">
+    <span title="Change since each instrument’s previous oracle update">Movers</span>
     {moves.map(quote => quote && <button type="button" key={quote.id}
       title={quote.name + " · " + quote.comparison + " · " + observationLabel(quote)}
       onClick={() => onSelect(quote.id)}>

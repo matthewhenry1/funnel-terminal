@@ -1,5 +1,6 @@
 import { InMemoryServerEventBus } from "@modelcontextprotocol/server";
 import { createQueries, resourceUris, semanticSnapshot } from "./queries.js";
+import { filingsUri } from "../events/filing-contract.js";
 
 async function resourceVersions(services) {
   const query = createQueries(services);
@@ -39,12 +40,21 @@ export function snapshotEventBus(services, { pollMs = 60_000, lifetimeMs = 300_0
       }
       async function read() {
         try {
-          const versions = await resourceVersions(services);
+          const filingVersion = async () => {
+            if (!services.filingLog) return [];
+            const { head, earliestCursor, coverage } = await services.filingLog({ mode: "snapshot", limit: 1 });
+            return [[filingsUri, JSON.stringify([head, earliestCursor, coverage.map(({ instrumentId, state, gap }) =>
+              [instrumentId, state, gap])])]];
+          };
+          const results = await Promise.allSettled([resourceVersions(services), filingVersion()]);
+          const versions = new Map(results.flatMap(result => result.status === "fulfilled" ? [...result.value] : []));
           if (!active) return;
           for (const [uri, version] of versions) {
-            if (previous?.has(uri) && previous.get(uri) !== version) events.publish({ kind: "resource_updated", uri });
+            if (previous?.has(uri) && previous.get(uri) !== version) {
+              events.publish({ kind: "resource_updated", uri });
+            }
           }
-          previous = versions;
+          previous = new Map([...(previous ?? []), ...versions]);
         } catch {
           // A transport or provider failure does not advance the comparison baseline.
         }

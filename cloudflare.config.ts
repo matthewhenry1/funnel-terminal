@@ -1,4 +1,4 @@
-import { defineConfig } from "cf/config";
+import { bindings, defineConfig, exports, triggers } from "cf/config";
 import * as entrypoint from "./src/index.js" with { type: "cf-worker" };
 
 const hostname = process.env.OVERVIEW_HOSTNAME;
@@ -9,7 +9,12 @@ export default defineConfig({
     compatibilityDate: "2026-12-01",
     entrypoint,
     assets: { runWorkerFirst: ["/"] },
-    env: { ASSETS: { type: "assets" } },
+    env: {
+      ASSETS: { type: "assets" },
+      FILING_LOG: bindings.durableObject({ worker: "funnel-terminal", exportName: "FilingLog" }),
+    },
+    exports: { FilingLog: exports.durableObject({ storage: "sqlite" }) },
+    triggers: [triggers.scheduled({ schedule: "* * * * *" })],
     ...(hostname ? { domains: [hostname], workersDev: false, previewUrls: false } : {}),
   },
 });

@@ -11,7 +11,7 @@ The goal is continuous coverage across listed equities, tokenized exposure, cryp
 3. The agent checks the exact security or token, market status, data age and cost for the intended size. Missing evidence must be visible enough to support abstaining.
 4. Any trade happens in a separately authorized execution system. Terminal remains read-only and holds no trading keys.
 
-**Today** the [production MCP endpoint](https://terminal.matthewhenry.dev/mcp) serves ten read-only tools and short-lived change notifications. The browser is a client of the same underlying services. Durable delivery, comprehensive company reporting, order books and cross-chain stock coverage are still open.
+**Today** the [production MCP endpoint](https://terminal.matthewhenry.dev/mcp) serves read-only research tools and short-lived change notifications. The browser is a client of the same underlying services. Durable delivery, comprehensive company reporting, order books and cross-chain stock coverage are still open.
 
 Start with the [agent readiness review](AGENT-READINESS.md) for verified gaps and the first end-to-end test. See [SOURCES.md](SOURCES.md) for feed decisions, [PLAN.md](PLAN.md) for MVP scope, [DESIGN.md](DESIGN.md) for presentation and [AGENTS.md](AGENTS.md) for engineering conventions.
 
@@ -60,9 +60,6 @@ the intended Cloudflare custom hostname when running `npx cf deploy`.
 
 Connect a Streamable HTTP client to `/mcp` on the Terminal host. See [Market data MCP](src/mcp/README.md) for tool coverage, read-only resources, and supported protocol versions.
 
-## Planned event delivery
+## Filing event pilot
 
-Start with deterministic replay. When ingestion begins, use Cron Triggers for polling
-and Queues for retries. A Durable Object can serialize updates, retain a replay cursor
-in SQLite and notify browser and MCP subscribers after committing each change.
-Use D1 for historical queries if needed. No resources are provisioned by this scaffold.
+The NVDA and AAPL pilot uses scheduled SEC submissions polling and a SQLite-backed Durable Object. MCP can recover retained filing events and read the filing snapshot at an ingestion cursor. One optional NVIDIA webhook can wake a durable agent. See the [delivery contract](src/mcp/README.md#filing-event-pilot) for replay and acknowledgment. Market-wide replay and point-in-time price and news histories remain roadmap items.

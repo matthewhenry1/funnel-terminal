@@ -4,6 +4,7 @@ import * as schemas from "./contracts.js";
 import { snapshotEventBus } from "./events.js";
 import { createQueries, findInstrument, resourceUris } from "./queries.js";
 import { queryCompanyValuations } from "../market/company-valuations.js";
+import { filingPage, filingReplayInput, filingSnapshotInput, filingsUri } from "../events/filing-contract.js";
 
 const info = { name: "funnel-terminal", version: "0.1.0" };
 const jsonMimeType = "application/json";
@@ -92,6 +93,15 @@ function buildServer(services, era) {
   register("get_token_activity", "Verified Robinhood Chain Tendies pool snapshot and history link, with explicit unavailable metrics.",
     z.strictObject({ id: z.literal("TENDIES").default("TENDIES") }), schemas.tokenActivity,
     ({ id }) => query.tokenActivity(id));
+
+  if (services.filingLog) {
+    register("get_events", "Replay stored SEC 8-K and 8-K/A events for NVDA and AAPL. Use nextCursor to continue with the same IDs.",
+      filingReplayInput, filingPage, args => services.filingLog({ mode: "events", ...args }));
+    register("get_filing_snapshot", "Read the latest retained SEC filings known through a given ingestion cursor. Includes current collection status.",
+      filingSnapshotInput, filingPage, args => services.filingLog({ mode: "snapshot", ...args }));
+    server.registerResource("sec-filings", filingsUri, resourceMetadata("Durable SEC filings snapshot for NVDA and AAPL"),
+      async uri => resource(uri, await services.filingLog({ mode: "snapshot" })));
+  }
 
   server.registerResource("market-overview", resourceUris.overview, resourceMetadata("Current market and wire snapshot"),
     async uri => resource(uri, await query.overview()));
