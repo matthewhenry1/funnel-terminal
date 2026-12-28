@@ -1,8 +1,28 @@
-# Alpha research on Robinhood Chain
+# Alpha discovery across networks
 
 Alpha is a research canvas. Help someone spot an unusual change, learn what a token represents, and inspect the evidence before making a judgment. A useful observation can warrant research even when it lacks enough history to rank. Start with zero incremental data cost and measure where the public chain data stops being sufficient.
 
-## First research slice
+## Discovery table
+
+Use one table across networks. Open token research from its row and preserve the table's filters, sort and page on return. Network and execution venue belong to each market, with launch protocol, pair identity and source coverage in the detail. New lists launches. Pool activity compares observed swaps within the covered window.
+
+The cross-chain design preview uses independent simulated figures and familiar markets, including PEPE on Ethereum and TROLL on Solana. Filter by network, search and minimum liquidity. Choose the 5m, 1h, 6h or 24h window for change, swaps and volume. Price, liquidity, market cap and FDV have separate columns and timestamped live inputs when available. The preview stays clearly labeled and separate from live evidence and rankings. On small screens keep token, network, change and volume easy to scan and expose other observations in detail. [DEX Screener market table](https://dexscreener.com/) · [PEPE on Ethereum](https://dexscreener.com/ethereum/0x6982508145454ce325ddbe47a25d4ec3d2311933) · [TROLL on Solana](https://dexscreener.com/solana/4w2cysotX6czaUGmmWg13hDpY4QEMG2CzeKYEQyK9Ama)
+
+## Network rollout
+
+| Network | Initial live scope |
+| --- | --- |
+| Robinhood Chain | Current Pons launch collector and verified Uniswap v4 pool activity. Preserve existing token links and stored observations. |
+| Ethereum mainnet | Pilot a curated set of verified Uniswap pools, starting with named markets such as PEPE/WETH. Test bounded EVM log collection and replay before scanning factories more widely. |
+| Solana | Pilot verified mints and pools such as TROLL/SOL. Validate program-specific swap and balance decoding, commitment and historical limits. Track the pool and mint separately. |
+| Base and Arbitrum | Extend the EVM collector for a verified venue on each network. Check deployment addresses and fee and finality assumptions independently. |
+| BNB Chain and other networks | Expand based on covered relevant markets, reliable collection and comparable data within the budget. |
+
+Start with curated pools and public RPC. Add an adapter only after measuring lag, bounded backfill, identifiable gaps, request budgets and availability in the browser and MCP. Make the live network selector reflect verified coverage. Keep provider-specific collection out of table rendering. [Uniswap protocol docs](https://developers.uniswap.org/docs/protocols/v4/overview) · [Solana public RPC](https://solana.com/developers/docs/references/clusters)
+
+Use network namespace, network ID and contract or mint as the token identity. A pool adds its canonical venue-specific address and quote asset. Match tickers for search only. Keep EVM address normalization and case-sensitive mint identity separate. Persist raw series in their native quote assets. Sort aggregated volume, depth and valuation across networks only with compatible coverage and timestamped conversion. Keep partial metrics visible with their denominators and withhold cross-network ranks when inputs are incomparable.
+
+## Evidence presentation
 
 - Lead discovery with token name, symbol, age, supported pool, price and recent activity where observed. Use the chain-qualified contract as authoritative identity. Tokens with the same symbol remain separate. The default directory requires a name or ticker. Contract lookup still exposes address-only records.
 - Use the token detail as a dossier. Show an observation chart, a concise view of trading activity, market and coverage context, and a way to inspect the underlying receipts. Add descriptions or project links when there is an attributable source with suitable reuse rights. Mark creator statements as claims and keep external strings inert.

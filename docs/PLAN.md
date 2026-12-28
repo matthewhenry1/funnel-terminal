@@ -7,7 +7,7 @@ Terminal helps a reader or agent answer what just moved, what was reported, how 
 | Area | Purpose | Next proof |
 | --- | --- | --- |
 | Markets and Wire | A fast cross-market overview, instrument charts and attributable reporting | Recover one NVDA or AAPL filing after a disconnect and reconstruct the evidence known at receipt. Compute the later equity move relative to SPY separately. |
-| Alpha | A creative research canvas for Robinhood Chain discovery and evidence | Identify a token from the launch list, inspect its chart and receipt evidence, and recover the same research record through MCP. Measure coverage before ranking. |
+| Alpha | A cross-network discovery table for token and pool research. The first live feed covers Robinhood Chain. | Prove the shared browser and MCP evidence path for a curated Ethereum and Solana set. Measure comparable coverage before ranking across networks. |
 | Trade | One protocol-facing quote and execution interface for browser users and agents | Run an independent Durable Object through a retained NVDA trigger, two paper fills and a restart. Read identical receipt IDs and balances through the browser and authenticated MCP. |
 
 The first Trade integration uses a simulated NVDA/USDG round trip on the existing Robinhood Chain route. Preserve manual use and keep the public research server read-only. The next execution milestone is an external-wallet rehearsal on a fork or testnet. An eligible live pilot requires verified routing, signing permissions, settlement and transfer rules. Alpha research is separate from execution eligibility.
@@ -30,7 +30,7 @@ For parity, compare a browser snapshot and MCP at the same revision. Replay a du
 - The tracked market universe includes major equity indexes and separate SPY/QQQ ETF series, seven core US equities plus catalogued additions, gold, oil, Treasury yields, DXY, VIX, and BTC, ETH, SOL and HYPE. Exact benchmark gaps stay visible. OpenAI and Stripe use sourced private-company valuations and individually identified secondary or fund marks.
 - Use the configured providers in the [source catalog](SOURCES.md). Verify actual coverage, delay, cadence, rights for browser display and MCP redistribution, and retention before activation. The [Wire registry](WIRE-SOURCES.md) covers official and discovery feeds plus direct Reuters and AP decisions. News keeps original links, publisher and source-supplied context. Discovery time does not stand in for publication.
 - Retained SEC filing replay and selected point-in-time listed bars are the foundation for the first research proof. Broader market and Wire replay, verified direct breaking-news feeds and exact benchmark coverage are separate gaps.
-- Keep Robinhood Chain research on a zero incremental data-cost path. Measure calls, coverage and lag before expanding. Prefer free scheduled collection and bound storage and RPC budgets. Paid market or publisher feeds require a separate scope and rights decision. The existing budget ceiling is $20 per month for paid data and infrastructure combined.
+- Keep Alpha on a zero incremental data-cost path. Research coverage starts with Robinhood Chain, with Ethereum mainnet and Solana as the next candidates. Add further networks through verified adapters and a shared identity and window contract. Measure calls, coverage and lag before expanding. Prefer free scheduled collection and bound storage and RPC budgets. Paid market or publisher feeds require a separate scope and rights decision. The existing budget ceiling is $20 per month for paid data and infrastructure combined.
 - Defer general screening, cross-chain wallet intelligence, prediction markets, wallet custody, multichain execution and additional trading strategies until the first research and paper workflows are reproducible.
 
 ## Active references
@@ -38,7 +38,7 @@ For parity, compare a browser snapshot and MCP at the same revision. Replay a du
 | Document | Owns |
 | --- | --- |
 | [Design](DESIGN.md) | Markets and Wire layout, data surfaces, interaction and accessibility |
-| [Alpha](ALPHA.md) | Robinhood Chain product, collection, attribution, evidence and evaluation |
+| [Alpha](ALPHA.md) | Cross-network discovery, collection order, attribution and evaluation |
 | [Trade](TRADE-PLAN.md) | Quote, paper execution, audit and external-wallet boundaries |
 | [MCP](MCP.md) | Public research tools, resources, subscriptions and replay |
 | [Sources](SOURCES.md) and [Wire](WIRE-SOURCES.md) | Provider mapping, rights and current coverage gaps |

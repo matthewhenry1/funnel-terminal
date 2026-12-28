@@ -6,7 +6,7 @@ import { HistoryPlot } from "./HistoryPlot.js";
 type Token = z.infer<typeof alphaToken>;
 type Flow = Pick<NonNullable<Token["flow"]>, "buyWei" | "sellWei" | "netWei" | "unrankedReason">;
 type Identity = Pick<NonNullable<Token["metadata"]>, "name" | "symbol"> | null | undefined;
-type Selected = { contract: string; identity?: Identity; flow?: Flow };
+type Selected = { contract?: string; network: string; identity?: Identity; flow?: Flow };
 export const stamp = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
 const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", second: "2-digit" });
 const precision = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 4 });
@@ -35,9 +35,13 @@ export function TokenGlyph({ identity, contract }: { identity?: Identity; contra
   return <span className="alpha-token-glyph" data-tint={seed % 4} aria-hidden="true">{Array.from(text).slice(0, 2).join("").toUpperCase()}</span>;
 }
 
+export function hasPoolFlow(flow?: Flow | null): flow is Flow {
+  return Boolean(flow && !(flow.netWei === "0" && flow.buyWei === "0" && flow.sellWei === "0" &&
+    ["incomplete_window", "stale_window", "ambiguous_flow"].includes(flow.unrankedReason ?? "")));
+}
+
 export function FlowValue({ flow }: { flow?: Flow | null }) {
-  if (!flow || (flow.netWei === "0" && flow.buyWei === "0" && flow.sellWei === "0" &&
-    ["incomplete_window", "stale_window", "ambiguous_flow"].includes(flow.unrankedReason ?? ""))) return <span className="muted">—</span>;
+  if (!hasPoolFlow(flow)) return <span className="muted">—</span>;
   const sign = BigInt(flow.netWei);
   return <span className={sign > 0n ? "up" : sign < 0n ? "down" : "muted"}>{eth(flow.netWei, true)}</span>;
 }
@@ -102,6 +106,7 @@ export function AlphaResearchDetail({ token, selected, pending, error }: {
   const identity = token?.metadata ?? selected?.identity;
   const contract = launch?.contract ?? selected?.contract;
   const title = identity?.name ?? identity?.symbol ?? (contract ? short(contract) : "Token research");
+  const network = token?.chain ?? selected?.network;
   const fdv = token?.market?.estimatedFdv;
   const coverage = token?.coverage;
   return <article className="alpha-sheet" aria-labelledby="alpha-token-title">
@@ -109,8 +114,7 @@ export function AlphaResearchDetail({ token, selected, pending, error }: {
       {contract && <TokenGlyph identity={identity} contract={contract}/>}
       <div className="alpha-sheet-identity">
         <h2 id="alpha-token-title" tabIndex={-1}>{title}</h2>
-        <p>{identity?.symbol && identity.symbol !== title ? identity.symbol + " · " : ""}
-          {contract ? short(contract) : "Select a launch or pool to inspect its evidence"}</p>
+        {contract && <p>{[identity?.symbol !== title ? identity?.symbol : null, network, short(contract)].filter(Boolean).join(" · ")}</p>}
       </div>
       {launch && <a className="alpha-explorer-link" href={launch.sourceUrl} target="_blank" rel="noreferrer">Launch receipt ↗</a>}
     </header>
