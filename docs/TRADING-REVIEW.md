@@ -10,6 +10,8 @@ Assess tokenized stocks and memecoins separately on Solana and Ethereum mainnet.
 
 ## Review procedure
 
+Use the [research MVP criteria](RESEARCH-MVP.md) to score evidence quality separately from trading readiness.
+
 1. Check Git status and sync main by fast-forward when safe. Read the README, project plan, agent readiness review and MCP contract. Record the commit and distinguish local changes, deployed behavior and proposals. Use repository evidence to audit the service. Only MCP-visible information counts toward the agent's decisions.
 2. Discover tools at [production MCP](https://terminal.matthewhenry.dev/mcp). Repeat the baseline calls below and probe new capabilities. Record UTC time, inputs, identifiers, sources, observation and receipt times, freshness, gaps and errors. Mark inaccessible checks unverified. An unavailable feed cannot establish that nothing happened.
 3. Trace two decisions on each chain. Start with an NVDA filing while the stock market is closed and a newly launched token whose liquidity later falls. Treat these as hypothetical scenarios unless observed. At each step show the MCP evidence, the first missing fact and the decision it prevents. Separate reported facts from hypotheses about price moves.
