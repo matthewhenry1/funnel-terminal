@@ -430,7 +430,7 @@ function trendPoints(history: History | null, end: number) {
   return last.at - first.at >= 3.5 * trendDay && end - last.at <= 4 * trendDay ? points : [];
 }
 
-function Sparkline({ quote, omitEmpty = false }: { quote: Quote; omitEmpty?: boolean }) {
+function Sparkline({ quote }: { quote: Quote }) {
   const slot = useRef<HTMLSpanElement>(null);
   const [visible, setVisible] = useState(false);
   const [history, setHistory] = useState<History | null>(null);
@@ -497,12 +497,11 @@ function Sparkline({ quote, omitEmpty = false }: { quote: Quote; omitEmpty?: boo
     shortDate.format(first.at) + " to " + shortDate.format(last.at)].filter(Boolean).join(" · ") :
     quote.source === publishedCloseSource ? "Only one close available. Select NET for the NYSE chart." :
       "Insufficient seven-day history";
-  const direction = enoughHistory && last.value !== first.value ? last.value > first.value ? "up" : "down" : undefined;
-  return <span className="trend-slot" ref={slot} title={label} data-direction={direction}>
+  return <span className="trend-slot" ref={slot} title={label}>
     {enoughHistory ? <svg viewBox="0 0 56 20" width="56" height="20" role="img" aria-label={label}>
       <polyline className="trace" points={points.map(point => x(point.at) + "," + y(point.value)).join(" ")}/>
       <circle cx={x(last.at)} cy={y(last.value)} r="1.2" fill="currentColor"/>
-    </svg> : !omitEmpty && <span aria-label={label}>—</span>}
+    </svg> : <span aria-label={label}>—</span>}
   </span>;
 }
 
@@ -810,8 +809,11 @@ function App() {
     setInstrument(id);
     requestAnimationFrame(() => {
       const heading = document.getElementById("instrument-name");
-      heading?.focus({ preventScroll: true });
-      if (heading && (heading.getBoundingClientRect().top < 54 || heading.getBoundingClientRect().bottom > innerHeight)) {
+      if (!heading) return;
+      heading.setAttribute("data-quiet-focus", "");
+      heading.addEventListener("blur", () => heading.removeAttribute("data-quiet-focus"), { once: true });
+      heading.focus({ preventScroll: true });
+      if (heading.getBoundingClientRect().top < 54 || heading.getBoundingClientRect().bottom > innerHeight) {
         heading.scrollIntoView({ block: "start" });
       }
     });
@@ -843,9 +845,9 @@ function App() {
         const id = link?.getAttribute("href")?.slice(1);
         const destination = id ? document.getElementById(id) : null;
         if (!destination) return;
-        destination.toggleAttribute("data-pointer-jump", event.detail > 0);
+        destination.toggleAttribute("data-quiet-focus", event.detail > 0);
         if (event.detail > 0) {
-          destination.addEventListener("blur", () => destination.removeAttribute("data-pointer-jump"), { once: true });
+          destination.addEventListener("blur", () => destination.removeAttribute("data-quiet-focus"), { once: true });
         }
       }}>
         <a href="#instrument-name" aria-current={section === "instrument-name" ? "location" : undefined} aria-label="Chart" title="Chart">
@@ -881,7 +883,6 @@ function App() {
                     : item.observation?.isStale ? "Stale" : shortDate.format(observed)}
                 </small>
               </span>
-              <span className="macro-trend" aria-hidden="true"><Sparkline quote={item} omitEmpty/></span>
             </button>;
           })}
         </section>

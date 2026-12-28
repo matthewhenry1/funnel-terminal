@@ -173,10 +173,12 @@ export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, s
           <option value="crypto">Crypto</option>
           <option value="private">Private</option>
         </select>
-        <select className="watch-order" aria-label="Sort" value={sort} onChange={event => selectSort(event.target.value as Sort)}>
-          <option value="manual">Custom order</option><option value="symbol">Symbol</option>
-          <option value="value">Value</option><option value="change">Change</option>
-        </select>
+        <span className="watch-order">
+          <select aria-label="Sort" value={sort} onChange={event => selectSort(event.target.value as Sort)}>
+            <option value="manual">Custom order</option><option value="symbol">Symbol</option>
+            <option value="value">Value</option><option value="change">Change</option>
+          </select>
+        </span>
       </div>
     </div>
     <p id="watchlist-reorder-help" className="visually-hidden">Drag to reorder, press Alt and an arrow key, or open move options.</p>
