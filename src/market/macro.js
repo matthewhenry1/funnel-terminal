@@ -1,8 +1,11 @@
 export const wtiSource = "U.S. Energy Information Administration via FRED";
 
 const day = 86_400_000;
-const series = "DCOILWTICO";
-const sourceUrl = "https://fred.stlouisfed.org/series/" + series;
+const oilSeries = {
+  WTI: { series: "DCOILWTICO", first: Date.UTC(1986, 0, 2) },
+  BRENT: { series: "DCOILBRENTEU", first: Date.UTC(1987, 4, 20) },
+};
+export const oilQuoteIds = Object.keys(oilSeries);
 const mirrorUrl = "https://raw.githubusercontent.com/datasets/oil-prices/main/data/wti-daily.csv";
 const mirrorSource = "U.S. Energy Information Administration via DataHub";
 const comparison = "Previous published daily observation";
@@ -11,9 +14,14 @@ const comparison = "Previous published daily observation";
 const staleAfter = 12 * day;
 
 export function parseWtiPoints(csv) {
+  return parseOilPoints(csv, "WTI");
+}
+
+function parseOilPoints(csv, id) {
   const [header, ...rows] = csv.trim().split(/\r?\n/);
-  if (!/^(?:(?:observation_date|DATE),DCOILWTICO|Date,Price)$/.test(header)) {
-    throw new Error("Unexpected WTI series header");
+  const { series } = oilSeries[id];
+  if (![`observation_date,${series}`, `DATE,${series}`].includes(header) && !(id === "WTI" && header === "Date,Price")) {
+    throw new Error("Unexpected " + id + " series header");
   }
   const points = new Map();
   for (const row of rows) {
@@ -28,15 +36,17 @@ export function parseWtiPoints(csv) {
   return [...points].sort(([left], [right]) => left - right).map(([at, value]) => ({ at, value }));
 }
 
-async function loadPoints(url, now) {
+async function loadPoints(url, now, id) {
   const response = await fetch(url, { signal: AbortSignal.timeout(2500) });
-  if (!response.ok) throw new Error("WTI feed HTTP " + response.status);
-  const points = parseWtiPoints(await response.text());
-  if (!points.length || points.at(-1).at > now) throw new Error("No current WTI observation");
+  if (!response.ok) throw new Error(id + " feed HTTP " + response.status);
+  const points = parseOilPoints(await response.text(), id);
+  if (!points.length || points.at(-1).at > now) throw new Error("No current " + id + " observation");
   return points;
 }
 
-async function wtiSeries(now, all) {
+async function loadOilSeries(id, now, all) {
+  const { series } = oilSeries[id];
+  const sourceUrl = "https://fred.stlouisfed.org/series/" + series;
   const url = new URL("https://fred.stlouisfed.org/graph/fredgraph.csv");
   url.searchParams.set("id", series);
   if (!all) url.searchParams.set("cosd", new Date(now - 70 * day).toISOString().slice(0, 10));
@@ -44,32 +54,43 @@ async function wtiSeries(now, all) {
   let reference = sourceUrl;
   let points;
   try {
-    points = await loadPoints(url, now);
-  } catch {
-    points = await loadPoints(mirrorUrl, now);
+    points = await loadPoints(url, now, id);
+  } catch (error) {
+    if (id !== "WTI") throw error;
+    points = await loadPoints(mirrorUrl, now, id);
     source = mirrorSource;
     reference = "https://github.com/datasets/oil-prices";
   }
   return { points, source, sourceUrl: reference };
 }
 
-export async function queryWtiHistory(now) {
-  const series = await wtiSeries(now, true);
-  const complete = series.points[0].at === Date.UTC(1986, 0, 2) && now - series.points.at(-1).at <= staleAfter;
+export async function queryOilHistory(id, now) {
+  const series = await loadOilSeries(id, now, true);
+  const complete = series.points[0].at === oilSeries[id].first && now - series.points.at(-1).at <= staleAfter;
   return { ...series, complete };
 }
 
-export async function wtiQuote() {
-  const { points, source, sourceUrl } = await wtiSeries(Date.now(), false);
+export function wtiQuote() {
+  return oilQuote("WTI");
+}
+
+async function oilQuote(id) {
+  const { points, source, sourceUrl } = await loadOilSeries(id, Date.now(), false);
   const retrievedAt = Date.now();
   const latest = points.at(-1);
   const previous = points.at(-2);
   return {
-    id: "WTI", state: "available", source, sourceUrl,
+    id, state: "available", source, sourceUrl,
     unit: "USD/bbl", value: latest.value,
     change: previous && previous.value > 0 ? ((latest.value - previous.value) / previous.value) * 100 : null,
     changeUnit: "%", comparison, points: points.slice(-30),
     observation: { source, observedAt: latest.at, retrievedAt,
       freshness: "daily", isStale: retrievedAt - latest.at > staleAfter },
   };
+}
+
+export function oilQuotes(ids = oilQuoteIds) {
+  return Promise.all(ids.map(id => oilQuote(id).catch(() => ({
+    id, state: "unavailable", source: wtiSource, sourceUrl: "https://fred.stlouisfed.org/series/" + oilSeries[id].series,
+  }))));
 }

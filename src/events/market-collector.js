@@ -1,10 +1,11 @@
-import { queryMarketData } from "../market/sources.js";
+import { queryMarketData, queryMacroQuotes } from "../market/sources.js";
+import { queryMacroReleases } from "../market/macro-releases.js";
 import { queryOfficialWire } from "../market/wire.js";
 import { queryCompanyNews } from "../market/company-news.js";
 import { queryFreshCompanyValuations } from "../market/company-valuations.js";
 import { massiveEnabled, massiveEquityIds, queryMassiveCandles } from "../market/massive-equities.js";
 import { queryMarketHistory } from "../market/history.js";
-import { liveSources } from "../market/instruments.js";
+import { dailyMacroIds, liveSources } from "../market/instruments.js";
 
 export async function collectHistory(id, range, env, readSnapshot, interval) {
   if (massiveEnabled(env) && massiveEquityIds.includes(id)) {
@@ -15,9 +16,10 @@ export async function collectHistory(id, range, env, readSnapshot, interval) {
   }
   if (interval) return { id, range, interval, state: "unavailable", candles: [], points: [] };
 
-  const snapshot = liveSources[id]?.startsWith("Chainlink") ? await readSnapshot().catch(() => undefined) : undefined;
-  const anchor = snapshot?.quotes?.find(quote =>
-    quote.id === id && quote.state === "available" && quote.reference?.roundId);
+  const daily = dailyMacroIds.includes(id);
+  const snapshot = daily || liveSources[id]?.startsWith("Chainlink") ? await readSnapshot().catch(() => undefined) : undefined;
+  const anchor = snapshot?.quotes?.find(quote => quote.id === id && (daily ||
+    (quote.state === "available" && quote.reference?.roundId)));
   return queryMarketHistory(id, range, anchor);
 }
 
@@ -87,21 +89,41 @@ export class MarketCollector {
     const options = market ? {
       ttl: () => 50_000,
       load: async previous => {
-        const data = await queryMarketData(this.env.MASSIVE_API_KEY, async () => {
-          const response = await this.env.MARKET_COLLECTOR.getByName("official-wire").fetch("https://market-collector/wire");
-          if (!response.ok) return previous?.wire ?? { source: "Publisher feeds", state: "unavailable", items: [] };
-          return response.json();
-        });
+        const read = async (name, path, fallback) => {
+          try {
+            const response = await this.env.MARKET_COLLECTOR.getByName(name).fetch("https://market-collector/" + path);
+            if (response.ok) return await response.json();
+          } catch {
+            // Keep the prior source snapshot available when an independent collector fails.
+          }
+          return fallback;
+        };
+        const data = await queryMarketData(this.env.MASSIVE_API_KEY,
+          () => read("official-wire", "wire", previous?.wire ?? { source: "Publisher feeds", state: "unavailable", items: [] }),
+          async () => {
+            const [macro, releases] = await Promise.all([
+              read("macro-quotes-v1", "macro-quotes", { quotes: previous?.quotes.filter(item => dailyMacroIds.includes(item.id)) ?? [] }),
+              read("macro-releases-v1", "macro-releases", previous?.releases),
+            ]);
+            return { ...macro, releases };
+          });
         return reconcileQuotes(previous, { ...data, equityHistoryEnabled: massiveEnabled(this.env) }, Date.now());
       },
     } : history ? {
       ttl: data => data.state === "available" ? 180_000 : 60_000,
       retain: shouldRetainHistory,
       load: () => collectHistory(id, range, this.env, async () => {
-        const response = await this.env.MARKET_COLLECTOR.getByName("market:" + massiveEnabled(this.env))
-          .fetch("https://market-collector/market?peek=1");
+        const daily = dailyMacroIds.includes(id);
+        const name = daily ? "macro-quotes-v1" : "market:" + massiveEnabled(this.env);
+        const path = daily ? "macro-quotes" : "market?peek=1";
+        const response = await this.env.MARKET_COLLECTOR.getByName(name).fetch("https://market-collector/" + path);
         return response.ok ? response.json() : undefined;
       }, interval),
+    } : pathname === "/macro-quotes" ? {
+      ttl: () => 600_000,
+      load: async previous => reconcileQuotes(previous, await queryMacroQuotes(), Date.now()),
+    } : pathname === "/macro-releases" ? {
+      ttl: () => 65 * 60_000, load: queryMacroReleases,
     } : pathname === "/wire" ? {
       ttl: () => 300_000, load: queryOfficialWire,
     } : pathname === "/company-news" ? {

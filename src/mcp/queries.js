@@ -5,7 +5,7 @@ import { tendiesPoolSource } from "../market/tendies.js";
 import { discoveryPublisherId, discoverySourceUrl } from "../market/news-discovery.js";
 import { hasCompanyNews } from "../market/company-news.js";
 import { wireChannel } from "../market/wire-channels.js";
-import { instruments, liveSources, tendies } from "../market/instruments.js";
+import { instruments, liveSources, tendies, treasuryIds } from "../market/instruments.js";
 
 const encoder = new TextEncoder();
 const catalogs = [...instruments, tendies].map(item => ({ ...item, connected: Object.hasOwn(liveSources, item.id) }));
@@ -18,8 +18,9 @@ const sourceDirectory = {
   999: "https://reference-data-directory.vercel.app/feeds-hyperliquid-mainnet.json",
 };
 const governmentRateSources = {
-  US10Y: ["U.S. Treasury"],
+  ...Object.fromEntries(treasuryIds.map(id => [id, ["U.S. Treasury"]])),
   WTI: ["U.S. Energy Information Administration via FRED", "U.S. Energy Information Administration via DataHub"],
+  BRENT: ["U.S. Energy Information Administration via FRED"],
 };
 const wireOrigins = new Map([
   ["council", "https://www.consilium.europa.eu"],
@@ -193,8 +194,9 @@ export function createQueries(services) {
     },
     overview: async ({ trackedIds = watchlist } = {}) => {
       const ids = [...new Set([...macros, ...trackedIds])];
-      const [quotes, wire] = await Promise.all([readQuotes(ids), readWire()]);
-      const snapshot = { simulated: false, asOf: commonAsOf(quotes, wire), instruments: ids.map(instrumentFor), quotes, wire };
+      const [quotes, wire, market] = await Promise.all([readQuotes(ids), readWire(), readMarket()]);
+      const snapshot = { simulated: false, asOf: commonAsOf(quotes, wire), instruments: ids.map(instrumentFor), quotes, wire,
+        ...(market.releases && { releases: market.releases }) };
       return { ...snapshot, revision: await revision(snapshot) };
     },
     quotes: async (ids = catalogs.map(item => item.id)) => ({ quotes: await readQuotes(ids) }),

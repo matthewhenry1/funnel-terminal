@@ -56,9 +56,24 @@ const newsItem = z.strictObject({
 export const wire = z.strictObject({
   source: z.string(), state, retrievedAt: epoch.nullable(), sources: z.array(publisher), items: z.array(newsItem),
 });
+export const releases = z.strictObject({
+  state, retrievedAt: epoch,
+  sources: z.array(z.strictObject({ id: z.enum(["bls", "bea", "fed"]), state })),
+  upcoming: z.array(z.strictObject({
+    id: z.string(), kind: z.enum(["cpi", "jobs", "pce", "gdp", "fomc", "fomc-minutes"]), title: z.string(),
+    date: z.iso.date(), scheduledAt: epoch.nullable(), referencePeriod: z.string().nullable(),
+    tentative: z.boolean(), source: z.string(), sourceUrl: z.url(),
+  })),
+  facts: z.array(z.strictObject({
+    id: z.string(), name: z.string(), unit: z.string(), cadence: z.enum(["daily", "monthly", "quarterly"]),
+    period: z.iso.date(), value: z.number(), upper: z.number().optional(), source: z.string(), sourceUrl: z.url(),
+    retrievedAt: epoch, preliminary: z.boolean().optional(), retained: z.boolean().optional(),
+    revision: z.strictObject({ previous: z.number(), observedAt: epoch }).optional(),
+  })),
+});
 export const overview = z.strictObject({
   simulated: z.literal(false), asOf: epoch.nullable(), revision: z.string(),
-  instruments: z.array(instrumentSchema), quotes: z.array(quote), wire,
+  instruments: z.array(instrumentSchema), quotes: z.array(quote), wire, releases: releases.optional(),
 });
 export const history = z.strictObject({
   id: z.string(), range: historyRange, kind: z.enum(["daily", "oracle", "swap", "candles"]).nullable(), state,

@@ -7,11 +7,21 @@ export const tendies = {
   contract: "0x45242320DBB855EeA8Fd36804C6487E10E97FCF9",
 };
 
+const treasury = [
+  ["US3M", "US Treasury 3M", "%"], ["US2Y", "US Treasury 2Y", "%"], ["US3Y", "US Treasury 3Y", "%"],
+  ["US5Y", "US Treasury 5Y", "%"], ["US10Y", "US Treasury 10Y", "%"], ["US30Y", "US Treasury 30Y", "%"],
+  ["US10Y2Y", "US Treasury 10Y − 2Y", "bp"], ["US10Y3M", "US Treasury 10Y − 3M", "bp"],
+];
+export const treasuryIds = treasury.map(([id]) => id);
+export const dailyMacroIds = [...treasuryIds, "WTI", "BRENT"];
+export const ribbonIds = ["SPY", "QQQ", "XAU", "WTI", "US10Y"];
+
 export const liveSources = {
   SPY: "Chainlink equity reference",
   QQQ: "Chainlink equity reference",
-  US10Y: "U.S. Treasury",
+  ...Object.fromEntries(treasuryIds.map(id => [id, "U.S. Treasury"])),
   WTI: "U.S. Energy Information Administration via FRED",
+  BRENT: "U.S. Energy Information Administration via FRED",
   BTC: "Chainlink · HyperEVM",
   ETH: "Chainlink · HyperEVM",
   SOL: "Chainlink · HyperEVM",
@@ -37,7 +47,8 @@ export const instruments = [
   { id: "DJI", name: "Dow Jones", group: "macro", unit: "pts" },
   { id: "XAU", name: "Gold · spot", group: "macro", unit: "USD/oz" },
   { id: "WTI", name: "WTI crude", group: "macro", unit: "USD/bbl" },
-  { id: "US10Y", name: "US Treasury 10Y", group: "macro", unit: "%" },
+  { id: "BRENT", name: "Brent crude", group: "macro", unit: "USD/bbl" },
+  ...treasury.map(([id, name, unit]) => ({ id, name, group: "macro", unit })),
   { id: "DXY", name: "US Dollar Index", group: "macro", unit: "pts" },
   { id: "VIX", name: "Volatility Index", group: "macro", unit: "pts" },
   { id: "NVDA", name: "NVIDIA", group: "equity", unit: "USD" },

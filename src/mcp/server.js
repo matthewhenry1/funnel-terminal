@@ -69,7 +69,7 @@ function buildServer(services, era) {
       pricingSources: z.array(z.strictObject({ name: z.string(), url: z.url() })),
     })), sharePrices: z.array(sharePrice), sharePriceHistory: z.array(sharePrice) }),
     ({ companyId }) => (services.companyValuations ?? queryCompanyValuations)(companyId));
-  register("get_market_overview", "Latest macro quotes, tracked instruments and permitted publisher wire records. Pass trackedIds to use your own watchlist.",
+  register("get_market_overview", "Latest macro quotes, tracked instruments, official U.S. economic releases and permitted publisher wire records. Pass trackedIds to use your own watchlist.",
     z.strictObject({ trackedIds: schemas.instrumentIds.optional() }), schemas.overview, query.overview);
   register("search_instruments", "Find supported symbols and names, including explicit connected-feed coverage.",
     z.strictObject({ query: z.string().max(120).optional(), group: schemas.group.optional(),

@@ -1,6 +1,6 @@
 import { queryTendiesHistory } from "./tendies-history.js";
-import { instruments, liveSources, tendies } from "./instruments.js";
-import { queryWtiHistory } from "./macro.js";
+import { instruments, liveSources, tendies, treasuryIds } from "./instruments.js";
+import { oilQuoteIds, queryOilHistory } from "./macro.js";
 import { queryHistoryAnchor, queryTreasuryHistory } from "./sources.js";
 import { cryptoArchiveIds, cryptoArchiveLicense, cryptoArchiveSource, queryCryptoArchive } from "./crypto-archive.js";
 
@@ -139,8 +139,8 @@ export async function queryMarketHistory(id, range, quote, now = Date.now()) {
       license: cryptoArchiveLicense,
     }, "daily", sampleDailyPoints(archive?.points ?? []), coverage, archive?.complete === true);
   }
-  if (requestedFrom === null && (id === "US10Y" || id === "WTI")) {
-    const daily = await (id === "US10Y" ? queryTreasuryHistory(now) : queryWtiHistory(now)).catch(() => null);
+  if (requestedFrom === null && (treasuryIds.includes(id) || oilQuoteIds.includes(id))) {
+    const daily = await (treasuryIds.includes(id) ? queryTreasuryHistory(now, id) : queryOilHistory(id, now)).catch(() => null);
     if (daily?.points.length) {
       const { source, sourceUrl, points, complete } = daily;
       return historyResult({ id, range, unit, source, sourceUrl }, "daily", sampleDailyPoints(points), coverage, complete);

@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 import { cloudflarePublishedClose, publishedCloseSource } from "../market/published-equity-close.js";
 import { equityChangeUnavailable, sessionCloseComparison, withSessionComparison } from "../market/equity-comparison.js";
 import { queryCompanyValuations } from "../market/company-valuations.js";
-import { instruments, liveSources, tendies } from "../market/instruments.js";
+import { dailyMacroIds, instruments, liveSources, ribbonIds, tendies, treasuryIds } from "../market/instruments.js";
 import { SearchIcon, TickerSearch } from "./TickerSearch.js";
 import { hasCompanyNews } from "../market/company-news.js";
 import { CompanyNews } from "./CompanyNews.js";
@@ -13,6 +13,7 @@ import { HistoryPlot } from "./HistoryPlot.js";
 import { AssetMark } from "./AssetMark.js";
 import { Watchlist } from "./Watchlist.js";
 import { Wire } from "./Wire.js";
+import type { MacroReleases } from "./ReleaseCalendar.js";
 import type { OfficialWire } from "./Wire.js";
 import "@fontsource-variable/inter";
 import "./style.css";
@@ -117,6 +118,54 @@ function Change({ quote }: { quote: Quote }) {
   </span>;
 }
 
+const curveLabels: Record<string, string> = {
+  US3M: "3M", US2Y: "2Y", US3Y: "3Y", US5Y: "5Y", US10Y: "10Y", US30Y: "30Y",
+  US10Y2Y: "10Y − 2Y", US10Y3M: "10Y − 3M", WTI: "WTI spot", BRENT: "Brent spot",
+};
+
+function MacroDialog({ group, quotes, selected, onClose, onSelect }: {
+  group: "US10Y" | "WTI"; quotes: Quote[]; selected: string; onClose: () => void; onSelect: (id: string) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const modal = dialog.current;
+    if (!modal) return;
+    modal.showModal();
+    return () => modal.close();
+  }, []);
+
+  const isCurve = group === "US10Y";
+  const ids = isCurve ? treasuryIds.slice(0, 6) : ["WTI", "BRENT"];
+  function tile(id: string) {
+    const quote = quotes.find(item => item.id === id)!;
+    return <button type="button" key={id} className="macro-detail-tile" aria-pressed={id === selected} onClick={() => onSelect(id)}>
+      <span>{curveLabels[id]}</span>
+      <strong>{value(quote)}{quote.value !== null && quote.unit !== "%" && <small> {quote.unit}</small>}</strong>
+      <span className="macro-detail-meta"><Change quote={quote}/><small>{quoteMetadata(quote, true)}</small></span>
+    </button>;
+  }
+
+  return <dialog ref={dialog} className="macro-dialog" aria-labelledby="macro-dialog-title"
+    onCancel={event => { event.preventDefault(); onClose(); }}
+    onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
+    <div className="macro-dialog-body">
+      <div className="macro-dialog-head">
+        <div>
+          <h2 id="macro-dialog-title">{isCurve ? "Treasury curve" : "Crude oil"}</h2>
+          <p>{isCurve ? "U.S. Treasury · Daily par yields" : "U.S. Energy Information Administration · Daily spot prices"}</p>
+        </div>
+        <button type="button" className="macro-dialog-close" aria-label="Close market details" onClick={onClose}>×</button>
+      </div>
+      <div className={isCurve ? "macro-curve-tiles" : "macro-paired-tiles"} aria-label={isCurve ? "Treasury yields" : "Oil benchmarks"}>
+        {ids.map(tile)}
+      </div>
+      {isCurve && <div className="macro-paired-tiles" aria-label="Treasury curve spreads">
+        {["US10Y2Y", "US10Y3M"].map(tile)}
+      </div>}
+    </div>
+  </dialog>;
+}
+
 function WatchlistChange({ quote }: { quote: Quote }) {
   if (quote.change === null) return <Change quote={quote}/>;
   const end = quote.comparisonWindow?.to ?? quote.observation?.observedAt;
@@ -191,7 +240,7 @@ type History = {
   };
 };
 
-const dailyHistory = new Set(["US10Y", "WTI"]);
+const dailyHistory = new Set(dailyMacroIds);
 const cryptoArchive = new Set(["BTC", "ETH", "SOL", "HYPE"]);
 const recentWindow = { "1D": 1, "1W": 7, "1M": 31, ALL: Infinity };
 
@@ -704,6 +753,8 @@ function App() {
   const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl ";
   const [pricing, setPricing] = useState(privatePricing);
   const [equityHistoryEnabled, setEquityHistoryEnabled] = useState(false);
+  const [releases, setReleases] = useState<MacroReleases | null>(null);
+  const [macroGroup, setMacroGroup] = useState<"US10Y" | "WTI" | null>(null);
   const [live, setLive] = useState<LiveQuote[] | null>(null);
   const quotes = [...instruments, tendies, ...privateCompanies].map<Quote>(item => {
     const result = live?.find(entry => entry.id === item.id) ?? (item.id === "NET" ? withSessionComparison(cloudflarePublishedClose()) : undefined);
@@ -744,6 +795,7 @@ function App() {
         if (!Array.isArray(data.quotes)) throw new Error("Invalid market data response");
         if (!controller.signal.aborted) {
           setOfficialWire(data.wire ?? { source: "Federal Reserve", state: "unavailable", items: [] });
+          setReleases(data.releases ?? null);
           setEquityHistoryEnabled(data.equityHistoryEnabled === true);
           setLive(previous => (data.quotes as LiveQuote[]).map(entry => {
             const last = previous?.find(item => item.id === entry.id);
@@ -875,16 +927,21 @@ function App() {
       </nav>
       <main>
         <section aria-label="Macro markets" className="macro">
-          {quotes.filter(item => item.group === "macro" && item.state !== "unconnected").map(item => {
+          {ribbonIds.map(id => quotes.find(item => item.id === id)!).map(item => {
             const observed = item.tracksBenchmark && item.comparisonWindow
               ? item.comparisonWindow.to : item.observation?.observedAt;
             const metadata = item.tracksBenchmark && observed != null
               ? shortDate.format(observed) : quoteMetadata(item, true);
-            return <button key={item.id} aria-pressed={instrument === item.id} onClick={() => setInstrument(item.id)}
+            const group = item.id === "US10Y" || item.id === "WTI" ? item.id : null;
+            const active = instrument === item.id || (item.id === "US10Y" && treasuryIds.includes(instrument)) ||
+              (item.id === "WTI" && instrument === "BRENT");
+            return <button key={item.id} aria-pressed={active} aria-haspopup={group ? "dialog" : undefined}
+              onClick={() => group ? setMacroGroup(group) : setInstrument(item.id)}
               title={[item.id, item.comparison, metadata].filter(Boolean).join(" · ")}>
               <span className="macro-label muted">
                 <span className="macro-name-wide">{item.name}</span>
                 <span className="macro-name-short" aria-hidden="true">{ribbonNames[item.id] ?? item.id}</span>
+                {group && <span className="macro-more" aria-hidden="true"/>}
               </span>
               <strong><UpdatingPrice amount={item.value}>{value(item)}</UpdatingPrice>
                 {item.value !== null && item.unit !== "%" && <> <small>{item.unit}</small></>}
@@ -899,6 +956,8 @@ function App() {
             </button>;
           })}
         </section>
+        {macroGroup && <MacroDialog group={macroGroup} quotes={quotes} selected={instrument}
+          onClose={() => setMacroGroup(null)} onSelect={id => { setMacroGroup(null); focusInstrument(id); }}/>}
         <div className="dashboard" style={{ ...watch.style, ...wire.style }}
           data-watch-closed={watch.closed} data-wire-closed={wire.closed}>
           {watch.handle}
@@ -978,7 +1037,7 @@ function App() {
             renderChange={item => <WatchlistChange quote={item}/>}
             renderTrend={item => <Sparkline quote={item} equityHistoryEnabled={equityHistoryEnabled}/>}/>
           <aside className="sidebar" id="wire-panel" aria-label="Market context" tabIndex={-1}>
-            <Wire official={officialWire}/>
+            <Wire official={officialWire} releases={releases} onChart={focusInstrument}/>
           </aside>
         </div>
       </main>

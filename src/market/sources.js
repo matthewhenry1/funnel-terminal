@@ -1,107 +1,19 @@
 import { cloudflarePublishedClose } from "./published-equity-close.js";
 import { massiveEquityIds, massiveSource, queryMassiveQuotes } from "./massive-equities.js";
 import { withSessionComparison } from "./equity-comparison.js";
-import { tendies } from "./instruments.js";
-import { wtiQuote, wtiSource } from "./macro.js";
+import { tendies, treasuryIds } from "./instruments.js";
+import { oilQuotes, oilQuoteIds } from "./macro.js";
+import { treasuryQuotes } from "./treasury.js";
+import { queryMacroReleases } from "./macro-releases.js";
 import { queryOfficialWire } from "./wire.js";
 import { queryTendiesPool, tendiesPoolSource } from "./tendies.js";
 import { equityReferenceIds, equityReferenceSource, queryAnthropicReference, queryEquityReferences } from "./equities.js";
 import { cryptoIds, cryptoSource, queryCryptoQuotes } from "./crypto.js";
 
-const treasurySource = "U.S. Treasury";
-const treasurySourceUrl = "https://home.treasury.gov/treasury-daily-interest-rate-xml-feed";
-const treasuryArchiveUrl = "https://home.treasury.gov/system/files/276/yield-curve-rates-1990-2024.csv";
-const treasuryArchiveLastYear = 2024;
-const treasuryAnnualLimit = 8;
-const day = 86_400_000;
-
-async function read(url, format, timeout = 5000) {
-  const response = await fetch(url, { signal: AbortSignal.timeout(timeout) });
-  if (!response.ok) throw new Error("Upstream HTTP " + response.status);
-  return response[format]();
-}
-
-function treasuryYear(year) {
-  const url = new URL("https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/" + year + "/all");
-  url.search = new URLSearchParams({ type: "daily_treasury_yield_curve",
-    field_tdr_date_value: String(year), page: "", _format: "csv" }).toString();
-  return read(url, "text");
-}
-
-export function treasuryPoints(csv) {
-  const [header, ...rows] = csv.trim().split(/\r?\n/);
-  const column = header.split(",").findIndex(field => field.replaceAll('"', "").trim() === "10 Yr");
-  if (column < 0) throw new Error("Treasury feed missing 10-year column");
-  return rows.flatMap(row => {
-    const fields = row.split(",").map(field => field.replaceAll('"', "").trim());
-    const date = /^(\d{1,2})\/(\d{1,2})\/(\d{4}|\d{2})$/.exec(fields[0]);
-    const value = parseNumber(fields[column]);
-    if (!date || value === null) return [];
-    const [, month, dayOfMonth, yearText] = date;
-    const shortYear = Number(yearText);
-    const year = yearText.length === 4 ? shortYear : (shortYear >= 90 ? 1900 : 2000) + shortYear;
-    const at = Date.UTC(year, Number(month) - 1, Number(dayOfMonth));
-    const parsed = new Date(at);
-    if (parsed.getUTCMonth() + 1 !== Number(month) || parsed.getUTCDate() !== Number(dayOfMonth)) return [];
-    return [{ at, value }];
-  }).sort((a, b) => a.at - b.at);
-}
-
-export async function queryTreasuryHistory(now) {
-  const year = new Date(now).getUTCFullYear();
-  const firstAnnualYear = Math.max(treasuryArchiveLastYear + 1, year - treasuryAnnualLimit + 1);
-  const years = Array.from({ length: Math.max(0, year - firstAnnualYear + 1) }, (_, index) => firstAnnualYear + index);
-  const [archive, ...annual] = await Promise.all([
-    read(treasuryArchiveUrl, "text", 3000).then(treasuryPoints).catch(() => []),
-    ...years.map(year => treasuryYear(year).then(treasuryPoints).catch(() => [])),
-  ]);
-  const points = [...archive, ...annual.flat()].filter(({ at }) => at <= now);
-  const complete = archive[0]?.at === Date.UTC(1990, 0, 2) && firstAnnualYear === treasuryArchiveLastYear + 1 &&
-    annual.every((rows, index) => rows.length && new Date(rows[0].at).getUTCFullYear() === years[index]) &&
-    now - (points.at(-1)?.at ?? 0) <= 5 * day;
-  return { source: treasurySource, sourceUrl: treasurySourceUrl, points, complete };
-}
-
-function parseNumber(value) {
-  if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) return null;
-  const numeric = Number(value);
-  return Number.isFinite(numeric) ? numeric : null;
-}
-
-async function treasuryQuote() {
-  const now = new Date();
-  const year = now.getUTCFullYear();
-  let points;
-  try {
-    points = treasuryPoints(await treasuryYear(year));
-  } catch (error) {
-    if (now.getUTCMonth() !== 0) throw error;
-    points = [];
-  }
-  if (points.length < 20 && now.getUTCMonth() === 0) {
-    try {
-      points = [...treasuryPoints(await treasuryYear(year - 1)), ...points];
-    } catch {
-      // The latest daily observations remain useful when prior-year history is unavailable.
-    }
-  }
-  const latest = points.at(-1);
-  if (!latest) throw new Error("Treasury feed contained no observations");
-  const previous = points.at(-2);
-  const retrievedAt = Date.now();
-  return {
-    id: "US10Y", state: "available", source: treasurySource, sourceUrl: treasurySourceUrl, value: latest.value,
-    change: previous ? Math.round((latest.value - previous.value) * 100) : null,
-    changeUnit: "bp", comparison: "Previous daily observation", points: points.slice(-30),
-    observation: { source: treasurySource, observedAt: latest.at, retrievedAt, freshness: "daily",
-      isStale: retrievedAt - latest.at > 5 * day },
-  };
-}
+export { treasuryPoints, queryTreasuryHistory } from "./treasury.js";
 
 const quoteSources = [
   { id: "ANT", source: equityReferenceSource, load: queryAnthropicReference },
-  { id: "US10Y", source: treasurySource, sourceUrl: treasurySourceUrl, load: treasuryQuote },
-  { id: "WTI", source: wtiSource, sourceUrl: "https://fred.stlouisfed.org/series/DCOILWTICO", load: wtiQuote },
   { id: tendies.id, source: tendiesPoolSource, load: queryTendiesPool },
 ];
 
@@ -119,6 +31,10 @@ export async function queryHistoryAnchor(id) {
   const options = { includeComparison: false };
   if (id === "ANT") {
     return loadQuote({ id, source: equityReferenceSource, load: () => queryAnthropicReference(options) });
+  }
+  if (treasuryIds.includes(id) || oilQuoteIds.includes(id)) {
+    const quotes = await (treasuryIds.includes(id) ? treasuryQuotes() : oilQuotes([id]));
+    return quotes.find(quote => quote.id === id);
   }
   const individual = quoteSources.find(source => source.id === id);
   if (individual) return loadQuote(individual);
@@ -142,14 +58,25 @@ async function equityQuotesFor(key) {
       .map(id => ({ id, source: massiveSource, state: "unavailable" }))];
 }
 
-export async function queryMarketData(equityKey, readWire = queryOfficialWire) {
-  const [individualQuotes, cryptoQuotes, equityQuotes, wire] = await Promise.all([
+export async function queryMarketData(equityKey, readWire = queryOfficialWire, readMacro = queryDailyMacro) {
+  const [individualQuotes, cryptoQuotes, equityQuotes, wire, macro] = await Promise.all([
     Promise.all(quoteSources.filter(source => !equityKey || source.id !== "ANT").map(loadQuote)),
     queryCryptoQuotes().catch(() => cryptoIds.map(id => ({ id, source: cryptoSource, state: "unavailable" }))),
     equityQuotesFor(equityKey),
     readWire(),
+    readMacro(),
   ]);
-  const quotes = [...individualQuotes, ...cryptoQuotes, ...equityQuotes].map(quote =>
+  const quotes = [...individualQuotes, ...cryptoQuotes, ...equityQuotes, ...macro.quotes].map(quote =>
     massiveEquityIds.includes(quote.id) ? withSessionComparison(quote) : quote);
-  return { simulated: false, quotes, wire };
+  return { simulated: false, quotes, wire, releases: macro.releases };
+}
+
+export async function queryMacroQuotes() {
+  const [treasury, oil] = await Promise.all([treasuryQuotes(), oilQuotes()]);
+  return { quotes: [...treasury, ...oil] };
+}
+
+async function queryDailyMacro() {
+  const [snapshot, releases] = await Promise.all([queryMacroQuotes(), queryMacroReleases()]);
+  return { ...snapshot, releases };
 }

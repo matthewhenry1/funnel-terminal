@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { siYcombinator } from "simple-icons";
+import { ReleaseCalendar, type MacroReleases } from "./ReleaseCalendar.js";
 import { wireChannel } from "../market/wire-channels.js";
 
 type NewsItem = {
@@ -27,7 +28,11 @@ export type OfficialWire = {
 const postedAt = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "short",
   hour: "2-digit", minute: "2-digit" });
 
-export function Wire({ official }: { official: OfficialWire | null }) {
+export function Wire({ official, releases, onChart }: {
+  official: OfficialWire | null;
+  releases: MacroReleases | null;
+  onChart: (id: string) => void;
+}) {
   const filterId = useId();
   const [publisher, setPublisher] = useState("");
   const [channel, setChannel] = useState("markets");
@@ -92,6 +97,7 @@ export function Wire({ official }: { official: OfficialWire | null }) {
           setChannel(id);
         }}>{label}</button>)}
     </div>
+    {channel === "markets" && releases && <ReleaseCalendar releases={releases} onChart={onChart}/>}
     {discoveryMessage && <p className="wire-coverage" role="status">{discoveryMessage}</p>}
     <Headlines key={channel + ":" + activePublisher} posts={visiblePosts}
       empty={!official || (channel === "world" && discovery === null) ? "Loading headlines…" :
