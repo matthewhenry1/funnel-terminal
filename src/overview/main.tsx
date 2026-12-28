@@ -123,47 +123,33 @@ const curveLabels: Record<string, string> = {
   US10Y2Y: "10Y − 2Y", US10Y3M: "10Y − 3M", WTI: "WTI spot", BRENT: "Brent spot",
 };
 
-function MacroDialog({ group, quotes, selected, onClose, onSelect }: {
-  group: "US10Y" | "WTI"; quotes: Quote[]; selected: string; onClose: () => void; onSelect: (id: string) => void;
+function MacroSeries({ group, quotes, selected, onSelect }: {
+  group: "treasury" | "oil"; quotes: Quote[]; selected: string; onSelect: (id: string) => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const rail = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const modal = dialog.current;
-    if (!modal) return;
-    modal.showModal();
-    return () => modal.close();
-  }, []);
-
-  const isCurve = group === "US10Y";
-  const ids = isCurve ? treasuryIds.slice(0, 6) : ["WTI", "BRENT"];
-  function tile(id: string) {
-    const quote = quotes.find(item => item.id === id)!;
-    return <button type="button" key={id} className="macro-detail-tile" aria-pressed={id === selected} onClick={() => onSelect(id)}>
-      <span>{curveLabels[id]}</span>
-      <strong>{value(quote)}{quote.value !== null && quote.unit !== "%" && <small> {quote.unit}</small>}</strong>
-      <span className="macro-detail-meta"><Change quote={quote}/><small>{quoteMetadata(quote, true)}</small></span>
-    </button>;
-  }
-
-  return <dialog ref={dialog} className="macro-dialog" aria-labelledby="macro-dialog-title"
-    onCancel={event => { event.preventDefault(); onClose(); }}
-    onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
-    <div className="macro-dialog-body">
-      <div className="macro-dialog-head">
-        <div>
-          <h2 id="macro-dialog-title">{isCurve ? "Treasury curve" : "Crude oil"}</h2>
-          <p>{isCurve ? "U.S. Treasury · Daily par yields" : "U.S. Energy Information Administration · Daily spot prices"}</p>
-        </div>
-        <button type="button" className="macro-dialog-close" aria-label="Close market details" onClick={onClose}>×</button>
-      </div>
-      <div className={isCurve ? "macro-curve-tiles" : "macro-paired-tiles"} aria-label={isCurve ? "Treasury yields" : "Oil benchmarks"}>
-        {ids.map(tile)}
-      </div>
-      {isCurve && <div className="macro-paired-tiles" aria-label="Treasury curve spreads">
-        {["US10Y2Y", "US10Y3M"].map(tile)}
-      </div>}
-    </div>
-  </dialog>;
+    const row = rail.current;
+    const button = row?.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
+    if (!row || !button) return;
+    const left = button.offsetLeft - 3;
+    const right = button.offsetLeft + button.offsetWidth + 3;
+    if (left < row.scrollLeft) row.scrollLeft = left;
+    else if (right > row.scrollLeft + row.clientWidth) row.scrollLeft = right - row.clientWidth;
+  }, [selected]);
+  const ids = group === "treasury" ? treasuryIds : ["WTI", "BRENT"];
+  return <div className="macro-series" ref={rail} role="group"
+    aria-label={group === "treasury" ? "Treasury yields and spreads" : "Crude oil benchmarks"}>
+    {ids.map(id => {
+      const quote = quotes.find(item => item.id === id)!;
+      const label = curveLabels[id];
+      const reading = value(quote) + (quote.value !== null && quote.unit === "bp" ? " bp" : "");
+      return <button key={id} type="button" aria-pressed={id === selected}
+        aria-label={label + " · " + reading} title={[quote.name, reading, quoteMetadata(quote, true)].join(" · ")}
+        onClick={() => onSelect(id)}>
+        <span>{label}</span><strong>{reading}</strong>
+      </button>;
+    })}
+  </div>;
 }
 
 function WatchlistChange({ quote }: { quote: Quote }) {
@@ -387,7 +373,7 @@ function Chart({ quote, showListedHistory }: { quote: Quote; showListedHistory?:
 
   const current = history !== "error" && history?.id === quote.id && history.range === range ? history : null;
   const archivedRange = range === "ALL" && cryptoArchive.has(quote.id);
-  const previewPoints = range && !archivedRange && (history === null || history === "error")
+  const previewPoints = range && !archivedRange && !current
     ? recentHistoryPreview(quote, range, unit, isTendies) : [];
   const preview = previewPoints.length > 0;
   const points = !range ? quote.points : preview ? previewPoints : current?.points ?? [];
@@ -754,7 +740,6 @@ function App() {
   const [pricing, setPricing] = useState(privatePricing);
   const [equityHistoryEnabled, setEquityHistoryEnabled] = useState(false);
   const [releases, setReleases] = useState<MacroReleases | null>(null);
-  const [macroGroup, setMacroGroup] = useState<"US10Y" | "WTI" | null>(null);
   const [live, setLive] = useState<LiveQuote[] | null>(null);
   const quotes = [...instruments, tendies, ...privateCompanies].map<Quote>(item => {
     const result = live?.find(entry => entry.id === item.id) ?? (item.id === "NET" ? withSessionComparison(cloudflarePublishedClose()) : undefined);
@@ -764,6 +749,8 @@ function App() {
       state: source ? (live ? "unavailable" : "loading") : "unconnected", ...result };
   });
   const quote = quotes.find(item => item.id === instrument)!;
+  const macroGroup = treasuryIds.includes(instrument) ? "treasury" :
+    instrument === "WTI" || instrument === "BRENT" ? "oil" : null;
   const benchmark = benchmarks[quote.id];
   const trackedBenchmark = quote.tracksBenchmark && benchmarks[quote.tracksBenchmark];
   const chartSymbol = benchmark?.proxySymbol ?? listedSymbols[quote.id];
@@ -932,16 +919,13 @@ function App() {
               ? item.comparisonWindow.to : item.observation?.observedAt;
             const metadata = item.tracksBenchmark && observed != null
               ? shortDate.format(observed) : quoteMetadata(item, true);
-            const group = item.id === "US10Y" || item.id === "WTI" ? item.id : null;
             const active = instrument === item.id || (item.id === "US10Y" && treasuryIds.includes(instrument)) ||
               (item.id === "WTI" && instrument === "BRENT");
-            return <button key={item.id} aria-pressed={active} aria-haspopup={group ? "dialog" : undefined}
-              onClick={() => group ? setMacroGroup(group) : setInstrument(item.id)}
+            return <button key={item.id} aria-pressed={active} onClick={() => setInstrument(item.id)}
               title={[item.id, item.comparison, metadata].filter(Boolean).join(" · ")}>
               <span className="macro-label muted">
                 <span className="macro-name-wide">{item.name}</span>
                 <span className="macro-name-short" aria-hidden="true">{ribbonNames[item.id] ?? item.id}</span>
-                {group && <span className="macro-more" aria-hidden="true"/>}
               </span>
               <strong><UpdatingPrice amount={item.value}>{value(item)}</UpdatingPrice>
                 {item.value !== null && item.unit !== "%" && <> <small>{item.unit}</small></>}
@@ -956,13 +940,11 @@ function App() {
             </button>;
           })}
         </section>
-        {macroGroup && <MacroDialog group={macroGroup} quotes={quotes} selected={instrument}
-          onClose={() => setMacroGroup(null)} onSelect={id => { setMacroGroup(null); focusInstrument(id); }}/>}
         <div className="dashboard" style={{ ...watch.style, ...wire.style }}
           data-watch-closed={watch.closed} data-wire-closed={wire.closed}>
           {watch.handle}
           {wire.handle}
-          <section key={quote.id} className="panel instrument" aria-labelledby="instrument-name"
+          <section key={macroGroup ?? quote.id} className="panel instrument" aria-labelledby="instrument-name"
             data-instrument={quote.id} tabIndex={0}>
             <div className="instrument-title">
               <AssetMark id={quote.id}/>
@@ -1008,6 +990,7 @@ function App() {
                 View {quote.tracksBenchmark === "SPX" ? "S&P 500" : "Nasdaq-100"} index
               </a></>}
             </p>
+            {macroGroup && <MacroSeries group={macroGroup} quotes={quotes} selected={instrument} onSelect={setInstrument}/>}
             {chartSymbol && quote.source !== "Massive"
               ? <ListedChart quote={quote} symbol={chartSymbol} dark={dark} benchmark={benchmark}/>
               : <Chart quote={quote}/>}

@@ -373,62 +373,44 @@ main {
 .macro-meta > :first-child { font-weight: 560; }
 .macro-meta small { font-size: 10px; white-space: nowrap; }
 .macro-name-short, .macro-time-short { display: none; }
-.macro-more {
-  display: inline-block;
-  width: 5px;
-  height: 5px;
-  margin: 0 0 3px 6px;
-  border: solid currentColor;
-  border-width: 0 1px 1px 0;
-  transform: rotate(45deg);
-}
-.macro-dialog {
-  width: min(610px, calc(100% - 24px));
-  max-height: calc(100dvh - 32px);
-  padding: 0;
-  border: 1px solid var(--glass-ring);
-  border-radius: 19px;
-  color: var(--ink);
-  background: var(--glass-sheen), var(--glass-solid);
-  box-shadow: var(--glass-shadow), 0 20px 60px #0004;
-}
-.macro-dialog::backdrop { background: light-dark(#191a1c22, #08080970); }
-.macro-dialog-body { padding: 15px; }
-.macro-dialog-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
-.macro-dialog-head p { margin-top: 3px; color: var(--muted); font-size: 11px; }
-.macro-dialog-close { min-width: 34px; min-height: 34px; padding: 0; border-radius: 50%; font-size: 20px; line-height: 1; }
-.macro-curve-tiles, .macro-paired-tiles { display: grid; gap: 6px; margin-top: 12px; }
-.macro-curve-tiles {
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(80px, 1fr);
+.macro-series {
+  position: relative;
+  display: flex;
+  gap: 2px;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 12px;
+  padding: 3px;
   overflow-x: auto;
-  padding: 2px;
+  overscroll-behavior-inline: contain;
   scrollbar-width: thin;
+  border-radius: 13px;
+  background: light-dark(#111b320d, #ffffff0a);
 }
-.macro-paired-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 2px; }
-.macro-detail-tile {
+.macro-series button {
   display: grid;
-  gap: 3px;
-  padding: 8px;
+  flex: none;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 4px 7px;
+  gap: 1px;
+  align-content: center;
+  border: 0;
   border-radius: 10px;
-  text-align: start;
-  background: color-mix(in srgb, var(--section) 76%, transparent);
+  background: transparent;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.2;
+  white-space: nowrap;
 }
-.macro-detail-tile[aria-pressed="true"] { background: var(--glass-sheen), var(--selected); box-shadow: var(--lens); }
-.macro-detail-tile:active { background: var(--soft); }
-.macro-detail-tile > span, .macro-detail-tile small { color: var(--muted); font-size: 11px; }
-.macro-detail-tile strong { font-size: 16px; }
-.macro-detail-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 7px; }
-.macro-detail-meta small { font-size: 10px; }
-@media (max-width: 680px) {
-  .macro-more { display: none; }
-  .macro-dialog { margin-block: auto 10px; }
-  .macro-curve-tiles {
-    grid-auto-columns: 68px;
-    scroll-snap-type: x proximity;
-  }
-  .macro-curve-tiles > button { scroll-snap-align: start; }
+.macro-series button strong { color: var(--ink); font-size: 11px; font-weight: 600; }
+.macro-series button[aria-pressed="true"] {
+  color: var(--ink);
+  background: var(--glass-sheen), var(--selected);
+  box-shadow: var(--lens);
 }
+.macro-series button:active { background: var(--soft); }
+.macro-series button:focus-visible { outline-offset: -2px; }
 .dashboard {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
