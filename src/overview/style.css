@@ -1387,40 +1387,78 @@ tbody small { display: block; font-weight: 400; }
 .alpha-tabs button {
   border: 0;
   background: transparent;
-  min-height: 32px;
+  border-radius: 0;
+  color: var(--muted);
+  font-size: 13px;
+  min-height: 38px;
   padding: 3px 8px;
 }
 .alpha-tabs button[aria-current] {
-  background: var(--selected);
   color: var(--ink);
+  box-shadow: inset 0 -2px var(--accent);
 }
 .bar[data-view="alpha"] .reference-moves { display: none; }
-.alpha-workspace { width: 100%; max-width: 1440px; min-height: 0; margin: 0 auto; padding: 20px var(--frame-inset) 40px; overflow-y: auto; }
-.alpha-heading { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; gap: 8px; }
-.alpha-heading h2, .alpha-detail h3 { margin: 0 0 6px; }
-.alpha-heading p { margin: 0; }
-.alpha-tabs { flex-wrap: wrap; }
-.alpha-coverage { margin: 12px 0; }
-.alpha-columns { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: start; gap: var(--surface-gap); }
-.alpha-launches, .alpha-detail {
-  min-width: 0;
-  padding: 12px;
+.alpha-workspace { width: 100%; min-height: 0; margin: 0 auto; padding-top: var(--surface-gap); padding-bottom: 24px; overflow-y: auto; }
+.alpha-tabs { flex-wrap: wrap; gap: 0; }
+.alpha-scope { color: var(--muted); font-size: 11px; text-align: right; }
+.alpha-columns {
+  display: grid;
+  grid-template-columns: minmax(320px, 430px) minmax(0, 1fr);
+  --gutter: 16px;
+  background: var(--panel);
   border-radius: var(--surface-radius);
   box-shadow: var(--surface-shadow);
+  overflow: clip;
 }
-.alpha-launches table { width: 100%; border-collapse: collapse; text-align: left; }
-.alpha-launches th, .alpha-launches td { padding: 8px 4px; border-bottom: 1px solid var(--glass-ring); }
-.alpha-launches td:first-child button { font-variant-numeric: tabular-nums; }
-.alpha-detail dd { margin: 0 0 12px; overflow-wrap: anywhere; }
-.alpha-detail dt { color: var(--muted); }
-.alpha-pages { margin-top: 12px; }
+.alpha-columns:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
+.alpha-launches { min-width: 0; background: var(--section); border-inline-end: 1px solid var(--border); }
+.alpha-launches .section-head, .alpha-detail .section-head { border-bottom: 1px solid var(--border); }
+.alpha-launches table { width: 100%; border-collapse: collapse; }
+.alpha-launches thead th { height: 27px; }
+.alpha-launches tbody :is(th, td) { border-bottom: 1px solid var(--border); }
+.alpha-launches tbody tr { position: relative; height: 40px; }
+.alpha-launches tbody tr.selected { background: var(--selected); }
+.alpha-launches tbody tr:hover:not(.selected) { background: var(--soft); }
+.alpha-launches .alpha-row-action {
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: 500 12px ui-monospace, monospace;
+}
+.alpha-row-action::after { content: ""; position: absolute; inset: 0; }
+.alpha-row-action:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -2px; }
+.alpha-launches > p { padding: 10px var(--gutter); }
+.alpha-coverage { color: var(--muted); font-size: 11px; }
+.alpha-detail { min-width: 0; }
+.alpha-detail .section-head a { color: var(--accent); font-size: 12px; text-underline-offset: 3px; white-space: nowrap; }
+.alpha-detail dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 24px;
+  margin: 0;
+  padding: 16px var(--gutter) 20px;
+}
+.alpha-detail dd { margin: 4px 0 0; overflow-wrap: anywhere; font-size: 13px; }
+.alpha-detail dd code { font-size: 12px; }
+.alpha-detail dt { color: var(--muted); font-size: 11px; }
+.alpha-preview {
+  padding: 14px 16px;
+  border-radius: var(--surface-radius);
+  box-shadow: var(--surface-shadow);
+  background: var(--panel);
+}
+.alpha-detail > h3 { font-size: 14px; margin-block-end: 6px; }
+.alpha-detail > p { font-size: 13px; }
+.alpha-pages { padding: 0 var(--gutter) 12px; }
 @media (max-width: 760px) {
-  .alpha-columns { grid-template-columns: minmax(0, 1fr); }
+  .alpha-columns { grid-template-columns: minmax(0, 1fr); --gutter: 12px; }
+  .alpha-launches { border-inline-end: 0; border-bottom: 1px solid var(--border); }
+  .alpha-detail dl { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .bar-actions { gap: 5px; }
 }
 @media (max-width: 420px) {
   .market-view-controls button { padding-inline: 5px; }
-  .alpha-launches { padding-inline: 6px; }
 }
 @media (min-width: 801px) and (max-width: 1020px) {
   .bar-inner { grid-template-columns: minmax(235px, 1fr) minmax(160px, 250px) 1fr; }

@@ -11,6 +11,7 @@ type Catalog = {
   coverage?: { throughBlock: number | null; throughAt: number | null; lastSuccessAt: number | null };
 };
 const stamp = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
+const launchTime = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 const examples: Record<Tab, { name: string; value: string; detail: string }> = {
   Accumulating: { name: "DEMO", value: "3 qualified clusters", detail: "Three example clusters increased net purchases within 25 minutes." },
   New: { name: "SAMPLE", value: "Pons v3 · 14 minutes old", detail: "An example direct launch and its same-transaction pool initialization." },
@@ -21,9 +22,9 @@ const short = (id: string) => id.slice(0, 8) + "…" + id.slice(-4);
 
 export function Alpha() {
   const [tab, setTab] = useState<Tab>("New");
-  const [demo, setDemo] = useState(false);
+  const demo = import.meta.env.DEV && new URLSearchParams(window.location.search).get("alphaPreview") === "1";
   const [catalog, setCatalog] = useState<Catalog | null>(null);
-  const [selected, setSelected] = useState<Launch | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [page, setPage] = useState<string | null>(null);
   const [error, setError] = useState(false);
 
@@ -40,7 +41,6 @@ export function Alpha() {
         const snapshot: Catalog = await response.json();
         if (controller.signal.aborted) return;
         setCatalog(snapshot);
-        setSelected(current => current ? snapshot.launches.find(item => item.id === current.id) ?? null : null);
         setError(false);
       } catch {
         if (!controller.signal.aborted) setError(true);
@@ -58,56 +58,70 @@ export function Alpha() {
   const disconnected = catalog?.reason === "chain_launch_feed_not_connected";
   const gap = catalog && !["pending_collection", "chain_launch_feed_not_connected", "limited_protocol_coverage",
     "invalid_cursor", "cursor_expired"].includes(catalog.reason);
-  return <main className="alpha-workspace" aria-labelledby="alpha-heading">
-    <div className="alpha-heading">
-      <div><h2 id="alpha-heading">Alpha</h2><p className="muted">Robinhood Chain</p></div>
-      {import.meta.env.DEV && <button type="button" aria-pressed={demo} onClick={() => setDemo(value => !value)}>Synthetic preview</button>}
-    </div>
-    <nav className="alpha-tabs" aria-label="Alpha views">
-      {tabs.map(item => <button key={item} type="button" aria-current={tab === item ? "page" : undefined} onClick={() => setTab(item)}>
-        {item}
-      </button>)}
-    </nav>
-    {demo ? <section className="alpha-detail" aria-label="Synthetic preview">
-      <p className="muted">Synthetic example</p>
-      <h3>{examples[tab].name}</h3><p>{examples[tab].value}</p><p>{examples[tab].detail}</p>
-    </section> : <>
-      <p className="alpha-coverage muted" role="status">{error ? "Couldn’t refresh the launch feed." : waiting ? "Reading launch coverage…" :
-        pending ? "Waiting for the first scheduled chain scan." : disconnected ? "Launch collector unavailable." :
-          through != null ? `Finalized Pons v3 launches through ${stamp.format(through)} · ${gap ? "Last known coverage" : "Partial chain coverage"}` :
-            "Chain coverage unavailable."}</p>
-      {tab === "New" ? <div className="alpha-columns">
-        <section aria-label="Recent launches" className="alpha-launches">
+  const selected = catalog?.launches.find(item => item.id === selectedId) ?? catalog?.launches[0];
+
+  function inspect(launch: Launch) {
+    setSelectedId(launch.id);
+    if (window.matchMedia("(max-width: 760px)").matches) {
+      requestAnimationFrame(() => document.getElementById("alpha-evidence-heading")?.focus());
+    }
+  }
+
+  return <main className="workspace alpha-workspace" aria-label="Alpha">
+    {demo ? <>
+      <nav className="alpha-tabs" aria-label="Alpha preview views">
+        {tabs.map(item => <button key={item} type="button" aria-current={tab === item ? "page" : undefined} onClick={() => setTab(item)}>
+          {item}
+        </button>)}
+      </nav>
+      <section className="alpha-detail alpha-preview" aria-label="Synthetic preview">
+        <p className="muted">Synthetic example</p>
+        <h3>{examples[tab].name}</h3>
+        <p>{examples[tab].value}</p>
+        <p>{examples[tab].detail}</p>
+      </section>
+    </> : <div className="alpha-columns">
+        <section aria-labelledby="alpha-launch-heading" className="alpha-launches">
+          <div className="section-head">
+            <h2 id="alpha-launch-heading">Recent launches</h2>
+            <span className="alpha-scope">Robinhood Chain · Pons v3</span>
+          </div>
           {catalog?.launches.length ? <table>
             <thead><tr><th scope="col">Contract</th><th scope="col">Launched</th><th scope="col">Pool</th></tr></thead>
-            <tbody>{catalog.launches.map(launch => <tr key={launch.id}>
-              <td><button type="button" aria-pressed={selected?.id === launch.id}
-                aria-label={`Inspect ${launch.contract}`} onClick={() => setSelected(launch)}>{short(launch.contract)}</button></td>
-              <td>{stamp.format(launch.launchedAt)}</td><td>{launch.pool ? "Uniswap v4" : "Unverified"}</td>
+            <tbody>{catalog.launches.map(launch => <tr key={launch.id} className={selected?.id === launch.id ? "selected" : ""}>
+              <th scope="row"><button type="button" className="alpha-row-action" aria-pressed={selected?.id === launch.id}
+                aria-label={`Inspect ${launch.contract}`} onClick={() => inspect(launch)}>{short(launch.contract)}</button></th>
+              <td><time dateTime={new Date(launch.launchedAt).toISOString()} title={stamp.format(launch.launchedAt)}>
+                {launchTime.format(launch.launchedAt)}</time></td>
+              <td>{launch.pool ? "Uniswap v4" : "Unverified"}</td>
             </tr>)}</tbody>
-          </table> : !waiting && <p className="muted">
-            {catalog?.reason === "cursor_expired" ? "This page has expired. Return to the latest launches." : "No launches in the returned window."}
-          </p>}
+          </table> : catalog?.reason === "cursor_expired" ? <p className="muted">This page has expired.</p> :
+            catalog?.state === "partial" && through != null && <p className="muted">No launches in this window.</p>}
+          <p className="alpha-coverage" role="status">{error ? "Couldn’t refresh the launch feed." : waiting ? "Loading launches…" :
+            pending ? "Waiting for the first scheduled chain scan." : disconnected ? "Launch collector unavailable." :
+              through != null ? `Finalized through ${stamp.format(through)} · ${gap ? "Last known coverage" : "Partial coverage"}` :
+                "Chain coverage unavailable."}</p>
           {(page || catalog?.nextPage) && <div className="alpha-pages">
             {page && <button type="button" onClick={() => setPage(null)}>Latest</button>}
             {catalog?.nextPage && <button type="button" onClick={() => setPage(catalog.nextPage ?? null)}>Older</button>}
           </div>}
         </section>
-        {selected && <aside className="alpha-detail" aria-label="Launch evidence">
-          <h3>Launch evidence</h3>
+        {selected && <aside className="alpha-detail" aria-labelledby="alpha-evidence-heading">
+          <div className="section-head">
+            <h2 id="alpha-evidence-heading" tabIndex={-1}>Launch evidence</h2>
+            <a href={selected.sourceUrl} target="_blank" rel="noreferrer">View transaction ↗</a>
+          </div>
           <dl>
-            <dt>Token contract</dt><dd>{selected.contract}</dd>
-            <dt>Launch submitter</dt><dd>{selected.deployer}</dd>
-            <dt>Finalized block</dt><dd>{selected.block}</dd>
-            {selected.pool && <><dt>Uniswap v4 pool ID</dt><dd>{selected.pool.id}</dd><dt>Hook</dt><dd>{selected.pool.hook}</dd></>}
+            <div><dt>Token contract</dt><dd><code>{selected.contract}</code></dd></div>
+            <div><dt>Launch submitter</dt><dd><code>{selected.deployer}</code></dd></div>
+            <div><dt>Launched</dt><dd>{stamp.format(selected.launchedAt)}</dd></div>
+            <div><dt>Finalized block</dt><dd>{selected.block.toLocaleString()}</dd></div>
+            {selected.pool && <>
+              <div><dt>Uniswap v4 pool ID</dt><dd><code>{selected.pool.id}</code></dd></div>
+              <div><dt>Hook</dt><dd><code>{selected.pool.hook}</code></dd></div>
+            </>}
           </dl>
-          <a href={selected.sourceUrl} target="_blank" rel="noreferrer">View transaction on Blockscout</a>
         </aside>}
-      </div> : <section className="alpha-detail"><h3>{tab}</h3><p className="muted">{
-        tab === "Trending" ? "Volume rankings require verified swap coverage." :
-          tab === "Wallets" ? "Wallet rankings require attributable trades and completed historical outcomes." :
-            "Accumulation rankings require attributed swaps, qualified wallet history, and verified depth."
-      }</p></section>}
-    </>}
+      </div>}
   </main>;
 }
