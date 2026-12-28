@@ -553,6 +553,7 @@ main {
   box-shadow: var(--lens);
   color: var(--ink);
 }
+.chart-ranges button:disabled { opacity: .5; cursor: default; }
 .chart-single { padding-block: 12px; border-top: 1px solid var(--border); }
 .chart-readout { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; min-width: 0; min-height: 18px; }
 .chart-readout strong { font-size: 12px; }
@@ -780,7 +781,7 @@ main {
 @media (hover: hover) {
   .wire article:hover { background-color: var(--soft); }
   .macro button[aria-pressed="false"]:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
-  .watch-sort:hover, .wire-channels button:hover, .chart-ranges button:hover { color: var(--ink); }
+  .watch-sort:hover, .wire-channels button:hover, .chart-ranges button:enabled:hover { color: var(--ink); }
 }
 .wire-update { position: sticky; top: 59px; height: 0; z-index: 1; text-align: center; }
 .wire-update button { margin-top: 6px; box-shadow: var(--glass-shadow); background: var(--glass-solid); color: var(--accent); }

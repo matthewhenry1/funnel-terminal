@@ -42,9 +42,12 @@ export function ChartSource({ children }: { children: ReactNode }) {
   </details>;
 }
 
-export function ChartPanel({ status, controls, sourceDetails, compact = false, children, footer }: {
+export type ChartStyle = "line" | "candles";
+
+export function ChartPanel({ status, controls, styleControl, sourceDetails, compact = false, children, footer }: {
   status: ReactNode;
   controls?: ReactNode;
+  styleControl?: { value: ChartStyle; onChange: (value: ChartStyle) => void };
   sourceDetails?: ReactNode;
   compact?: boolean;
   children: ReactNode;
@@ -55,6 +58,13 @@ export function ChartPanel({ status, controls, sourceDetails, compact = false, c
       <span className="chart-status" role="status">{status}</span>
       <div className="chart-actions">
         {controls}
+        <div className="chart-ranges" role="group" aria-label="Chart style">
+          <button type="button" aria-pressed={styleControl?.value !== "candles"}
+            onClick={() => styleControl?.onChange("line")}>Line</button>
+          <button type="button" aria-pressed={styleControl?.value === "candles"} disabled={!styleControl}
+            title={styleControl ? undefined : "Candles require open, high, low, and close data"}
+            onClick={() => styleControl?.onChange("candles")}>Candles</button>
+        </div>
         {sourceDetails && <ChartSource>{sourceDetails}</ChartSource>}
       </div>
     </div>

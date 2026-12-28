@@ -14,6 +14,7 @@ import { ReleaseCalendar } from "./ReleaseCalendar.js";
 import { CompanyNews } from "./CompanyNews.js";
 import { HistoryPlot } from "./HistoryPlot.js";
 import { ChartPanel, InstrumentTitle, MarketReading } from "./MarketCard.js";
+import type { ChartStyle } from "./MarketCard.js";
 import { AssetMark } from "./AssetMark.js";
 import { Watchlist } from "./Watchlist.js";
 import { Wire } from "./Wire.js";
@@ -366,7 +367,7 @@ function Chart({ quote, external, perpetual, alpaca, onUnavailable, summary, con
   const unit = isTendies ? "WETH" : quote.unit;
   const [history, setHistory] = useState<History | "error" | null>(() => perpetual ? null : savedHistory(quote.id, range, unit));
   const [alternate, setAlternate] = useState<History | null>(null);
-  const [chartStyle, setChartStyle] = useState<"line" | "candles">(quote.tracksBenchmark && !perpetual ? "line" : "candles");
+  const [chartStyle, setChartStyle] = useState<ChartStyle>(quote.tracksBenchmark && !perpetual ? "line" : "candles");
   const [attempt, setAttempt] = useState(0);
   const [refreshFailed, setRefreshFailed] = useState(false);
   const [refreshing, setRefreshing] = useState(range !== null);
@@ -470,9 +471,9 @@ function Chart({ quote, external, perpetual, alpaca, onUnavailable, summary, con
   const previewPoints = range && !perpetual && !archivedRange && !current?.points.length
     ? recentHistoryPreview(quote, range, unit, isTendies) : [];
   const preview = previewPoints.length > 0;
-  const closingBars = chartStyle === "line" ? current?.candles : undefined;
-  const closeLine = Boolean(closingBars?.length);
-  const points = closingBars?.length ? closingBars.map(bar => ({ at: bar.closeAt ?? bar.at, value: bar.close })) :
+  const candles = current?.candles?.length ? current.candles : undefined;
+  const closingBars = chartStyle === "line" ? candles : undefined;
+  const points = closingBars ? closingBars.map(bar => ({ at: bar.closeAt ?? bar.at, value: bar.close })) :
     !range ? quote.points : preview ? previewPoints : current?.points ?? [];
   const coverage = current?.coverage;
   const archiveLoaded = archivedRange && current?.kind === "daily";
@@ -491,7 +492,7 @@ function Chart({ quote, external, perpetual, alpaca, onUnavailable, summary, con
       daily ? "Daily observations" : null,
     current?.interval,
     current?.session === "regular" ? "Regular session" : null,
-    closeLine ? "Bar closes" : null,
+    closingBars ? "Bar closes" : null,
   ].filter(Boolean).join(" · ");
   const rangeLabel = range === "ALL" ? "full" : range;
   const activity = refreshing ? (waiting && points.length ? "Refreshing…" : `Loading ${rangeLabel} history…`) : null;
@@ -535,14 +536,9 @@ function Chart({ quote, external, perpetual, alpaca, onUnavailable, summary, con
     status={[statusMessage, requestStatus, partialMessage === requestStatus ? null : partialMessage,
       range === "ALL" && coverage?.observedFrom != null ? "From " + date.format(coverage.observedFrom) : null,
       points.length > 0 && !current?.points.length && refreshing ? activity : null].filter(Boolean).join(" · ")}
-    controls={supported && <>
-      <ChartRanges range={range} ranges={perpetual ? perpetualChartRanges : chartRanges}
-        recent={!isTendies && !perpetual} onSelect={selectRange}/>
-      {quote.tracksBenchmark && current?.candles?.length ? <div className="chart-ranges" role="group" aria-label="Chart style">
-        <button type="button" aria-pressed={closeLine} onClick={() => setChartStyle("line")}>Line</button>
-        <button type="button" aria-pressed={!closeLine} onClick={() => setChartStyle("candles")}>Candles</button>
-      </div> : null}
-    </>}
+    controls={supported && <ChartRanges range={range} ranges={perpetual ? perpetualChartRanges : chartRanges}
+      recent={!isTendies && !perpetual} onSelect={selectRange}/>}
+    styleControl={candles && { value: chartStyle, onChange: setChartStyle }}
     sourceDetails={<>
       {!perpetual && <QuoteSourceDetails quote={quote}/>}
       {current?.source && <div><dt>History provider</dt><dd>{current.sourceUrl
@@ -571,7 +567,7 @@ function Chart({ quote, external, perpetual, alpaca, onUnavailable, summary, con
     {single ? <div className="chart-readout">
       <strong>{formatPrice(points[0].value)}{chartUnit === "%" ? "" : " " + chartUnit}</strong>
       <span>{showDailyDates ? date.format(points[0].at) : dateStamp(points[0].at)}</span>
-    </div> : points.length ? <HistoryPlot key={current?.range ?? range ?? "recent"} points={points} candles={closeLine ? undefined : current?.candles} preview={preview}
+    </div> : points.length ? <HistoryPlot key={current?.range ?? range ?? "recent"} points={points} candles={closingBars ? undefined : candles} preview={preview}
       daily={showDailyDates || current?.interval === "1d" || current?.interval === "1mo"}
       unit={chartUnit === "%" ? "" : " " + chartUnit} formatPrice={formatPrice}
       formatTime={showDailyDates ? date.format : dateStamp}/> :

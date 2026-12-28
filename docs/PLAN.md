@@ -171,6 +171,8 @@ Expand the zero-cost Wire with tracked SEC current reports, official market rele
 
 Native plots render in TradingView Lightweight Charts. Native and embedded charts share Terminal's chart layout, source disclosure and range controls where the feed supports them. See the [market data source catalog](SOURCES.md) for preferred feeds and activation status.
 
+Chart cards share a Line and Candles selector. Line uses bar closes when the selected range has trade bars. Candles is disabled for ranges with only individual observations.
+
 The [candle source review](SOURCES.md#candle-source-review) records the verified Kraken, Hyperliquid, Tendies and ANT samples, plus the gold and macro feed options.
 
 The candle release adds ANT to delayed Alpaca SIP, Hyperliquid spot HYPE/USDC, Tendies OHLCV from finalized swaps and the Chainlink spot gold series with a link to OANDA XAU/USD candlesticks. A configured Kraken entitlement enables native USD spot candles for BTC, ETH and SOL. Retain separately attributed reference and daily series. MCP reads stored Terminal data and registers cold requests for scheduled ingestion. A foreground chart can prioritize a first collection within the existing budget. If the requested equity range is empty, show verified stored bars from another available range for the same listing with its actual range and collection status, then refresh the requested series on its regular schedule.
