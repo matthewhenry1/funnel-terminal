@@ -6,7 +6,7 @@ import { queryOverview } from "./overview/fixtures.js";
 import { queryMarketData } from "./market/sources.js";
 import { perpetualRanges, queryPerpetual } from "./market/hyperliquid-perpetuals.js";
 import { defaultTradeTicker, perpetualMarket, perpetualTickers, stockTokenPair } from "./market/venue-markets.js";
-import { quoteStockToken, tradeRequest } from "./trade/robinhood-stock-token.js";
+import { loadStockTokenQuote, tradeRequest } from "./trade/robinhood-stock-token.js";
 import { historyRanges } from "./market/history.js";
 import { instruments, liveSources, tendies } from "./market/instruments.js";
 import { handleMcpRequest } from "./mcp/server.js";
@@ -494,8 +494,9 @@ function serve(request, env = {}, context) {
       fields.delete("id");
       const args = tradeRequest.safeParse(Object.fromEntries(fields));
       if (!args.success) return Response.json({ error: "invalid_amount" }, { status: 400, headers });
-      return quoteStockToken(id, args.data).then(data => Response.json(data, { headers }), error => {
+      return loadStockTokenQuote(id, args.data).then(data => Response.json(data, { headers }), error => {
         const reason = error.message === "exit_unavailable" ? "exit_unavailable" : "service_unavailable";
+        console.warn("Stock token quote unavailable", id, error.message);
         return Response.json({ error: reason }, { status: 503, headers });
       });
     }

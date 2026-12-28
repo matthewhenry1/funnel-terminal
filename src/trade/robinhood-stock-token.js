@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { alphaRpc, blockRequest, parseBlock, quantity, robinhoodChainId } from "../onchain/robinhood-launches.js";
 import { stockTokenPair, usdG } from "../market/venue-markets.js";
+import { tendiesFallbackRpcUrl } from "../market/tendies.js";
 import { PAPER_QUOTE_LIFETIME } from "./paper.js";
 
 // Issuer addresses and Uniswap chain 4663 deployments. All RPC calls are read-only.
@@ -16,6 +17,18 @@ export const tradeRequest = z.strictObject({
   const input = BigInt(inputUnits);
   return direction === "buy" ? input >= 1_000_000n && input <= 1_000_000_000n : input <= 100_000_000_000_000_000_000n;
 });
+
+export async function loadStockTokenQuote(ticker, args) {
+  try {
+    return await quoteStockToken(ticker, args);
+  } catch (error) {
+    const failure = error.cause ?? error;
+    if (!["rpc_rate_limited", "rpc_unavailable", "rpc_incomplete", "unavailable_chain_head", "expired_chain_head"].includes(failure.message) &&
+        failure.name !== "TimeoutError" && !(failure instanceof TypeError)) throw error;
+    // Restart the entire quote to keep all reads pinned to one canonical block.
+    return quoteStockToken(ticker, args, requests => alphaRpc(requests, fetch, tendiesFallbackRpcUrl));
+  }
+}
 
 export async function quoteStockToken(ticker, args, rpc = alphaRpc) {
   const pair = stockTokenPair(ticker);
@@ -71,8 +84,8 @@ export async function quoteStockToken(ticker, args, rpc = alphaRpc) {
       const exitInput = BigInt(route.output.units);
       const [exitQuote] = await rpc([quote(exitInput, false)]);
       exit = decode(exitQuote, exitInput, false);
-    } catch {
-      throw new Error("exit_unavailable");
+    } catch (cause) {
+      throw new Error("exit_unavailable", { cause });
     }
   }
   const observedAt = Date.now();

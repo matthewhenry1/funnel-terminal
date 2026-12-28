@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { stockTokenPair, usdG } from "../src/market/venue-markets.js";
-import { quoteStockToken } from "../src/trade/robinhood-stock-token.js";
+import { tendiesFallbackRpcUrl, tendiesRpcUrl } from "../src/market/tendies.js";
+import { loadStockTokenQuote, quoteStockToken } from "../src/trade/robinhood-stock-token.js";
 import { createPaperLedger, reviewChainSwap, submitPaperSwap } from "../src/trade/paper.js";
 
 const word = value => BigInt(value).toString(16).padStart(64, "0");
@@ -66,4 +67,22 @@ test("a missing onchain exit rejects paper entry", async () => {
   assert.equal(result.error, "exit_unavailable");
   assert.equal(result.ledger.activeQuote, null);
   assert.equal(result.ledger.balances.ANT, "0");
+});
+
+
+test("a failed primary RPC restarts the quote at a canonical backup block", async (t) => {
+  const endpoints = [];
+  const fallback = rpcAt("MSFT", 101, tokenUnits, 99_895_967n);
+  t.mock.method(globalThis, "fetch", async (endpoint, options) => {
+    endpoints.push(endpoint);
+    if (endpoint === tendiesRpcUrl) return new Response(null, { status: 503 });
+    assert.equal(endpoint, tendiesFallbackRpcUrl);
+    const requests = JSON.parse(options.body);
+    const results = await fallback(requests);
+    return Response.json(requests.map(({ id }, index) => ({ id, result: results[index] })));
+  });
+  const quote = await loadStockTokenQuote("MSFT", buy);
+  assert.equal(quote.block.number, 101);
+  assert.equal(quote.exit.input.units, quote.output.units);
+  assert.deepEqual(endpoints, [tendiesRpcUrl, ...Array(3).fill(tendiesFallbackRpcUrl)]);
 });
