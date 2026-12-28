@@ -1,0 +1,54 @@
+# Can a durable agent rely on Terminal?
+
+**Review date — 27 December 2026.** Terminal can answer research questions today. An unattended agent can miss material events, cannot reconstruct exactly what was known at decision time and cannot establish the price available for a trade of a given size. These are the three release blockers for that workflow.
+
+## Production evidence
+
+I called all ten tools through [production MCP](https://terminal.matthewhenry.dev/mcp) and opened then closed a modern subscription to `market://quotes/NVDA`. The server honored the filter. Notification delivery was tested locally with simulated changes. This sample measures availability at one point in time. It does not establish uptime or latency.
+
+| Query | Observed result | Implication |
+| --- | --- | --- |
+| `get_market_overview`, `get_quotes` | 14 of the original 19 instruments returned values. SPX, NDX, DJI, DXY and VIX were unavailable. All seven core equities and four core crypto prices were Chainlink references. NET was a published close. | A value can be useful for context while being unsuitable for execution. The snapshot time cannot stand in for each observation time. |
+| `search_instruments`, `get_company_valuations` | BTC lookup and Stripe valuation calls succeeded. Valuations are separate from the quote universe. | A symbol alone cannot identify an issuer, share class, token or venue. Browser watchlist changes do not reach an agent. Clients supply tracked IDs, limited to 20 per request. |
+| `get_history`, `get_candles` | NVDA 1W returned oracle points. NVDA 1D candles returned `ohlc_feed_not_connected`. | Browser widgets can show history MCP cannot query. The conditional Massive adapter needs entitled data and production verification. |
+| `get_movers` | BTC, ETH and NVDA returned zero comparable groups. | The tool correctly requires matching periods and units. Add common session and rolling windows so clients can rank moves reliably. |
+| `get_news` | World was partial. AP and Reuters were both unavailable. NVDA returned 30 SEC records only. Default Markets listed Fed, BEA, BLS and EIA. | Company calls take a separate filings path. They do not aggregate independent reporting. No result cannot be interpreted as no news. |
+| `get_token_activity`, `get_token_launches` | Partial Tendies pool metrics and an unavailable launch feed. | No general swap stream, tokenized equity mapping, Solana indexer or size-specific liquidity query. |
+
+Recheck via [the MCP client contract](src/mcp/README.md) using the same IDs and ranges. See [query implementation](src/mcp/queries.js), [schemas](src/mcp/contracts.js), [company adapter](src/market/company-news.js) and [tests](test/mcp.test.js).
+
+## What an agent can miss
+
+The [event watcher](src/mcp/events.js) starts with each listening request, compares snapshots roughly every minute and expires after five minutes. Modern clients should negotiate subscriptions, subscribe and reread. Legacy clients can query. The overview, quotes, individual quotes, Markets wire and Tendies activity have change detection. History, valuations, company filings, World and Tech have no dedicated change detection. The [Worker](src/index.js) serves requests and caches results. No independent retained event pipeline runs while clients sleep.
+
+A price that rises and reverts between polls can leave the same snapshot. An 8-K can arrive without changing any subscribed resource. A disconnected client can recover the latest state but cannot enumerate what it missed. The overview revision is a content hash. It cannot tell a client which change came next. Browser and MCP can also use different permitted sources, as with Tendies. Parity tests should compare the same series, unit, version and entitlement.
+
+## Source priorities
+
+Run procurement in parallel with the first delivery test. The original $5–15 monthly target is an infrastructure assumption. Obtain separate written quotes for display, automated analysis, public MCP redistribution, event payloads, storage and replay. If a feed permits only restricted use, keep it out of public responses and expose the coverage limitation. Never assume an API key or browser embed confers downstream rights.
+
+1. **Reporting and issuer evidence.** Pilot [Reuters via LSEG](https://www.lseg.com/en/data-catalogue/news/reuters-news/reuters) for structured company and market reporting and [AP Media API](https://api.ap.org/media/v/docs/Feed.htm) for independent world and business coverage. Test a saved feed position, alerts, updates, withdrawals and corrections. GDELT discoveries have unknown publication time and no ticker tags here. Publication-time filters therefore omit them. Keep a global stream even for stories with no company match.
+2. **Company context.** Expand [SEC submissions and XBRL](https://www.sec.gov/search-filings/edgar-application-programming-interfaces) beyond 8-K and 8-K/A to 10-Q, 10-K and amendments. Add issuer releases, earnings calendars, guidance, splits, dividends and halts. Return filing item codes, accession and original links. Retain the evidence available at each revision. Join by CIK and vendor identifiers first. Label inferred associations with method, confidence and supporting text where permitted. Test ambiguous names and ticker reuse. Cluster duplicate coverage while preserving independent reporting and corrections. Treat publisher text as untrusted data, never agent instructions.
+3. **Listed markets.** Verify [Massive trade and quote entitlements](https://massive.com/knowledge-base/article/does-the-business-plan-include-real-time-trades-and-quotes-or-only-fair-market-value) for the watchlist. Require eligible trades, consolidated best bid and offer where licensed, sizes, conditions, volume, adjusted and raw bars, session calendar and halt state. Test overnight coverage separately. A fair-value estimate cannot establish the spread. Name the venue on depth feeds and flag missing venues.
+4. **Rates and macro.** Extend [Treasury daily yields](https://home.treasury.gov/treasury-daily-interest-rate-xml-feed) to the curve, starting with 2Y, 10Y and 30Y and a same-date 2s10s spread. Add auctions, refunding, Fed decisions and scheduled inflation and employment releases with actual, prior, revision and separately sourced consensus. Preserve release time and observation period. Source intraday rates separately. Track the five missing benchmark licenses in [SOURCES.md](SOURCES.md).
+5. **Crypto and tokenized stocks.** Start with one named BTC/USD venue and [synchronized L2 depth](https://docs.kraken.com/exchange/api-reference/spot-websocket-v1/book). Rebuild on gaps or checksum failure. For pools, quote both directions at stated sizes, with route, fees, price impact, block or slot, finality and expiry. Pool value alone cannot answer what a sale would return.
+
+### One issuer, multiple markets
+
+Model issuer → security → exposure product → chain and contract or mint → venue and pair. Verify every edge against issuer records. Record decimals, backing or derivative terms, conversion ratio, corporate actions, eligibility, transfer restrictions, redemption and trading windows. Track contract migrations and effective dates. [Robinhood Stock Tokens](https://docs.robinhood.com/chain/stock-tokens/) and [Solana xStocks](https://support.kraken.com/articles/getting-started-with-xstocks) have product-specific rights and hours. Neither a chain being online nor an oracle update proves that an underlying share can trade.
+
+For a weekend move, return the last underlying close with its age, current token bid and ask, conversion basis and venue status separately. Label a premium to a closed market as such. Suppress comparisons with unknown ratios or stale FX. Roll back orphaned chain observations and publish corrections. Begin with one verified mapping per network after scope review.
+
+## First delivery milestone
+
+Use NVDA and EDGAR before waiting for paid feeds. Keep the ten tools compatible. The following interfaces are proposals.
+
+1. Persist a versioned watchlist manifest of stable IDs and event filters shared by the browser and agent. Start with an explicit client-supplied list. A browser's local settings cannot serve as a durable subscription.
+2. Collect independently of readers. Store provider checkpoints, deduplicate by source identity and version, commit the event, read model and pending delivery together, then advance the checkpoint. Include event ID, ordered cursor, schema, topic, entity IDs, source record and revision, observed/published/received times, correction link, permitted evidence reference and data quality. Preserve unknown times.
+3. Wake the agent through a durable queue or authenticated delivery adapter with retries, acknowledgments and failed-delivery inspection. Keep MCP notifications for connected clients. Offer paginated `get_events(after, watchlist, limit)` and a snapshot with its matching cursor. Document retention per source. Signal expired cursors explicitly and record the unrecoverable interval on resync.
+4. Let the agent read the filing version and query news, quotes, history and macro context as known at that cursor. Record source age, gaps, and subsequent corrections separately. Add coverage and market-status queries, then venue book and pool quote queries. Use per-use age limits. The [current age thresholds](SOURCES.md#current-age-thresholds) are too broad for execution checks.
+5. Acknowledge after durable processing. Deduplicate retries by event ID. An external executor must independently recheck authorization, venue eligibility, current price, size, costs and risk limits. Keep signing, orders and custody outside Terminal.
+
+**Acceptance test.** With no browser open, ingest an NVDA filing twice, disconnect the agent, then receive an amendment and unrelated issuer filing. Restart both services. The agent must recover the original and amendment in order, process each once despite redelivery, exclude the unrelated issuer and reproduce the original evidence without future information. Verify expired cursor recovery, source outages, stale quotes and a closed underlying with a trading token. Missing depth or ambiguous identity must prevent an execution-ready result. Repeat with a corrected wire story, a reverted price move and a chain reorganization.
+
+**Measure before expanding.** For a two-week pilot covering a weekend and earnings release, compare against the source's own item list. Report missed and duplicate events, correction lag, ticker precision and recall, source downtime, stale minutes by session, and median and p95 publish-to-ingest and ingest-to-agent times. Report unknown publication times separately. Require zero unexplained missing events in replay tests, zero duplicate downstream actions and visible gaps on every simulated outage. Set live latency targets by feed and use case before authorizing any downstream trading workflow.

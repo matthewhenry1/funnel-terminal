@@ -1,16 +1,19 @@
 # funnel-terminal
 
-**What is happening in financial markets right now, and what information might explain it?**
+**Terminal is an MCP-first market data service for people and durable agents.** Its job is to tell a watchlist owner what changed, when it became known, which sources confirm it and where the instrument can actually trade.
 
-Terminal is a market overview for people and agents. The browser and MCP use shared market queries, source timestamps, and explicit coverage states.
+The goal is continuous coverage across listed equities, tokenized exposure, crypto, rates and global news. A reader should be able to understand a move in five seconds. An agent should be able to reconstruct the same evidence after being offline. Both need source timestamps, market sessions, liquidity, corrections and explicit gaps. A nearby headline alone never explains a move.
 
-The MVP covers 19 core instruments, Robinhood Chain and one chronological newswire. The repository name is provisional.
+## The workflow we are building
 
-## First milestone
+1. A filing, wire alert, market move or liquidity change reaches the service even when no dashboard is open.
+2. A durable agent receives a watchlist event and uses MCP to inspect the original evidence, related news, price history, macro context and venue depth.
+3. The agent checks the exact security or token, market status, data age and cost for the intended size. Missing evidence must be visible enough to support abstaining.
+4. Any trade happens in a separately authorized execution system. Terminal remains read-only and holds no trading keys.
 
-Design a working Overview with representative mock data. Put the interactive chart and wire first. A reader should be able to identify the main market moves, see potentially relevant headlines and tell how fresh the observations are within five seconds.
+**Today** the [production MCP endpoint](https://terminal.matthewhenry.dev/mcp) serves ten read-only tools and short-lived change notifications. The browser is a client of the same underlying services. Durable delivery, comprehensive company reporting, order books and cross-chain stock coverage are still open.
 
-See [PLAN.md](./PLAN.md) for milestones, [DESIGN.md](./DESIGN.md) for the visual system, and [AGENTS.md](./AGENTS.md) for engineering conventions.
+Start with the [agent readiness review](AGENT-READINESS.md) for verified gaps and the first end-to-end test. See [SOURCES.md](SOURCES.md) for feed decisions, [PLAN.md](PLAN.md) for MVP scope, [DESIGN.md](DESIGN.md) for presentation and [AGENTS.md](AGENTS.md) for engineering conventions.
 
 ## Local development
 
@@ -34,8 +37,9 @@ every minute.
   against the previous oracle update. Chart points are available oracle rounds.
 - Chainlink reference feeds on BNB Chain cover the seven tracked U.S. equities and spot
   gold. Equity values are oracle references, with the oracle update timestamp.
-- The Wire combines Federal Reserve monetary-policy releases, BEA releases, White House
-  statements, and licensed Global Voices excerpts with per-publisher attribution and filtering.
+- Markets includes Fed, BEA, BLS and EIA releases. World includes White House and Global Voices
+  items and attempts AP and Reuters discovery through GDELT. Tech includes Hacker News.
+  Supported company queries surface SEC 8-K filings and amendments.
 - `GET /api/history?id=TSLA&range=1M` returns timestamped points and requested versus
   observed coverage. The allowed ranges are `1D`, `1W`, `1M`, and `ALL`. Treasury and WTI charts
   use daily releases, and their 1D view selects the last published day. Tendies charts use actual Uniswap swap observations in WETH per token.
@@ -45,7 +49,7 @@ every minute.
 
 Use Command or Ctrl + K to open ticker search. Arrow keys select a result, Enter opens
 the instrument and Escape closes search. Command or Ctrl + B expands or collapses the left navigation.
-Reorder the watchlist with its grips, Alt + Up/Down, or the move menu. Manual order is
+Reorder the watchlist with its grips, Alt + Up/Down, or the move menu. Custom order is
 stored in the browser.
 
 Run `npm test`, `npm run typecheck` and `npm run build` before deployment.

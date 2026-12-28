@@ -2,7 +2,11 @@
 
 **What is happening in financial markets, and what have the sources published?**
 
-Status — The deployed Overview displays source-backed observations. The deterministic fixture API remains available for testing. The U.S. Treasury supplies the daily 10-year yield, and EIA via FRED supplies the daily WTI spot price. DEX Screener supplies the Tendies pool snapshot on Robinhood Chain. Chainlink reference feeds on HyperEVM supply BTC, ETH, SOL and HYPE. The Wire combines Federal Reserve monetary-policy releases, Bureau of Economic Analysis releases, White House statements, and Global Voices reporting. Chainlink reference feeds on BNB Chain cover the seven tracked equities and spot gold. SPX, NDX, DJI, DXY and VIX have no connected official source. The Wire adds source-backed reporting with publisher attribution. The remaining source candidates below are proposals for review.
+## Intent and scope
+
+The [project objective](README.md) is continuous watchlist intelligence through MCP. The [agent readiness review](AGENT-READINESS.md) compares that objective with production and proposes a first durable filing alert. Prioritize a verifiable event-to-research path in the next planning review. Start direct Reuters and AP sourcing work in parallel. Solana and tokenized equity coverage are longer-term proposals beyond the Robinhood Chain MVP. Execution belongs to an external system.
+
+Status — The deployed Overview displays source-backed observations. The deterministic fixture API remains available for testing. The U.S. Treasury supplies the daily 10-year yield, and EIA via FRED supplies the daily WTI spot price. The browser prefers DEX Screener for Tendies and falls back to the Robinhood Chain pool. MCP uses the pool. Chainlink reference feeds on HyperEVM supply BTC, ETH, SOL and HYPE. The Wire combines Federal Reserve monetary-policy releases, Bureau of Economic Analysis releases, White House statements, and Global Voices reporting. Chainlink reference feeds on BNB Chain cover the seven tracked equities and spot gold. SPX, NDX, DJI, DXY and VIX have no connected official source. The Wire adds source-backed reporting with publisher attribution. The remaining source candidates below are proposals for review.
 
 Build a permissionless, read-only experience for people and MCP clients. Someone opening the page should be able to scan market observations and the latest reporting from selected publishers within five seconds. An MCP client should be able to query the same permitted source records and subscribe to changes without opening a browser.
 
@@ -74,7 +78,7 @@ The browser and MCP use shared market, history and Wire queries. The deployed re
 
 | Tool | Scope |
 | --- | --- |
-| `get_market_overview` | Snapshot of macro and tracked markets with an as-of cursor |
+| `get_market_overview` | Snapshot of macro and tracked markets with an opaque revision today and a replay cursor planned |
 | `search_instruments` | Supported symbols and names, including proxy identity |
 | `get_quotes` | One or many instrument IDs with units and freshness |
 | `get_history` | Source-backed observations across 1D, 1W, 1M and All |
@@ -101,7 +105,7 @@ Use shared service methods across UI and MCP. Accept explicit tracked IDs from c
 
 ## Source-first data milestone
 
-Run source review for the Wire, benchmark coverage, chart history and Robinhood Chain in parallel. For the next Wire slice, evaluate a general publisher (AP first), the two specialist publishers and an openly licensed regional publisher. Pair the approved reporting with a small set of official releases. Ship one shared, publisher-filterable news query through the browser and MCP before expanding to the rest of the tool set. Record any remaining breaking-news gap at the review gate.
+Run source review for the Wire, benchmark coverage, chart history and Robinhood Chain in parallel. For the next Wire slice, evaluate direct Reuters and AP feeds, the two specialist publishers and an openly licensed regional publisher. Pair the approved reporting with a small set of official releases. Ship one shared, publisher-filterable news query through the browser and MCP before expanding to the rest of the tool set. Record any remaining breaking-news gap at the review gate.
 
 ### Proposed Wire sources
 
@@ -119,7 +123,7 @@ If using X, poll approved publisher accounts by ID with a saved `since_id`, meas
 
 A major cross-border event should reach the Wire even when it has no ticker attached. For example, a hypothetical U.S. invasion of Cuba belongs in a world-news feed. The Wire should deliver the publisher's headline, publication time, provenance, and any licensed excerpt as soon as the approved feed carries it. Use publisher-provided regions or desks when available. Preserve updates and corrections under the same publisher item identity.
 
-Evaluate AP World and Business as the primary feed for urgent reporting. Reuters Connect is a second licensing candidate. Official White House statements supply the U.S. government’s announcements. Regional reporting and specialist letters add depth, while GDELT can help test coverage and find publishers. Track who first reported an item and how long ingestion took. Require separate terms for public browser display and third-party MCP delivery before promising the same article fields in both. [AP Media API](https://api.ap.org/media/v/docs/Getting_Started_API.htm) · [White House statements feed](https://www.whitehouse.gov/briefings-statements/feed/) · [White House reuse policy](https://www.whitehouse.gov/copyright/) · [Reuters Connect plans](https://www.reutersconnect.com/plans-and-pricing) · [GDELT update cadence](https://blog.gdeltproject.org/gdelt-2-0-our-global-world-in-realtime/)
+Evaluate machine-readable Reuters coverage first for issuer and market reporting and AP World and Business for independent global coverage. Compare both against the [source review](AGENT-READINESS.md#source-priorities). Official White House statements supply the U.S. government’s announcements. Regional reporting and specialist letters add depth, while GDELT can help test coverage and find publishers. Track who first reported an item and how long ingestion took. Require separate terms for public browser display and third-party MCP delivery before promising the same article fields in both. [AP Media API](https://api.ap.org/media/v/docs/Getting_Started_API.htm) · [White House statements feed](https://www.whitehouse.gov/briefings-statements/feed/) · [White House reuse policy](https://www.whitehouse.gov/copyright/) · [Reuters Connect plans](https://www.reutersconnect.com/plans-and-pricing) · [GDELT update cadence](https://blog.gdeltproject.org/gdelt-2-0-our-global-world-in-realtime/)
 
 ### Wire acceptance
 
