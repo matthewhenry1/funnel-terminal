@@ -19,13 +19,18 @@ async function filingLog(env, path, body) {
 }
 
 function marketDataKey(request, env) {
-  return new Request(new URL("/api/market-data?schema=19&equities=" + massiveEnabled(env), request.url));
+  return new Request(new URL("/internal-cache/market-v20/" + massiveEnabled(env), request.url));
+}
+
+async function readMarketCache(cache, key) {
+  const cached = await cache?.match(key).catch(() => undefined);
+  return cached && Number(cached.headers.get("X-Market-Cache-Until")) > Date.now() ? cached : undefined;
 }
 
 async function marketData(request, context, env) {
   const cache = globalThis.caches?.default;
   const key = marketDataKey(request, env);
-  const cached = await cache?.match(key);
+  const cached = await readMarketCache(cache, key);
   if (cached) return cached;
 
   const data = await queryMarketData(env?.MASSIVE_API_KEY);
@@ -33,8 +38,12 @@ async function marketData(request, context, env) {
     data.quotes.some(quote => quote.state === "unavailable");
   const partialTendies = data.quotes.some(quote => quote.id === "TENDIES" &&
     quote.state === "available" && quote.change == null);
+  const partialBenchmarks = data.quotes.some(quote => (quote.id === "SPY" || quote.id === "QQQ") &&
+    quote.state === "available" && quote.points.length < 2);
+  const ttl = partialTendies || partialBenchmarks ? 15 : 60;
   const response = Response.json(data, { headers: {
-    "Cache-Control": upstreamFailure ? "no-store" : `public, max-age=${partialTendies ? 15 : 60}`,
+    "Cache-Control": upstreamFailure ? "no-store" : `public, max-age=${ttl}`,
+    "X-Market-Cache-Until": String(Date.now() + ttl * 1000),
   } });
   if (cache && context && !upstreamFailure) context.waitUntil(cache.put(key, response.clone()));
   return response;
@@ -60,7 +69,7 @@ async function marketHistory(request, context, params, env) {
       history = { ...series, kind: "candles", points: series.candles.map(bar => ({ at: bar.at, value: bar.close })) };
     } else {
       const snapshot = liveSources[id]?.startsWith("Chainlink")
-        ? await cache?.match(marketDataKey(request, env)).then(response => response?.json()).catch(() => undefined)
+        ? await readMarketCache(cache, marketDataKey(request, env)).then(response => response?.json()).catch(() => undefined)
         : undefined;
       const anchor = snapshot?.quotes?.find(quote =>
         quote.id === id && quote.state === "available" && quote.reference?.roundId);
@@ -177,8 +186,16 @@ export default {
           : pathname === "/api/news-discovery" ? discoveryNews(request, context)
           : pathname === "/api/company-valuations" ? companyValuations(request, context, searchParams.get("company") ?? undefined)
           : marketData(request, context, env);
-      return result.then(response => request.method === "HEAD"
-        ? new Response(null, { status: response.status, headers: response.headers }) : response);
+      return result.then(response => {
+        if (pathname !== "/api/market-data" && request.method !== "HEAD") return response;
+        const headers = new Headers(response.headers);
+        if (pathname === "/api/market-data") {
+          headers.set("Cache-Control", "private, no-store");
+          headers.set("Cloudflare-CDN-Cache-Control", "no-store");
+          headers.delete("X-Market-Cache-Until");
+        }
+        return new Response(request.method === "HEAD" ? null : response.body, { status: response.status, headers });
+      });
     }
 
     let response;

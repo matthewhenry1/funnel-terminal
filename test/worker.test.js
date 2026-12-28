@@ -112,8 +112,8 @@ test("oracle history starts from the cached market observation without reading t
   };
   Object.defineProperty(globalThis, "caches", {
     configurable: true,
-    value: { default: { match: async key => new URL(key.url).pathname === "/api/market-data"
-      ? Response.json({ quotes: [current] }) : undefined } },
+    value: { default: { match: async key => new URL(key.url).pathname.startsWith("/internal-cache/market-")
+      ? Response.json({ quotes: [current] }, { headers: { "X-Market-Cache-Until": String(now + 60_000) } }) : undefined } },
   });
   t.after(() => { delete globalThis.caches; });
   const rpc = t.mock.method(globalThis, "fetch", async (_url, options) => {
@@ -123,6 +123,31 @@ test("oracle history starts from the cached market observation without reading t
   const result = await (await request("/api/history?id=NVDA&range=1W")).json();
   assert.equal(rpc.mock.callCount(), 2);
   assert.deepEqual(result.points, current.points);
+});
+
+test("the public quote route prevents caching the shared Worker snapshot", async t => {
+  let now = Date.UTC(2026, 11, 28, 1);
+  t.mock.method(Date, "now", () => now);
+  const upstream = t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 503 }));
+  Object.defineProperty(globalThis, "caches", {
+    configurable: true,
+    value: { default: { match: async key => {
+      assert.match(key.url, /\/internal-cache\/market-/);
+      return Response.json({ quotes: [{ id: "SPY", value: 740 }] }, {
+        headers: { "X-Market-Cache-Until": String(Date.UTC(2026, 11, 28, 1, 1)) },
+      });
+    } } },
+  });
+  t.after(() => { delete globalThis.caches; });
+  const first = await request("/api/market-data");
+  assert.equal(first.headers.get("Cache-Control"), "private, no-store");
+  assert.equal(first.headers.get("X-Market-Cache-Until"), null);
+  assert.deepEqual((await first.json()).quotes, [{ id: "SPY", value: 740 }]);
+  assert.equal(upstream.mock.callCount(), 0);
+  now += 61_000;
+  const second = await request("/api/market-data");
+  assert.ok((await second.json()).quotes.some(item => item.id === "SPY" && item.state === "unavailable"));
+  assert.ok(upstream.mock.callCount() > 0);
 });
 
 test("expired chart history is served immediately and survives a failed refresh", async t => {

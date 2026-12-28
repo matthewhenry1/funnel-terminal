@@ -16,6 +16,9 @@ test("BNB references cover all exact stocks and gold, preserving actual rounds a
   t.mock.method(Date, "now", () => now);
   t.mock.method(globalThis, "fetch", async (url, options) => {
     const requests = JSON.parse(options.body);
+    if (requests.length > 18 && requests.some(request => /:\d+$/.test(request.id))) {
+      return new Response(null, { status: 413 });
+    }
     return Response.json(requests.map(({ id }) => {
       if (id === "MSFT") return { id, error: { message: "unavailable" } };
       if (id === "AAPL:1" && url.includes("publicnode")) return { id, error: { message: "rate limited" } };
@@ -55,7 +58,7 @@ test("reference source falls back for an unavailable RPC and keeps latest when h
       id, result: id.endsWith(":decimals") ? "0x" + word(8) : sample(phase + 5n, 200, 2),
     })));
   });
-  const [quote] = await queryEquityReferences();
+  const [quote] = await queryEquityReferences(["SPY"]);
   assert.equal(fetch.mock.callCount(), 4);
   assert.equal(quote.state, "available");
   assert.equal(quote.change, null);

@@ -7,6 +7,8 @@ type Candle = { at: number; open: number; high: number; low: number; close: numb
 type ChartInstance = { chart: IChartApi } & (
   { type: "line"; series: ISeriesApi<"Line"> } | { type: "candles"; series: ISeriesApi<"Candlestick"> }
 );
+const wethTick = 0.000000001;
+const wethAxis = new Intl.NumberFormat("en-US", { maximumFractionDigits: 9 });
 
 export function HistoryPlot({ points, candles, daily, preview, formatPrice, unit, formatTime }: {
   points: Observation[];
@@ -91,8 +93,13 @@ export function HistoryPlot({ points, candles, daily, preview, formatPrice, unit
     if (!instance) return;
     const { chart, series } = instance;
     const priorCount = series.data().length;
+    const weth = unit === " WETH";
     series.applyOptions({
-      priceFormat: { type: "custom", formatter: formatPrice, minMove: unit === " WETH" ? 0.000000001 : 0.01 },
+      priceFormat: {
+        type: "custom",
+        formatter: weth ? (price: number) => wethAxis.format(Math.abs(price) < wethTick / 2 ? 0 : price) : formatPrice,
+        minMove: weth ? wethTick : 0.01,
+      },
     });
     if (instance.type === "candles" && candles) {
       instance.series.setData(candles.map(({ at, open, high, low, close }) =>

@@ -33,7 +33,7 @@ test("market endpoint supplies real-source values and represents provider failur
 
   t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 503 }));
   const failed = await request();
-  assert.equal(failed.headers.get("Cache-Control"), "no-store");
+  assert.equal(failed.headers.get("Cache-Control"), "private, no-store");
   const { quotes } = await failed.json();
   assert.equal(quotes.find(({ id }) => id === "US10Y").state, "unavailable");
   assert.equal(quotes.find(({ id }) => id === tendies.id).state, "unavailable");

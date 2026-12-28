@@ -399,14 +399,25 @@ function Chart({ quote, showListedHistory }: { quote: Quote; showListedHistory?:
   </div>;
 }
 
+const trendDay = 86_400_000;
+
+function trendPoints(history: History | null, end: number) {
+  const points = history?.points.filter(point =>
+    Number.isFinite(point?.value) && point.at >= end - 7 * trendDay && point.at <= end)
+    .toSorted((a, b) => a.at - b.at) ?? [];
+  if (points.length < 3) return [];
+  const first = points[0];
+  const last = points.at(-1)!;
+  return last.at - first.at >= 3.5 * trendDay && end - last.at <= 4 * trendDay ? points : [];
+}
+
 function Sparkline({ quote }: { quote: Quote }) {
-  const day = 86_400_000;
   const slot = useRef<HTMLSpanElement>(null);
   const [visible, setVisible] = useState(false);
   const [history, setHistory] = useState<History | null>(null);
   const id = quote.id;
   const unit = id === tendies.id ? "WETH" : quote.unit;
-  const supported = !quote.disclosure && quote.state === "available";
+  const supported = !quote.disclosure && quote.state === "available" && quote.source !== publishedCloseSource;
 
   useEffect(() => {
     if (!supported || !slot.current) return;
@@ -419,44 +430,49 @@ function Sparkline({ quote }: { quote: Quote }) {
     if (!supported || !visible) return;
     const controller = new AbortController();
     const cached = savedHistory(id, "1W", unit);
-    if (cached) setHistory(cached);
+    if (trendPoints(cached, Date.now()).length) setHistory(cached);
+    const stagger = (1 + instruments.findIndex(item => item.id === id)) * 180;
+    let failures = 0;
+    let timer: number;
     async function refresh() {
-      if (document.hidden) return;
+      let wait = 15_000;
       try {
+        if (document.hidden) return;
         const params = new URLSearchParams({ id, range: "1W" });
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]);
         const response = await fetch("/api/history?" + params, { signal });
-        if (!response.ok) return;
+        if (!response.ok) throw new Error("Trend history unavailable");
         const result: History = await response.json();
         if (controller.signal.aborted || result.id !== id || result.range !== "1W" || result.unit !== unit ||
-            !Number.isFinite(result.coverage?.requestedTo) || !Array.isArray(result.points) || !result.points.length) return;
-        setHistory(result);
+            !Number.isFinite(result.coverage?.requestedTo) || !Array.isArray(result.points) ||
+            !trendPoints(result, Date.now()).length) throw new Error("Insufficient trend history");
+        setHistory(last => !last || (result.coverage.observedTo ?? 0) >= (last.coverage.observedTo ?? 0) ? result : last);
+        wait = result.retainedAt ? 15_000 : 15 * 60_000;
+        failures = 0;
       } catch {
-        // Keep the last usable series until its observations fall outside the window.
+        failures += 1;
+        wait = failures <= 3 ? 4000 * 2 ** (failures - 1) : 60_000;
+      } finally {
+        if (!controller.signal.aborted) timer = window.setTimeout(refresh, wait + stagger);
       }
     }
-    // Stagger visible rows so the miniature charts leave room for the main chart to load.
-    const initial = window.setTimeout(refresh, (1 + instruments.findIndex(item => item.id === id)) * 180);
-    const interval = window.setInterval(refresh, 15 * 60_000);
+    timer = window.setTimeout(refresh, stagger);
     return () => {
       controller.abort();
-      window.clearTimeout(initial);
-      window.clearInterval(interval);
+      window.clearTimeout(timer);
     };
   }, [id, supported, unit, visible]);
 
   const end = Date.now();
-  const start = end - 7 * day;
-  const points = history?.points.filter(point => Number.isFinite(point?.value) && point.at >= start && point.at <= end)
-    .toSorted((a, b) => a.at - b.at) ?? [];
+  const start = end - 7 * trendDay;
+  const points = trendPoints(history, end);
   const first = points[0];
   const last = points.at(-1);
-  const enoughHistory = first && last && points.length >= 3 &&
-    last.at - first.at >= 3.5 * day && end - last.at <= 4 * day;
+  const enoughHistory = first && last;
   const prices = points.map(point => point.value);
   const low = Math.min(...prices);
   const span = Math.max(...prices) - low;
-  const x = (at: number) => 2 + 52 * (at - start) / (7 * day);
+  const x = (at: number) => 2 + 52 * (at - start) / (7 * trendDay);
   const y = (value: number) => span > 0 ? 17 - 14 * (value - low) / span : 10;
   const label = enoughHistory ? [history?.state === "partial" && "Partial week", history?.source, unit,
     shortDate.format(first.at) + " to " + shortDate.format(last.at)].filter(Boolean).join(" · ") :
@@ -486,15 +502,14 @@ function tradingViewSymbolUrl(symbol: string) {
   return "https://www.tradingview.com/symbols/" + symbol.replace(":", "-") + "/";
 }
 
-function TradingViewFrame({ src, dark, label }: { src: string; dark: boolean; label: string }) {
+function TradingViewFrame({ src, label }: { src: string; label: string }) {
   const [ready, setReady] = useState(false);
   const reveal = useRef<number>(0);
   useEffect(() => () => window.clearTimeout(reveal.current), []);
 
   return <div className="chart-body external-chart-slot" aria-busy={!ready}>
     {!ready && <div className="chart-placeholder" role="status">Loading exchange history…</div>}
-    <iframe className="external-chart" title={label}
-      style={{ colorScheme: dark ? "dark" : "light" }} src={src} data-ready={ready}
+    <iframe className="external-chart" title={label} src={src} data-ready={ready}
       onLoad={() => {
         window.clearTimeout(reveal.current);
         reveal.current = window.setTimeout(() => setReady(true), 180);
@@ -542,7 +557,7 @@ function ListedChart({ quote, symbol, dark, benchmark }: { quote: Quote; symbol:
       {reportedClose && <div className="chart-readout"><strong>{value(quote)} USD</strong><span>
         {quote.observation?.observedAt != null ? "Close · " + date.format(quote.observation.observedAt) : "Reported close"}
       </span></div>}
-      <TradingViewFrame key={range + ":" + dark} dark={dark}
+      <TradingViewFrame key={range + ":" + dark}
         label={(benchmark ? benchmark.proxyTicker + " ETF proxy" : quote.name) + " price history on TradingView"}
         src={"https://www.tradingview-widget.com/embed-widget/symbol-overview/?locale=en#" +
           encodeURIComponent(JSON.stringify(options))}/>
@@ -686,7 +701,7 @@ function App() {
     let timer: number;
     async function refresh() {
       try {
-        const response = await fetch("/api/market-data", { signal: controller.signal });
+        const response = await fetch("/api/market-data", { signal: controller.signal, cache: "no-store" });
         if (!response.ok) throw new Error("Market data request failed");
         const data = await response.json();
         if (!Array.isArray(data.quotes)) throw new Error("Invalid market data response");

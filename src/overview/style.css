@@ -979,7 +979,9 @@ tbody small { display: block; font-weight: 400; }
   width: 100%;
   height: 100%;
   border: 0;
-  background-color: var(--panel);
+  /* Match the embed document's color scheme so Chromium composites its transparent background. */
+  color-scheme: light;
+  background-color: transparent;
 }
 .external-chart[data-ready="false"] { visibility: hidden; }
 .external-chart-credit { padding-top: 4px; }

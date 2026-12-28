@@ -27,6 +27,7 @@ const offsets = [1n, 2n, 3n];
 const lookback = [4n, 5n, 6n, 7n, 8n, 9n, 10n];
 const heartbeat = { equity: 86_400_000, gold: 600_000 };
 const buffer = 600_000;
+const historyBatchSize = 18;
 
 function call(contract, requestId, data) {
   return { jsonrpc: "2.0", id: requestId, method: "eth_call",
@@ -125,12 +126,14 @@ async function queryReferences(ids, addresses, primary, fallback, chainId, inclu
     ? [...latest].flatMap(([id, data]) => data ? priorRequests(addresses[id], id, data.round) : []) : [];
   const history = new Map();
   async function readHistory(requests) {
-    if (!requests.length) return;
-    const results = await rpc(endpoint, requests).catch(() => new Map());
-    const missing = requests.filter(request => !results.has(request.id));
-    const recovered = missing.length ? await rpc(alternate, missing).catch(() => new Map()) : [];
-    for (const [id, result] of results) history.set(id, result);
-    for (const [id, result] of recovered) history.set(id, result);
+    for (let start = 0; start < requests.length; start += historyBatchSize) {
+      const batch = requests.slice(start, start + historyBatchSize);
+      const results = await rpc(endpoint, batch).catch(() => new Map());
+      const missing = batch.filter(request => !results.has(request.id));
+      const recovered = missing.length ? await rpc(alternate, missing).catch(() => new Map()) : [];
+      for (const [id, result] of results) history.set(id, result);
+      for (const [id, result] of recovered) history.set(id, result);
+    }
   }
   await readHistory(historicalRequests);
   if (includeComparison && chainId === 56) {
@@ -140,8 +143,7 @@ async function queryReferences(ids, addresses, primary, fallback, chainId, inclu
       return prior.length === offsets.length && prior.every(round => round.point.value === current.point.value)
         ? priorRequests(addresses[id], id, current.round, lookback) : [];
     });
-    // Keep batched calls small enough for both public RPC providers.
-    for (let index = 0; index < extra.length; index += 24) await readHistory(extra.slice(index, index + 24));
+    await readHistory(extra);
   }
 
   return ids.map(id => {
