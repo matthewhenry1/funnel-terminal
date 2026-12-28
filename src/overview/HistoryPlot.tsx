@@ -53,10 +53,10 @@ export function HistoryPlot({ points, candles, daily, preview, formatPrice, unit
       handleScroll: { mouseWheel: false, vertTouchDrag: false },
       handleScale: { mouseWheel: false, pinch: true },
       timeScale: {
-        timeVisible: !daily, secondsVisible: !daily, minBarSpacing: daily ? 0.25 : 0.5,
+        borderVisible: false, timeVisible: !daily, secondsVisible: !daily, minBarSpacing: daily ? 0.25 : 0.5,
         lockVisibleTimeRangeOnResize: true,
       },
-      rightPriceScale: { scaleMargins: { top: 0.15, bottom: 0.15 } },
+      rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.15, bottom: 0.15 } },
     });
     const base = { lastValueVisible: false, priceLineVisible: false };
     const instance: ChartInstance = hasCandles ?
@@ -74,8 +74,6 @@ export function HistoryPlot({ points, candles, daily, preview, formatPrice, unit
       chart.applyOptions({
         layout: { textColor: styles.color },
         grid: { vertLines: { visible: false }, horzLines: { color: styles.borderTopColor } },
-        rightPriceScale: { borderColor: styles.borderTopColor },
-        timeScale: { borderColor: styles.borderTopColor },
         crosshair: { vertLine: { color: styles.outlineColor }, horzLine: { color: styles.outlineColor } },
       });
       if (instance.type === "area") styleArea(instance.series, styles);

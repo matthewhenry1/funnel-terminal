@@ -200,6 +200,12 @@ kbd {
 .search-dialog::backdrop { background: light-dark(#191a1c22, #08080970); }
 @media (prefers-reduced-motion: no-preference) {
   :root, .bar, .instrument, .watchlist, .sidebar { transition: background-color 250ms ease-out; }
+  .instrument-title, .chart-body:not(.external-chart-slot), .external-chart[data-ready="true"] {
+    animation: reveal-market 160ms ease-out;
+  }
+  @keyframes reveal-market { from { opacity: .55; } }
+  .panel-handle::before { transition: height 150ms ease-out, background-color 150ms ease-out; }
+  .wire-disclosure summary::before { transition: transform 140ms ease-out; }
   .search-dialog[open] { animation: show-search 220ms cubic-bezier(.2, .75, .25, 1); }
   @keyframes show-search {
     from { opacity: 0; transform: translateY(5px); }
@@ -351,10 +357,15 @@ main {
 .macro button[aria-pressed="true"]::before,
 .macro button[aria-pressed="true"] + button::before { visibility: hidden; }
 .macro button:focus-visible { outline-offset: -3px; }
-.macro button[aria-pressed="true"], .navigation-rail a[aria-current] {
+.navigation-rail a[aria-current] {
   background: var(--glass-sheen), var(--selected);
   color: var(--ink);
   box-shadow: var(--lens);
+}
+.macro button[aria-pressed="true"] {
+  color: var(--ink);
+  background: linear-gradient(180deg, light-dark(#fff, #282b30), light-dark(#fbfcfe, #202328));
+  box-shadow: inset 0 1px light-dark(#fff, #ffffff1f), inset 0 0 0 1px var(--border), 0 2px 5px #0001;
 }
 .macro button[aria-pressed="true"] .macro-label { color: var(--ink); }
 .macro-label, .macro-meta { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
@@ -642,7 +653,9 @@ main {
 .article-source { font-weight: 500; }
 .article-source svg { width: 12px; height: 12px; margin-inline-end: 4px; vertical-align: -2px; }
 @media (hover: hover) {
-  .wire article:hover { background: var(--soft); }
+  .wire article:hover { background-color: var(--soft); }
+  .macro button[aria-pressed="false"]:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+  .watch-sort:hover, .wire-channels button:hover, .chart-ranges button:hover { color: var(--ink); }
 }
 .wire-update { position: sticky; top: 59px; height: 0; z-index: 1; text-align: center; }
 .wire-update button { margin-top: 6px; box-shadow: var(--glass-shadow); background: var(--glass-solid); color: var(--accent); }
@@ -737,7 +750,10 @@ tbody small { display: block; font-weight: 400; }
     border-radius: 4px;
     background: color-mix(in srgb, var(--muted) 50%, transparent);
   }
-  .panel-handle[aria-expanded="true"]:hover::before { background: var(--ink); }
+  .panel-handle[aria-expanded="true"]:is(:hover, :focus-visible, :active)::before {
+    height: 58px;
+    background: var(--ink);
+  }
   .panel-handle[aria-expanded="false"] {
     width: 19px;
     height: 54px;
@@ -774,7 +790,7 @@ tbody small { display: block; font-weight: 400; }
   .macro-time-wide { display: none; }
   .macro-time-short { display: inline; grid-area: date; justify-self: end; }
   .dashboard {
-    --left: clamp(248px, var(--watchlist-width, min(21vw, 328px)), min(27vw, 460px));
+    --left: clamp(248px, var(--watchlist-width, min(21.5vw, 352px)), min(27vw, 460px));
     --right: clamp(260px, var(--wire-width, min(24vw, 372px)), min(30vw, 520px));
     --left-gap: var(--surface-gap);
     --right-gap: var(--surface-gap);
@@ -813,7 +829,10 @@ tbody small { display: block; font-weight: 400; }
   .watchlist :is(th, td) { padding: 4px 7px; }
   .watchlist :is(th, td):nth-child(3) { padding-right: 9px; }
   .watchlist thead { position: sticky; top: 0; z-index: 2; }
-  .watchlist .watch-select small { overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
+  .watchlist tbody th { padding-inline: 4px 1px; }
+  .watchlist .watch-instrument { gap: 2px; }
+  .watchlist .watch-select { gap: 5px; padding-inline: 0; }
+  .watchlist .watch-select small { white-space: normal; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
   .watchlist .trend { display: none; }
   .wire-update { top: 0; }
   .wire-feed { display: flex; flex-direction: column; }
@@ -842,8 +861,8 @@ tbody small { display: block; font-weight: 400; }
 }
 @container (min-width: 324px) {
   .watchlist .trend { display: table-cell; }
-  .watchlist th:first-child { width: 38%; }
-  .watchlist th:nth-child(2) { width: 27%; }
+  .watchlist th:first-child { width: 40%; }
+  .watchlist th:nth-child(2) { width: 26%; }
   .watchlist th.trend { width: 17%; }
   .trend svg { width: 44px; }
 }
@@ -894,7 +913,7 @@ tbody small { display: block; font-weight: 400; }
   .macro-name-short { display: inline; }
 }
 
-.wire h3 { font-size: 14px; line-height: 19px; font-weight: 585; letter-spacing: -.012em; overflow-wrap: anywhere; }
+.wire h3 { font-size: 14px; line-height: 19px; font-weight: 550; letter-spacing: -.012em; overflow-wrap: anywhere; }
 
 @supports (appearance: base-select) and selector(::picker(select)) {
   .section-head select, .section-head select::picker(select) { appearance: base-select; }
@@ -980,7 +999,7 @@ tbody small { display: block; font-weight: 400; }
 @media (max-width: 500px) {
   .watch-instrument { gap: 3px; }
   .watch-instrument .watch-grip { width: 24px; height: 30px; }
-  .watch-instrument .watch-select small { white-space: nowrap; }
+  .watch-instrument .watch-select small { white-space: normal; line-height: 1.2; }
 }
 
 .wire-channels { align-self: flex-start; width: fit-content; margin: 0 var(--gutter) 6px; }
@@ -1004,7 +1023,26 @@ tbody small { display: block; font-weight: 400; }
 .wire h3 a:is(:hover, :focus-visible) { text-decoration: underline; }
 
 .wire-disclosure { margin-top: 4px; color: var(--muted); }
-.wire-disclosure summary { width: fit-content; font-size: 11px; }
+.wire-disclosure summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  min-height: 20px;
+  font-size: 11px;
+  font-weight: 440;
+  list-style: none;
+}
+.wire-disclosure summary::-webkit-details-marker { display: none; }
+.wire-disclosure summary::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 1px 1px 0 0;
+  transform: rotate(45deg);
+}
+.wire-disclosure[open] summary::before { transform: rotate(135deg); }
 .wire-disclosure summary:hover { color: var(--ink); }
 .article-meta a { color: inherit; text-underline-offset: .18em; }
 
