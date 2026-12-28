@@ -673,8 +673,20 @@ function Appearance({ dark, onChange }: { dark: boolean; onChange: (value: "ligh
   </button>;
 }
 
+const refreshKey = "terminal-refresh-instrument";
+
 function App() {
-  const [instrument, setInstrument] = useState("SPY");
+  const [instrument, setInstrument] = useState(() => {
+    const saved = sessionStorage.getItem(refreshKey);
+    return saved && [...instruments, tendies, ...privateCompanies].some(item => item.id === saved) ? saved : "SPY";
+  });
+  useEffect(() => { sessionStorage.removeItem(refreshKey); }, []);
+
+  function refreshOverview() {
+    sessionStorage.setItem(refreshKey, instrument);
+    window.location.reload();
+  }
+
   const [officialWire, setOfficialWire] = useState<OfficialWire | null>(null);
   const [theme, setTheme] = useState<"system" | "light" | "dark">(() => {
     const saved = document.documentElement.dataset.theme;
@@ -827,7 +839,11 @@ function App() {
   const tracked = quotes.filter(item => item.group !== "macro");
   return <>
     <header className="bar"><div className="bar-inner">
-      <h1><span className="terminal-logo" aria-hidden="true"/>terminal</h1>
+      <h1>
+        <button type="button" className="terminal-refresh" aria-label="Refresh terminal" onClick={refreshOverview}>
+          <span className="terminal-logo" aria-hidden="true"/>terminal
+        </button>
+      </h1>
       <button type="button" className="search-trigger" id="open-search" aria-haspopup="dialog"
         aria-keyshortcuts="Meta+K Control+K" aria-label="Find a ticker" onClick={() => setSearchOpen(true)}>
         <SearchIcon/><span>Find a ticker</span><kbd>{shortcut}K</kbd>

@@ -129,7 +129,7 @@ function Headlines({ posts, empty }: { posts: NewsItem[]; empty: string }) {
         const stamp = item.publishedAt ?? item.observedAt;
         const headlineUrl = item.originalUrl ?? item.sourceUrl;
         return <article key={item.id}>
-          <h3>{headlineUrl ? <a href={headlineUrl}>{item.title}</a> : item.title}</h3>
+          <h3>{headlineUrl ? <a target="_blank" rel="noopener noreferrer" href={headlineUrl}>{item.title}</a> : item.title}</h3>
           <div className="article-meta">
             <span className="article-source">
               {item.source === "Hacker News" && <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -139,15 +139,15 @@ function Headlines({ posts, empty }: { posts: NewsItem[]; empty: string }) {
             </span>
             {stamp != null && <> · {item.publishedAt === null && "Seen "}<time dateTime={new Date(stamp).toISOString()}>
               {postedAt.format(stamp)} UTC</time></>}
-            {item.discoverySourceUrl && <> · via <a href={item.discoverySourceUrl}>GDELT</a></>}
-            {item.originalUrl && item.sourceUrl && <> · <a href={item.sourceUrl}>Discussion</a></>}
+            {item.discoverySourceUrl && <> · via <a target="_blank" rel="noopener noreferrer" href={item.discoverySourceUrl}>GDELT</a></>}
+            {item.originalUrl && item.sourceUrl && <> · <a target="_blank" rel="noopener noreferrer" href={item.sourceUrl}>Discussion</a></>}
           </div>
           {item.summary && <details className="wire-disclosure">
             <summary>Publisher excerpt</summary>
             <p>{item.summary}</p>
           </details>}
           {item.license && <p className="wire-credit">
-            {item.author ? item.author + " · " : ""}<a href={item.license.url}>{item.license.name}</a>
+            {item.author ? item.author + " · " : ""}<a target="_blank" rel="noopener noreferrer" href={item.license.url}>{item.license.name}</a>
             {item.attributionNote && <> · {item.attributionNote}</>}
           </p>}
         </article>;

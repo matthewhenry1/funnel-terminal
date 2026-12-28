@@ -80,15 +80,25 @@ small { color: var(--muted); font-size: 11px; }
   padding-block: 5px;
 }
 .bar h1 {
-  display: flex;
-  align-items: center;
-  gap: 8px;
   justify-self: start;
   font-size: 18px;
   font-weight: 620;
   letter-spacing: -.045em;
   line-height: 1.2;
 }
+.bar .terminal-refresh {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  letter-spacing: inherit;
+  user-select: none;
+}
+.bar .terminal-refresh:hover:not(:disabled) { background: transparent; opacity: .84; }
+.terminal-refresh:active { opacity: .7; }
 .terminal-logo {
   display: block;
   flex: none;
@@ -804,6 +814,7 @@ tbody small { display: block; font-weight: 400; }
 @media (max-width: 500px) {
   .bar-inner { grid-template-columns: 1fr auto auto; min-height: 49px; }
   .bar h1 { font-size: 17px; }
+  .bar-inner { padding-block: 2px; }
   .search-trigger { display: grid; place-items: center; width: 36px; padding: 0; }
   .search-trigger span, .search-trigger kbd { display: none; }
   .watchlist table { table-layout: fixed; }

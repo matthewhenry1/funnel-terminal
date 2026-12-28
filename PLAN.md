@@ -14,7 +14,7 @@ See the [Overview redesign plan](OVERVIEW-REDESIGN.md) for visual changes and re
 
 ## First milestone
 
-Design one coherent market session using clearly marked synthetic data. Show the S&P 500 moving, a daily Treasury yield, NVIDIA, Bitcoin, a geopolitical headline and a newly launched Robinhood Chain token together. The header pairs the provided Tomahawk mark with the lowercase terminal wordmark. Funnel is a repository codename only.
+Design one coherent market session using clearly marked synthetic data. Show the S&P 500 moving, a daily Treasury yield, NVIDIA, Bitcoin, a geopolitical headline and a newly launched Robinhood Chain token together. The header pairs the provided Tomahawk mark with the lowercase terminal wordmark. Together they refresh the current page and retain the selected instrument. External Wire links open in a new tab. Funnel is a repository codename only.
 
 - Put a compact macro strip above one large interactive chart and a chronological wire. Give the chart and headlines the most space.
 - Add a dense sortable watchlist with thin sparklines, all four core crypto assets and a short discovery list. Keep detail contextual.
