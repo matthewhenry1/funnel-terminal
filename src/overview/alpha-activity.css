@@ -8,17 +8,15 @@
   padding-inline: var(--frame-inset);
 }
 .alpha-masthead {
-  min-height: 86px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 8px 0 15px;
+  padding: 4px 0 9px;
   border-bottom: 1px solid var(--alpha-rule);
 }
-.alpha-masthead h1 { font-size: clamp(30px, 3vw, 42px); font-weight: 620; letter-spacing: -.055em; line-height: 1; }
-.alpha-masthead p { font-size: 12px; color: var(--muted); margin-top: 7px; }
-.alpha-network { display: grid; justify-items: end; gap: 2px; color: var(--muted); font-size: 11px; text-align: end; }
+.alpha-masthead p { font-size: 12px; color: var(--muted); }
+.alpha-network { display: grid; justify-items: end; gap: 2px; color: var(--muted); font-size: 11px; line-height: 1.35; text-align: end; }
 .alpha-network strong { display: flex; align-items: center; gap: 6px; font-weight: 630; color: var(--ink); }
 .alpha-network strong span { display: block; width: 7px; height: 7px; border: 1px solid var(--muted); border-radius: 50%; }
 .alpha-network strong span[data-state="observed"] { background: var(--alpha-ink); border-color: var(--alpha-ink); }
@@ -118,7 +116,6 @@
   .alpha-directory-table .alpha-table-swaps { display: none; }
 }
 @media (max-width: 760px) {
-  .alpha-masthead { min-height: 70px; }
   .alpha-research-grid { grid-template-columns: minmax(0, 1fr); }
   .alpha-table-wrap { max-height: 310px; }
   .alpha-directory-table .alpha-table-swaps { display: table-cell; }

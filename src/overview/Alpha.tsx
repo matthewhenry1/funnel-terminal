@@ -85,9 +85,14 @@ export function Alpha({ tokenId, onSelectToken }: { tokenId?: string | null; onS
     identity: flow.identity ?? launchesById.get(flow.token)?.identity, launchedAt: flow.launchedAt, flow }));
   const source = tab === "New" ? recent : flows;
   const needle = filter.trim().toLowerCase();
-  const rows = source.filter(row => !needle || [row.identity?.name, row.identity?.symbol, row.contract]
-    .some(value => value?.toLowerCase().includes(needle)));
-  const selected = tokenId ?? rows[0]?.id ?? null;
+  const addressFilter = /^(?:4663:)?(0x[0-9a-f]{4,40})$/.exec(needle)?.[1];
+  const rows = source.filter(row => {
+    if (addressFilter) return row.contract.startsWith(addressFilter);
+    const names = [row.identity?.name, row.identity?.symbol];
+    return names.some(Boolean) && [...names, row.contract].some(value => value?.toLowerCase().includes(needle));
+  });
+  const contractId = addressFilter?.length === 42 ? `4663:${addressFilter}` : null;
+  const selected = contractId ?? tokenId ?? rows[0]?.id ?? null;
   const selectedRow = source.find(row => row.id === selected);
   const detail = useAlphaData<Token>(!demo && selected ? "/api/alpha/token?" + new URLSearchParams({ id: selected }) : null);
   const throughAt = tab === "New" ? catalog?.coverage?.throughAt : activity?.throughAt;
@@ -109,7 +114,7 @@ export function Alpha({ tokenId, onSelectToken }: { tokenId?: string | null; onS
   }
 
   if (demo) return <main className="workspace alpha-workspace alpha-research" aria-label="Alpha">
-    <header className="alpha-masthead"><h1>Alpha</h1><span>Synthetic preview</span></header>
+    <header className="alpha-masthead"><h1 className="visually-hidden">Alpha</h1><p>Synthetic preview</p></header>
     <nav className="alpha-tabs" aria-label="Alpha preview views">
       {previewTabs.map(item => <button type="button" key={item} aria-current={preview === item ? "page" : undefined}
         onClick={() => setPreview(item)}>{item}</button>)}
@@ -119,7 +124,8 @@ export function Alpha({ tokenId, onSelectToken }: { tokenId?: string | null; onS
 
   return <main className="workspace alpha-workspace alpha-research" aria-label="Alpha">
     <header className="alpha-masthead">
-      <div><h1>Alpha</h1><p>Robinhood Chain · Pons v3</p></div>
+      <h1 className="visually-hidden">Alpha</h1>
+      <p>Robinhood Chain · Pons v3</p>
       <div className="alpha-network" aria-label="Discovery coverage" role="status">
         <strong><span data-state={observed ? "observed" : "partial"}/>{label}</strong>
         <span>{throughAt ? <>Finalized through <time dateTime={new Date(throughAt).toISOString()}>{stamp.format(throughAt)}</time>
@@ -153,13 +159,15 @@ export function Alpha({ tokenId, onSelectToken }: { tokenId?: string | null; onS
               <td><FlowValue flow={row.flow}/></td>
               <td className="alpha-table-swaps">{flowCount(row.flow)}</td>
             </tr>)}</tbody>
-          </table> : <p className="alpha-empty">{source.length && needle ? "No listed token matches this filter."
+          </table> : <p className="alpha-empty">{contractId ? "See the token details for this contract."
+            : needle && (catalog || activity) ? "No listed token matches this filter."
+            : source.length ? "No named tokens in this view. Search by contract address."
             : tab === "New" && catalog?.state === "partial" ? "No launches in this page."
             : tab === "Pool activity" && activity?.status === "unavailable" ? "Waiting for covered pool activity."
             : refreshDelayed ? "Couldn’t refresh this feed." : label}</p>}
         </div>
         <footer className="alpha-directory-footer">
-          <span>{rows.length ? `${rows.length} ${tab === "New" ? "launches" : "covered pools"}` : "Robinhood Chain"}
+          <span>{rows.length ? `${rows.length} shown` : "Robinhood Chain"}
             {tab === "Pool activity" && activity?.fromAt && activity.throughAt
               ? ` · ${Math.round((activity.throughAt - activity.fromAt) / 60_000)}m sample` : ""}</span>
           {tab === "New" && (page || catalog?.nextPage) && <div className="alpha-pages">
