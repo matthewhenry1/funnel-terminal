@@ -13,6 +13,7 @@ import { alpacaEquityIds } from "../market/alpaca.js";
 import { ReleaseCalendar } from "./ReleaseCalendar.js";
 import { CompanyNews } from "./CompanyNews.js";
 import { HistoryPlot } from "./HistoryPlot.js";
+import { ChartPanel, InstrumentTitle, MarketReading } from "./MarketCard.js";
 import { AssetMark } from "./AssetMark.js";
 import { Watchlist } from "./Watchlist.js";
 import { Wire } from "./Wire.js";
@@ -101,12 +102,16 @@ function observationLabel(quote: Quote, compact = false) {
     time(observed.retrievedAt) + " UTC" : "Observation time unavailable";
 }
 
+function providerLabel(source?: string | null) {
+  if (isAlpacaHistory(source)) return "Alpaca SIP";
+  if (source === publishedCloseSource) return "Reported close";
+  if (source === "Chainlink equity reference") return "Chainlink reference";
+  return source;
+}
+
 function quoteMetadata(quote: Quote, compact = false) {
-  const source = quote.observation?.source ?? quote.source;
-  const provider = source === publishedCloseSource ? "Reported close" :
-    source === "Chainlink equity reference" ? "Chainlink reference" : source;
-  return [!compact && quote.value !== null ? provider : null, quoteStatus(quote),
-    observationLabel(quote, compact)].filter(Boolean).join(" · ");
+  return [!compact && quote.value !== null ? providerLabel(quote.observation?.source ?? quote.source) : null,
+    quoteStatus(quote), observationLabel(quote, compact)].filter(Boolean).join(" · ");
 }
 const ribbonNames: Record<string, string> = { XAU: "Gold", WTI: "WTI", US10Y: "US 10Y" };
 const providers: Record<string, string> = liveSources;
@@ -179,7 +184,7 @@ function WatchlistChange({ quote }: { quote: Quote }) {
   const dated = end != null && (isSessionClose || quote.observation?.isStale || Date.now() - end > 86_400_000);
   const kind = isSessionClose ? "Close" : null;
   const tooltip = [quote.comparison, end != null ? dateStamp(end) : null,
-    quote.sessionDate && "Session " + quote.sessionDate, quote.source].filter(Boolean).join(" · ");
+    quote.sessionDate && "Session " + quote.sessionDate, providerLabel(quote.source)].filter(Boolean).join(" · ");
   return <span title={tooltip}>
     <Change quote={quote}/>
     {dated && <small className="watchlist-move-date">
@@ -302,54 +307,23 @@ function ChartRanges({ range, ranges, recent, onSelect }: {
   </div>;
 }
 
-function ChartSource({ quote, children }: { quote?: Quote; children: ReactNode }) {
-  return <details className="chart-source" onKeyDown={event => {
-    if (event.key !== "Escape" || !event.currentTarget.open) return;
-    event.stopPropagation();
-    event.currentTarget.open = false;
-    event.currentTarget.querySelector("summary")?.focus();
-  }}>
-    <summary title="Data source">
-      <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
-        <circle cx="10" cy="10" r="7.2"/><path d="M10 9v4M10 6.6h.01" strokeLinecap="round"/>
-      </svg><span className="visually-hidden">Data source</span>
-    </summary>
-    <dl>
-      {quote?.source && <div><dt>Quote provider</dt><dd>{quote.source === publishedCloseSource ?
-        <a href={quote.sourceUrl}>Reported close</a> : quote.source}</dd></div>}
-      {quote?.source && <div><dt>Latest quote</dt><dd>{quoteMetadata(quote)}</dd></div>}
-      {quote?.comparison && <div><dt>Comparison</dt><dd>{quote.comparison}</dd></div>}
-      {children}
-    </dl>
-  </details>;
-}
-
-function ChartPanel({ quote, status, ranges, sourceDetails, viewport = "native", children, footer }: {
-  quote?: Quote;
-  status?: ReactNode;
-  ranges?: ReactNode;
-  sourceDetails?: ReactNode;
-  viewport?: "native" | "embedded" | "single";
-  children: ReactNode;
-  footer?: ReactNode;
-}) {
-  return <div className="chart">
-    {(quote || status || ranges || sourceDetails) && <div className="chart-toolbar">
-      <span className="chart-status" role={viewport === "embedded" ? undefined : "status"}>{status}</span>
-      <div className="chart-actions">
-        {ranges}
-        <ChartSource quote={quote}>{sourceDetails}</ChartSource>
-      </div>
-    </div>}
-    <div className={viewport === "single" ? "chart-single" : "chart-viewport"} data-viewport={viewport}>
-      {children}
-    </div>
-    {footer}
-  </div>;
+function QuoteSourceDetails({ quote }: { quote: Quote }) {
+  const stamp = quote.observation?.observedAt ?? quote.observation?.retrievedAt;
+  return <>
+    {quote.source && <div><dt>Quote provider</dt><dd>{quote.sourceUrl
+      ? <a href={quote.sourceUrl}>{providerLabel(quote.source)}</a> : providerLabel(quote.source)}</dd></div>}
+    {stamp != null && <div><dt>{quote.observation?.observedAt == null ? "Quote retrieved" : "Quote as of"}</dt>
+      <dd>{dateStamp(stamp)}{quote.observation?.isStale ? " · Last known" : ""}</dd></div>}
+    {quote.comparison && <div><dt>Comparison</dt><dd>{quote.comparison}</dd></div>}
+  </>;
 }
 
 function isAlpacaHistory(source?: string | null) {
   return source?.startsWith("Alpaca SIP") === true;
+}
+
+function matchesHistoryUnit(history: History, group: string, unit: string) {
+  return history.unit === unit || (group === "crypto" && history.kind === "candles" && history.unit === "USDC");
 }
 
 type PerpetualSnapshot = PerpetualContext & Pick<History, "id" | "range" | "interval" | "unit" |
@@ -369,31 +343,26 @@ function perpetualHistory(snapshot: PerpetualSnapshot, market: string, ticker: s
 
 const fundingRateLabel = new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 4 });
 
-function PerpetualStats({ market, stale }: { market: PerpetualContext; stale: boolean }) {
-  const { quote, book } = market;
-  const stats = [
-    ["Oracle", quote?.oracle == null ? "—" : number.format(quote.oracle)],
-    ["Best bid", book ? number.format(book.bid) : "—"],
-    ["Best ask", book ? number.format(book.ask) : "—"],
-    ["Hourly funding", quote?.fundingRate == null ? "—" : fundingRateLabel.format(quote.fundingRate)],
-  ];
+function PerpetualSourceDetails({ market }: { market: PerpetualContext }) {
+  const { quote, book, settlementAsset } = market;
   return <>
-    {quote && <div className="quote"><strong>{number.format(quote.mark)}</strong><span>USD mark</span></div>}
-    <p className="quote-meta">{[market.market, market.settlementAsset + "-settled perpetual", stale ? "Last known" : null,
-      quote ? "Retrieved " + dateStamp(quote.receivedAt) : null].filter(Boolean).join(" · ")}</p>
-    <dl className="perpetual-stats" aria-label="Perpetual market data">
-      {stats.map(([label, amount]) => <div key={label}><dt>{label}</dt><dd>{amount}</dd></div>)}
-    </dl>
+    <div><dt>Settlement</dt><dd>{settlementAsset}</dd></div>
+    {quote && <div><dt>Mark retrieved</dt><dd>{dateStamp(quote.receivedAt)}</dd></div>}
+    {quote?.oracle != null && <div><dt>Oracle</dt><dd>{number.format(quote.oracle)} USD</dd></div>}
+    {quote?.fundingRate != null && <div><dt>Hourly funding</dt><dd>{fundingRateLabel.format(quote.fundingRate)}</dd></div>}
+    {book && <div><dt>Best bid / ask</dt><dd>{number.format(book.bid)} / {number.format(book.ask)} USD</dd></div>}
+    {book && <div><dt>Order book as of</dt><dd>{dateStamp(book.observedAt)}</dd></div>}
   </>;
 }
 
-function Chart({ quote, showListedHistory, initialRange, externalSymbol, perpetual, alpaca, onUnavailable }: {
-  quote: Quote; showListedHistory?: () => void; initialRange?: ChartRange; externalSymbol?: string; perpetual?: string; alpaca?: boolean; onUnavailable?: (id: string) => void;
+function Chart({ quote, external, perpetual, alpaca, onUnavailable, summary, context, seriesLabel }: {
+  quote: Quote; external?: { href: string; label: string; always?: boolean }; perpetual?: string; alpaca?: boolean;
+  onUnavailable?: (id: string) => void; summary: ReactNode; context?: ReactNode; seriesLabel?: string;
 }) {
   const isTendies = quote.id === tendies.id;
   const daily = dailyHistory.has(quote.id);
   const supported = Boolean(perpetual || alpaca) || Object.hasOwn(providers, quote.id) || quote.source === "Massive" || isAlpacaHistory(quote.source);
-  const [range, setRange] = useState<ChartRange | null>(() => supported ? initialRange ?? (daily ? "1M" : "1W") : null);
+  const [range, setRange] = useState<ChartRange | null>(() => supported ? (daily ? "1M" : "1W") : null);
   const unit = isTendies ? "WETH" : quote.unit;
   const [history, setHistory] = useState<History | "error" | null>(() => perpetual ? null : savedHistory(quote.id, range, unit));
   const [alternate, setAlternate] = useState<History | null>(null);
@@ -425,7 +394,7 @@ function Chart({ quote, showListedHistory, initialRange, externalSymbol, perpetu
         const payload = await response.json();
         const result: History = perpetual ? perpetualHistory(payload, perpetual, quote.id) : payload;
         if (result.id !== quote.id || result.range !== range ||
-            (result.unit !== unit && !(quote.group === "crypto" && result.kind === "candles" && result.unit === "USDC")) ||
+            !matchesHistoryUnit(result, quote.group, unit) ||
             !result.coverage || !Array.isArray(result.points)) throw new Error("Unexpected history response");
         if (result.emptyReason === "feed" && !result.points.length) throw new Error("History feed is unavailable");
         if (!controller.signal.aborted) {
@@ -517,7 +486,7 @@ function Chart({ quote, showListedHistory, initialRange, externalSymbol, perpetu
   const unavailable = history === "error" || current?.emptyReason === "feed";
   const latestCandleClose = current?.candles?.at(-1)?.closeAt;
   const statusMessage = [
-    current?.source ?? (perpetual ? "Hyperliquid · trade[XYZ]" : null),
+    seriesLabel, providerLabel(current?.source) ?? (perpetual ? "Hyperliquid · trade[XYZ]" : null),
     perpetual ? "Perpetual" : isTendies ? "TENDIES / WETH" : archiveLoaded ? "Daily USD reference prices" :
       daily ? "Daily observations" : null,
     current?.interval,
@@ -542,10 +511,10 @@ function Chart({ quote, showListedHistory, initialRange, externalSymbol, perpetu
   const canRetry = !refreshing && (unavailable || refreshFailed);
   const basis = current?.kind === "candles" ?
     (perpetual ? "Completed perpetual trades in USD. Mark and oracle are reference prices." : isAlpacaHistory(current.source) ? current.session === "regular"
-      ? "Regular-session consolidated bars, split-adjusted and delayed."
+      ? "Regular-session consolidated bars. Split-adjusted with a 16-minute publication cutoff."
       : current.session === "provider-daily"
-        ? "Alpaca daily consolidated bars, split-adjusted and available after the delayed session close."
-        : "Split-adjusted consolidated trades, delayed at least 15 minutes. Intraday bars may include extended hours." :
+        ? "Split-adjusted regular-session closes with a 16-minute publication cutoff."
+        : "Split-adjusted consolidated trades with a 16-minute publication cutoff. Intraday bars may include extended hours." :
       current.source === "Massive" ? "Split-adjusted trade bars. May include extended-hours trading." :
         isTendies ? "Trades in the Uniswap pool, in WETH per TENDIES. Only finalized blocks are included." :
           "Completed spot trade bars · " + chartUnit) :
@@ -556,13 +525,17 @@ function Chart({ quote, showListedHistory, initialRange, externalSymbol, perpetu
         current?.kind === "daily" ? "Published daily observations." : null;
 
   const single = points.length === 1 && !current?.candles?.length;
+  const market = current?.perpetual;
   return <>
-    {current?.perpetual && <PerpetualStats market={current.perpetual} stale={Boolean(current.retainedAt || refreshFailed)}/>}
-    <ChartPanel quote={supported && !perpetual ? quote : undefined} viewport={single ? "single" : "native"}
+    {perpetual ? <MarketReading amount={market?.quote ? number.format(market.quote.mark) : null} unit="USD mark"
+      source={["Hyperliquid perpetual", perpetual, current?.retainedAt || refreshFailed ? "Last known" : null]
+        .filter(Boolean).join(" · ")}/> : summary}
+    {context}
+    <ChartPanel compact={single}
     status={[statusMessage, requestStatus, partialMessage === requestStatus ? null : partialMessage,
       range === "ALL" && coverage?.observedFrom != null ? "From " + date.format(coverage.observedFrom) : null,
       points.length > 0 && !current?.points.length && refreshing ? activity : null].filter(Boolean).join(" · ")}
-    ranges={<>
+    controls={supported && <>
       <ChartRanges range={range} ranges={perpetual ? perpetualChartRanges : chartRanges}
         recent={!isTendies && !perpetual} onSelect={selectRange}/>
       {quote.tracksBenchmark && current?.candles?.length ? <div className="chart-ranges" role="group" aria-label="Chart style">
@@ -571,29 +544,29 @@ function Chart({ quote, showListedHistory, initialRange, externalSymbol, perpetu
       </div> : null}
     </>}
     sourceDetails={<>
+      {!perpetual && <QuoteSourceDetails quote={quote}/>}
       {current?.source && <div><dt>History provider</dt><dd>{current.sourceUrl
-        ? <a href={current.sourceUrl} target="_blank" rel="noreferrer">{current.source}</a> : current.source}</dd></div>}
+        ? <a href={current.sourceUrl} target="_blank" rel="noreferrer">{providerLabel(current.source)}</a> : providerLabel(current.source)}</dd></div>}
       {current?.license && <div><dt>History license</dt><dd>
         <a href={current.license.url} target="_blank" rel="noreferrer">{current.license.name}</a>
       </dd></div>}
       {basis && <div><dt>History basis</dt><dd>{basis}</dd></div>}
-      {current?.perpetual?.book && <div><dt>Order book</dt><dd>{dateStamp(current.perpetual.book.observedAt)}</dd></div>}
+      {market && <PerpetualSourceDetails market={market}/>}
       {coverage?.observedFrom != null && coverage.observedTo != null && <div><dt>History dates</dt><dd>
         {date.format(coverage.observedFrom)}{coverage.observedTo !== coverage.observedFrom && " – " + date.format(coverage.observedTo)}
       </dd></div>}
       {latestCandleClose != null && <div><dt>Latest bar closed</dt><dd>{dateStamp(latestCandleClose)}</dd></div>}
       {current?.retainedAt && <div><dt>Stored through</dt><dd>{dateStamp(current.retainedAt)}</dd></div>}
-      {showListedHistory && <div><dt>Chart view</dt><dd>
-        <button type="button" onClick={showListedHistory}>{quote.id === "XAU" ? "OANDA spot history" : "Exchange history"}</button>
-      </dd></div>}
+      {external && !external.always && points.length > 0 && <div><dt>External chart</dt>
+        <dd><a href={external.href}>{external.label}</a></dd></div>}
       {points.length > 1 && <div><dt>Chart library</dt><dd>TradingView Lightweight Charts™ · Copyright © 2025 TradingView, Inc.</dd></div>}
     </>}
-    footer={(canRetry || (externalSymbol && !points.length && !loading)) && <div className="chart-retry">
-      {points.length > 0 && <span>Couldn’t update history.</span>}
+    footer={(canRetry || (external && (external.always || (!points.length && !loading)))) && <div className="chart-retry">
+      {canRetry && points.length > 0 && <span>Couldn’t update history.</span>}
       {canRetry && <button type="button" onClick={() => { setWaiting(false); setRefreshing(true); setAttempt(value => value + 1); }}>
         Retry history
       </button>}
-      {externalSymbol && !points.length && <a href={tradingViewSymbolUrl(externalSymbol)}>Open listed chart on TradingView</a>}
+      {external && (external.always || !points.length) && <a href={external.href}>{external.label}</a>}
     </div>}>
     {single ? <div className="chart-readout">
       <strong>{formatPrice(points[0].value)}{chartUnit === "%" ? "" : " " + chartUnit}</strong>
@@ -658,7 +631,7 @@ function Sparkline({ quote, equityHistoryEnabled }: { quote: Quote; equityHistor
         const response = await fetch("/api/history?" + params, { signal });
         if (!response.ok) throw new Error("Trend history unavailable");
         const result: History = await response.json();
-        if (controller.signal.aborted || result.id !== id || result.range !== "1W" || result.unit !== unit ||
+        if (controller.signal.aborted || result.id !== id || result.range !== "1W" || !matchesHistoryUnit(result, quote.group, unit) ||
             !Number.isFinite(result.coverage?.requestedTo) || !Array.isArray(result.points) ||
             !trendPoints(result, Date.now()).length) throw new Error("Insufficient trend history");
         setHistory(last => !last || (result.coverage.observedTo ?? 0) >= (last.coverage.observedTo ?? 0) ? result : last);
@@ -676,7 +649,7 @@ function Sparkline({ quote, equityHistoryEnabled }: { quote: Quote; equityHistor
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [id, supported, unit, visible]);
+  }, [id, quote.group, supported, unit, visible]);
 
   const end = Date.now();
   const start = end - 7 * trendDay;
@@ -687,100 +660,38 @@ function Sparkline({ quote, equityHistoryEnabled }: { quote: Quote; equityHistor
   const prices = points.map(point => point.value);
   const low = Math.min(...prices);
   const span = Math.max(...prices) - low;
-  const x = (at: number) => 2 + 52 * (at - start) / (7 * trendDay);
+  const x = (at: number, index: number) => history?.session === "regular"
+    ? 2 + 52 * index / Math.max(1, points.length - 1)
+    : 2 + 52 * (at - start) / (7 * trendDay);
   const y = (value: number) => span > 0 ? 17 - 14 * (value - low) / span : 10;
-  const label = enoughHistory ? [history?.state === "partial" && "Partial week", history?.source, unit,
+  const label = enoughHistory ? [history?.state === "partial" && "Partial week", providerLabel(history?.source), history?.unit,
     shortDate.format(first.at) + " to " + shortDate.format(last.at)].filter(Boolean).join(" · ") :
-    quote.source === publishedCloseSource ? "Only one close available. Select NET for the NYSE chart." :
+    quote.source === publishedCloseSource ? "Only one reported close available." :
       "Insufficient seven-day history";
   return <span className="trend-slot" ref={slot} title={label}>
     {enoughHistory ? <svg viewBox="0 0 56 20" width="56" height="20" role="img" aria-label={label}>
-      <polyline className="trace" points={points.map(point => x(point.at) + "," + y(point.value)).join(" ")}/>
-      <circle cx={x(last.at)} cy={y(last.value)} r="1.2" fill="currentColor"/>
+      <polyline className="trace" points={points.map((point, index) => x(point.at, index) + "," + y(point.value)).join(" ")}/>
+      <circle cx={x(last.at, points.length - 1)} cy={y(last.value)} r="1.2" fill="currentColor"/>
     </svg> : <span aria-label={label}>—</span>}
   </span>;
 }
 
-const widgetPeriods = { "1D": "1d|1", "1W": "1w|15", "1M": "1m|30", ALL: "all|1M" };
-const krakenWidgets: Partial<Record<string, string>> = {
+const krakenSymbols: Partial<Record<string, string>> = {
   BTC: "KRAKEN:BTCUSD", ETH: "KRAKEN:ETHUSD", SOL: "KRAKEN:SOLUSD",
 };
-const widgetSymbols: Partial<Record<string, string>> = {
+const externalSymbols: Partial<Record<string, string>> = {
   AAPL: "NASDAQ:AAPL", AMZN: "NASDAQ:AMZN", GOOGL: "NASDAQ:GOOGL", META: "NASDAQ:META",
   MSFT: "NASDAQ:MSFT", NVDA: "NASDAQ:NVDA", TSLA: "NASDAQ:TSLA", ANT: "NASDAQ:ANT", NET: "NYSE:NET",
   SPY: "AMEX:SPY", QQQ: "NASDAQ:QQQ", SPCX: "NASDAQ:SPCX", XAU: "OANDA:XAUUSD",
 };
-type BenchmarkChart = { indexSymbol: string; proxySymbol: string; proxyTicker: string };
+type BenchmarkChart = { indexSymbol: string; proxyTicker: string };
 const benchmarks: Partial<Record<string, BenchmarkChart>> = {
-  SPX: { indexSymbol: "SP:SPX", proxySymbol: "AMEX:SPY", proxyTicker: "SPY" },
-  NDX: { indexSymbol: "NASDAQ:NDX", proxySymbol: "NASDAQ:QQQ", proxyTicker: "QQQ" },
+  SPX: { indexSymbol: "SP:SPX", proxyTicker: "SPY" },
+  NDX: { indexSymbol: "NASDAQ:NDX", proxyTicker: "QQQ" },
 };
 
 function tradingViewSymbolUrl(symbol: string) {
   return "https://www.tradingview.com/symbols/" + symbol.replace(":", "-") + "/";
-}
-
-function TradingViewFrame({ src, label, trimEdge }: { src: string; label: string; trimEdge: boolean }) {
-  const [ready, setReady] = useState(false);
-  const reveal = useRef<number>(0);
-  useEffect(() => () => window.clearTimeout(reveal.current), []);
-
-  return <div className="chart-body external-chart-slot" aria-busy={!ready}>
-    {!ready && <div className="chart-placeholder" role="status">Loading price history…</div>}
-    <iframe className="external-chart" title={label} src={src} data-ready={ready} data-trim-edge={trimEdge}
-      onLoad={() => {
-        window.clearTimeout(reveal.current);
-        reveal.current = window.setTimeout(() => setReady(true), 180);
-      }}/>
-  </div>;
-}
-
-function candleWidgetUrl(symbol: string, dark: boolean) {
-  const options = {
-    symbol, theme: dark ? "dark" : "light", autosize: true, width: "100%", height: "100%",
-    interval: "30", style: "1", timezone: "Etc/UTC", locale: "en", withdateranges: true,
-    allow_symbol_change: false, hide_side_toolbar: true, hide_top_toolbar: true, hide_legend: true,
-    save_image: false, backgroundColor: dark ? "#0b0c0e" : "#ffffff",
-  };
-  return "https://www.tradingview-widget.com/embed-widget/advanced-chart/?locale=en#" +
-    encodeURIComponent(JSON.stringify(options));
-}
-
-function ListedChart({ quote, symbol, dark, benchmark }: { quote: Quote; symbol: string; dark: boolean; benchmark?: BenchmarkChart }) {
-  const [reference, setReference] = useState(false);
-  const [range, setRange] = useState<ChartRange>("1W");
-  const advanced = quote.id === "XAU" || symbol.startsWith("KRAKEN:");
-  const historyLabel = quote.id === "XAU" ? "OANDA XAU/USD · USD/oz" :
-    symbol.startsWith("KRAKEN:") ? "Kraken spot · " + quote.id + "/USD" : benchmark ? benchmark.proxyTicker + " · ETF proxy" :
-    quote.tracksBenchmark ? "ETF history" : symbol.startsWith("NASDAQ:") ? "Nasdaq history" : "NYSE history";
-  const widgetUrl = tradingViewSymbolUrl(symbol);
-  const options = {
-    symbols: [[benchmark?.proxyTicker ?? quote.name, symbol]],
-    dateRanges: [widgetPeriods[range]],
-    width: "100%", height: "100%", locale: "en", chartOnly: true, noTimeScale: false,
-    isTransparent: true, hideDateRanges: true, chartType: "line",
-    colorTheme: dark ? "dark" : "light",
-    backgroundColor: dark ? "#0b0c0e" : "#ffffff",
-    lineColor: dark ? "#e7e9ed" : "#303234",
-    fontColor: dark ? "#a4a6a8" : "#606366",
-    gridLineColor: dark ? "#202226" : "#ededeb",
-  };
-  if (reference) return <Chart key={range} quote={quote} showListedHistory={() => setReference(false)} initialRange={range}/>;
-  const reportedClose = quote.source === publishedCloseSource;
-  return <ChartPanel quote={quote} viewport="embedded"
-    status={<>{historyLabel} · <a className="chart-provider" href={widgetUrl}>TradingView</a></>}
-    ranges={!advanced && <ChartRanges range={range} ranges={chartRanges} onSelect={next => next && setRange(next)}/>}
-    sourceDetails={quote.source && !reportedClose && <div><dt>Chart view</dt><dd>
-      <button type="button" onClick={() => setReference(true)}>Reference history</button>
-    </dd></div>}>
-    {reportedClose && <div className="chart-readout"><strong>{value(quote)} USD</strong><span>
-      {quote.observation?.observedAt != null ? "Close · " + date.format(quote.observation.observedAt) : "Reported close"}
-    </span></div>}
-    <TradingViewFrame key={range + ":" + dark} trimEdge={advanced}
-      label={(benchmark ? benchmark.proxyTicker + " ETF proxy" : quote.name) + " price history on TradingView"}
-      src={advanced ? candleWidgetUrl(symbol, dark) : "https://www.tradingview-widget.com/embed-widget/symbol-overview/?locale=en#" +
-        encodeURIComponent(JSON.stringify(options))}/>
-  </ChartPanel>;
 }
 
 type DatedPoint = { id: string; day: string; value: number; label?: string };
@@ -835,22 +746,18 @@ function PrivateHistory({ history, defaultClass }: { history: typeof privatePric
   if (!latest) return <p className="instrument-no-feed">No comparable fund marks available.</p>;
   const priceUnit = "priceUnit" in latest ? latest.priceUnit : "share";
   return <section className="private-history" aria-labelledby="fund-history">
-    <div className="private-history-head">
-      <h3 id="fund-history">Reported fund marks · USD per {priceUnit}</h3>
-      <div className="private-history-controls">
-        {classes.length > 1 && <select value={shareClass} aria-label="Fund mark share class"
-          onChange={event => setShareClass(event.target.value)}>
-          {classes.map(option => <option key={option}>{option}</option>)}
-        </select>}
-        <ChartSource>
-          {marks.map(mark => <div key={mark.asOf}>
-            <dt>{date.format(new Date(mark.asOf))}</dt><dd><a href={mark.sourceUrl}>{mark.source}</a></dd>
-          </div>)}
-        </ChartSource>
-      </div>
-    </div>
-    <DatedPlot points={marks.map(mark => ({ id: mark.asOf, day: mark.asOf, value: mark.sharePriceUsd }))}
-      formatValue={amount => number.format(amount)}/>
+    <h3 id="fund-history">Reported fund marks</h3>
+    <ChartPanel compact status={"USD per " + priceUnit}
+      controls={classes.length > 1 && <select aria-label="Fund mark share class" value={shareClass}
+        onChange={event => setShareClass(event.target.value)}>
+        {classes.map(option => <option key={option}>{option}</option>)}
+      </select>}
+      sourceDetails={marks.map(mark => <div key={mark.asOf}>
+        <dt>{date.format(new Date(mark.asOf))}</dt><dd><a href={mark.sourceUrl}>{mark.source}</a></dd>
+      </div>)}>
+      <DatedPlot points={marks.map(mark => ({ id: mark.asOf, day: mark.asOf, value: mark.sharePriceUsd }))}
+        formatValue={amount => number.format(amount)}/>
+    </ChartPanel>
     <ul className="fund-records" aria-label={"Fund marks in USD per " + priceUnit}>
       {marks.map(mark => <li key={mark.asOf} className="fund-point">
         <strong>{number.format(mark.sharePriceUsd)}</strong>{" "}
@@ -867,28 +774,26 @@ function PrivateValuation({ disclosure, history }: {
   const latest = history.at(-1)!;
   const active = history.find(point => point.id === selected) ?? latest;
   return <>
-    <div className="quote"><strong>{valuationLabel(latest.valuationUsd)}</strong><span>Company valuation</span></div>
-    <p className="quote-meta">{valuationBasis[latest.basis]} · <time dateTime={latest.publishedOn}>
-      {date.format(new Date(latest.publishedOn))}</time> · <a href={latest.sourceUrl}>{latest.source}</a></p>
+    <MarketReading amount={valuationLabel(latest.valuationUsd)} unit="Company valuation"
+      source={<>{valuationBasis[latest.basis]} · <a href={latest.sourceUrl}>{latest.source}</a></>}/>
     <section className="valuation-chart" aria-label={disclosure.company + " company valuation history"}>
-      <div className="private-history-head">
-        <span className="chart-status">Dated funding and share transactions</span>
-        <ChartSource>
+      <ChartPanel compact status="Dated funding and share transactions"
+        sourceDetails={<>
           <div><dt>Series</dt><dd>Whole-company valuations in USD. The dashed line connects dated disclosures and reports.</dd></div>
           {history.map(point => <div key={point.id}><dt>{date.format(new Date(point.publishedOn))}</dt>
             <dd>{valuationLabel(point.valuationUsd)} · {valuationBasis[point.basis]} · <a href={point.sourceUrl}>{point.source}</a></dd>
           </div>)}
-        </ChartSource>
-      </div>
-      <div className="chart-readout" aria-live="polite">
-        <strong>{valuationLabel(active.valuationUsd)}</strong>
-        <time dateTime={active.publishedOn}>{date.format(new Date(active.publishedOn))}</time>
-        <span>{valuationBasis[active.basis]} · <a href={active.sourceUrl}>{active.source}</a></span>
-      </div>
-      <DatedPlot points={history.map(point => ({
-        id: point.id, day: point.publishedOn, value: point.valuationUsd,
-        label: [valuationLabel(point.valuationUsd), date.format(new Date(point.publishedOn)), valuationBasis[point.basis]].join(", "),
-      }))} formatValue={valuationLabel} activeId={active.id} onSelect={setSelected}/>
+        </>}>
+        <div className="chart-readout" aria-live="polite">
+          <strong>{valuationLabel(active.valuationUsd)}</strong>
+          <time dateTime={active.publishedOn}>{date.format(new Date(active.publishedOn))}</time>
+          <span>{valuationBasis[active.basis]} · <a href={active.sourceUrl}>{active.source}</a></span>
+        </div>
+        <DatedPlot points={history.map(point => ({
+          id: point.id, day: point.publishedOn, value: point.valuationUsd,
+          label: [valuationLabel(point.valuationUsd), date.format(new Date(point.publishedOn)), valuationBasis[point.basis]].join(", "),
+        }))} formatValue={valuationLabel} activeId={active.id} onSelect={setSelected}/>
+      </ChartPanel>
     </section>
   </>;
 }
@@ -983,7 +888,6 @@ function App() {
   const [pricing, setPricing] = useState(privatePricing);
   const [equityHistoryEnabled, setEquityHistoryEnabled] = useState(false);
   const [alpacaNewsEnabled, setAlpacaNewsEnabled] = useState(false);
-  const [spotHistoryIds, setSpotHistoryIds] = useState<string[]>([]);
   const [activePerpetuals, setActivePerpetuals] = useState<string[]>([]);
   const [failedPerpetual, setFailedPerpetual] = useState<string | null>(null);
   const onPerpetualUnavailable = useCallback((id: string) => setFailedPerpetual(id), []);
@@ -1008,11 +912,35 @@ function App() {
     instrument === "WTI" || instrument === "BRENT" ? "oil" : null;
   const benchmark = benchmarks[quote.id];
   const trackedBenchmark = quote.tracksBenchmark && benchmarks[quote.tracksBenchmark];
-  const chartSymbol = benchmark?.proxySymbol ?? widgetSymbols[quote.id] ?? (!spotHistoryIds.includes(quote.id) ? krakenWidgets[quote.id] : undefined);
+  const seriesQuote = (benchmark && quotes.find(item => item.id === benchmark.proxyTicker)) || quote;
+  const externalSymbol = externalSymbols[seriesQuote.id] ?? krakenSymbols[seriesQuote.id];
+  const external = externalSymbol ? { href: tradingViewSymbolUrl(externalSymbol),
+    label: seriesQuote.id === "XAU" ? "OANDA candlesticks" : "View chart on TradingView",
+    always: seriesQuote.id === "XAU" } : undefined;
   const displayQuote = displayedChange(quote);
   const detailQuote = displayQuote.change === null && displayQuote.referenceChange ? {
     ...displayQuote, change: displayQuote.referenceChange.value, comparison: displayQuote.referenceChange.comparison,
   } : displayQuote;
+  const summary = <MarketReading amount={quote.value == null ? null : value(quote)}
+    unit={quote.unit === "%" ? undefined : quote.unit}
+    change={detailQuote.change !== null && <span className="quote-change"><Change quote={detailQuote}/>
+      {detailQuote.comparison && <small>{detailQuote.comparison}</small>}</span>}
+    source={benchmark && quote.value == null ? <>Index quote unavailable · <a href={tradingViewSymbolUrl(benchmark.indexSymbol)}>
+      View index</a></> : <>
+      {quote.value != null ? [providerLabel(quote.source), quote.observation?.isStale ? "Last known" : null].filter(Boolean).join(" · ")
+        : quoteStatus(quote)}
+      {trackedBenchmark && <> · <a href={tradingViewSymbolUrl(trackedBenchmark.indexSymbol)}>
+        View {quote.tracksBenchmark === "SPX" ? "S&P 500" : "Nasdaq-100"} index</a></>}
+    </>}/>;
+  const chartContext = <>
+    {macroGroup && <MacroSeries group={macroGroup} quotes={quotes} selected={instrument} onSelect={setInstrument}/>}
+    {venuePerpetual && <div className="chart-ranges market-options" role="group" aria-label="Chart source">
+      <button type="button" aria-pressed={showPerp} onClick={() => navigate({ ...route, marketMode: "perpetual" })}>Hyperliquid</button>
+      <button type="button" aria-pressed={!showPerp} onClick={() => navigate({ ...route, marketMode: "listed" })}>
+        {hasAlpacaHistory ? "Alpaca SIP" : "Listed history"}</button>
+    </div>}
+    {fallbackToAlpaca && <p className="quote-meta" role="status">Hyperliquid unavailable · Showing Alpaca SIP listed shares</p>}
+  </>;
   const disclosure = quote.disclosure;
   const shareMark = quote.shareMark;
 
@@ -1044,7 +972,6 @@ function App() {
         const response = await fetch("/api/market-data", { signal, cache: "no-store" });
         const data = await response.json().catch(() => null);
         if (!controller.signal.aborted && data) {
-          if (Array.isArray(data.spotHistoryIds)) setSpotHistoryIds(data.spotHistoryIds);
           if (Array.isArray(data.perpetualTickers)) setActivePerpetuals(data.perpetualTickers);
           if (Array.isArray(data.alpacaHistoryIds)) setAlpacaHistoryIds(data.alpacaHistoryIds);
           if (Array.isArray(data.wire?.items)) setOfficialWire(previous =>
@@ -1178,11 +1105,11 @@ function App() {
         <Appearance dark={dark} onChange={setTheme}/>
       </div>
     </div></header>
-    {searchOpen && <TickerSearch instruments={quotes.filter(item => item.state !== "unconnected" || item.disclosure || benchmarks[item.id] || widgetSymbols[item.id])}
+    {searchOpen && <TickerSearch instruments={quotes.filter(item => item.state !== "unconnected" || item.disclosure || benchmarks[item.id] || externalSymbols[item.id])}
       onClose={closeSearch} onSelect={id => { setSearchOpen(false); focusInstrument(id); }}/> }
     {openedAlpha && <div style={{ display: "contents" }} hidden={view !== "alpha"}><Alpha/></div>}
     {openedTrade && <div style={{ display: "contents" }} hidden={view !== "trade"}>
-      <Suspense fallback={<main className="workspace"><p role="status">Loading paper trading…</p></main>}>
+      <Suspense fallback={<main className="workspace"><p role="status">Loading Trade…</p></main>}>
         <PaperTrade key={tradeInstrument + ":" + fixture} market={currentTradeMarket} fixture={fixture}
           underlying={quotes.find(item => item.id === tradeInstrument)}
           openUnderlying={() => focusInstrument(tradeInstrument)} selectPair={openTrade}/>
@@ -1244,19 +1171,14 @@ function App() {
           <section key={macroGroup ?? quote.id} className="panel instrument" aria-labelledby="instrument-name"
             data-instrument={quote.id} tabIndex={0}>
             <div className="instrument-heading">
-              <div className="instrument-title">
-                <AssetMark id={quote.id}/>
-                <div>
-                  <span className="eyebrow">{disclosure ? "Private" : quote.id}</span>
-                  <h2 id="instrument-name" tabIndex={-1}>{quote.name}</h2>
-                </div>
-              </div>
+              <InstrumentTitle id={quote.id} eyebrow={disclosure ? "Private" : quote.id}
+                title={quote.name} headingId="instrument-name" focusable/>
               {instrumentTradeMarket && <a className="instrument-trade" href={"/trade/" + instrumentTradeMarket.ticker}
-                aria-label={"Paper trade " + quote.id} onClick={event => {
+                aria-label={"Trade " + quote.id} onClick={event => {
                   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                   event.preventDefault();
                   openTrade(instrumentTradeMarket.ticker);
-                }}>Paper trade</a>}
+                }}>Trade</a>}
             </div>
             {disclosure ? <div className="valuation">
               <PrivateValuation disclosure={disclosure}
@@ -1270,42 +1192,13 @@ function App() {
                 <h3>Private share pricing</h3>
                 {disclosure.pricingSources.map(source => <a key={source.url} href={source.url}>{source.name}</a>)}
               </div>}
-            </div> : quote.state === "unconnected" && !chartSymbol && !venuePerpetual && !instrumentTradeMarket ? <p className="instrument-no-feed" role="status">
-              Price and chart feed unavailable.
-            </p> : <>
-            {showPerp ? quote.value !== null && <p className="quote-meta">
-              Underlying {value(quote)} {quote.unit} · {quoteMetadata(quote)}
-            </p> : <>
-              {quote.value !== null && <div className="quote"><strong>{value(quote)}</strong>{quote.unit !== "%" && <span>{quote.unit}</span>}
-                {quote.value !== null && detailQuote.change !== null && <span className="quote-change"><Change quote={detailQuote}/>
-                  {detailQuote.comparison && <small>{detailQuote.comparison}</small>}</span>}
-              </div>}
-              <p className="quote-meta">
-                {benchmark && quote.value === null ? <>
-                  Index quote unavailable · <a href={tradingViewSymbolUrl(benchmark.indexSymbol)}>
-                    View {quote.name} on TradingView
-                  </a>
-                </> : quote.id === "SPCX" && quote.state === "unconnected" ? "Price history via TradingView" : quoteMetadata(quote)}
-                {trackedBenchmark && <> · <a href={tradingViewSymbolUrl(trackedBenchmark.indexSymbol)}>
-                  View {quote.tracksBenchmark === "SPX" ? "S&P 500" : "Nasdaq-100"} index
-                </a></>}
-              </p>
-            </>}
-            {macroGroup && <MacroSeries group={macroGroup} quotes={quotes} selected={instrument} onSelect={setInstrument}/>}
-            {venuePerpetual && <div className="chart-ranges market-options" role="group" aria-label="Chart source">
-              <button type="button" aria-pressed={showPerp} onClick={() => navigate({ ...route, marketMode: "perpetual" })}>Hyperliquid perp</button>
-              <button type="button" aria-pressed={!showPerp}
-                onClick={() => navigate({ ...route, marketMode: "listed" })}>{hasAlpacaHistory ? "Alpaca SIP" : "Listed history"}</button>
-            </div>}
-            {fallbackToAlpaca && <p className="quote-meta" role="status">Hyperliquid unavailable · Showing Alpaca SIP listed shares</p>}
-            {venuePerpetual && showPerp ? <Chart key={venuePerpetual.coin} quote={quote} perpetual={venuePerpetual.coin}
-              onUnavailable={!marketMode && hasAlpacaHistory ? onPerpetualUnavailable : undefined}/> : chartSymbol && live === null && !hasAlpacaHistory ? <ChartPanel viewport="embedded">
-              <div className="chart-body external-chart-slot" aria-busy="true">
-                <div className="chart-placeholder" role="status">Loading price history…</div>
-              </div>
-            </ChartPanel> : chartSymbol && quote.source !== "Massive" && !hasAlpacaHistory
-              ? <ListedChart key={quote.id} quote={quote} symbol={chartSymbol} dark={dark} benchmark={benchmark}/>
-              : <Chart key={quote.id + ":" + hasAlpacaHistory} quote={quote} externalSymbol={chartSymbol} alpaca={hasAlpacaHistory}/>}
+            </div> : <>
+            <Chart key={(showPerp ? venuePerpetual?.coin : seriesQuote.id) + ":" + hasAlpacaHistory} quote={seriesQuote}
+              summary={summary} context={chartContext} external={showPerp ? undefined : external}
+              perpetual={showPerp ? venuePerpetual?.coin : undefined}
+              alpaca={alpacaHistoryIds.includes(seriesQuote.id) || isAlpacaHistory(seriesQuote.source)}
+              seriesLabel={benchmark ? benchmark.proxyTicker + " ETF proxy" : undefined}
+              onUnavailable={showPerp && !marketMode && hasAlpacaHistory ? onPerpetualUnavailable : undefined}/>
             {quote.id === tendies.id && <details className="token-details">
               <summary>Pool details · {tendies.chain}</summary>
               <dl className="token-stats">

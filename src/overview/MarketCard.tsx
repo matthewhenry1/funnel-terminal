@@ -1,0 +1,64 @@
+import type { ReactNode } from "react";
+import { AssetMark } from "./AssetMark.js";
+
+export function InstrumentTitle({ id, eyebrow, title, headingId, focusable }: {
+  id: string; eyebrow: string; title: string; headingId: string; focusable?: boolean;
+}) {
+  return <div className="instrument-title">
+    <AssetMark id={id}/>
+    <div>
+      <span className="eyebrow">{eyebrow}</span>
+      <h2 id={headingId} tabIndex={focusable ? -1 : undefined}>{title}</h2>
+    </div>
+  </div>;
+}
+
+export function MarketReading({ amount, unit, change, source }: {
+  amount: string | null; unit?: string; change?: ReactNode; source?: ReactNode;
+}) {
+  return <div className="market-reading">
+    <div className="quote">
+      <strong>{amount ?? "—"}</strong>
+      {amount !== null && unit && <span>{unit}</span>}
+      {amount !== null && change}
+    </div>
+    {source && <p className="quote-meta">{source}</p>}
+  </div>;
+}
+
+export function ChartSource({ children }: { children: ReactNode }) {
+  return <details className="chart-source" onKeyDown={event => {
+    if (event.key !== "Escape" || !event.currentTarget.open) return;
+    event.stopPropagation();
+    event.currentTarget.open = false;
+    event.currentTarget.querySelector("summary")?.focus();
+  }}>
+    <summary title="Data source">
+      <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+        <circle cx="10" cy="10" r="7.2"/><path d="M10 9v4M10 6.6h.01" strokeLinecap="round"/>
+      </svg><span className="visually-hidden">Data source</span>
+    </summary>
+    <dl>{children}</dl>
+  </details>;
+}
+
+export function ChartPanel({ status, controls, sourceDetails, compact = false, children, footer }: {
+  status: ReactNode;
+  controls?: ReactNode;
+  sourceDetails?: ReactNode;
+  compact?: boolean;
+  children: ReactNode;
+  footer?: ReactNode;
+}) {
+  return <div className="chart">
+    <div className="chart-toolbar">
+      <span className="chart-status" role="status">{status}</span>
+      <div className="chart-actions">
+        {controls}
+        {sourceDetails && <ChartSource>{sourceDetails}</ChartSource>}
+      </div>
+    </div>
+    <div className={compact ? "chart-single" : "chart-viewport"}>{children}</div>
+    {footer}
+  </div>;
+}

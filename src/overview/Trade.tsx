@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AssetMark } from "./AssetMark.js";
+import { InstrumentTitle } from "./MarketCard.js";
 import {
   advancePaperClock, createPaperStore, discardPaperQuote, formatPaperAmount,
   PAPER_CLOCK_START, PAPER_ERRORS, PAPER_PAIR, PAPER_STORE_KEY,
@@ -48,7 +48,7 @@ function QuoteRows({ quote }: { quote: PaperQuote }) {
     <div><dt>Expected output</dt><dd>{show(quote.output, onchain)}</dd></div>
     <div><dt>Minimum output</dt><dd>{show(quote.minimumOutput, onchain)}</dd></div>
     <div><dt>Venue fee</dt><dd>{onchain && feePpm !== undefined ? feePpm / 10_000 + "% pool fee, included" : show(quote.fee, onchain)}</dd></div>
-    <div><dt>Network cost</dt><dd>{onchain ? "Excluded from paper fills" : show(quote.networkFee)}</dd></div>
+    <div><dt>Network cost</dt><dd>{onchain ? "Excluded from simulated fills" : show(quote.networkFee)}</dd></div>
     {quote.gasUnits != null && <div><dt>Quoter gas units</dt><dd>{quote.gasUnits.toLocaleString()}</dd></div>}
     {quote.impactBps != null && <div><dt>Price impact</dt><dd>{(quote.impactBps / 100).toFixed(2)}%</dd></div>}
     <div><dt>Venue</dt><dd>{quote.venue}</dd></div>
@@ -66,7 +66,7 @@ function QuoteRows({ quote }: { quote: PaperQuote }) {
 function Receipt({ receipt }: { receipt: PaperReceipt }) {
   const { quote } = receipt;
   const title = receipt.state === "filled" ? (receipt.direction === "buy" ? "Paper buy" : "Paper sell")
-    : receipt.stage === "preview" ? "Preview rejected" : "Paper trade rejected";
+    : receipt.stage === "preview" ? "Preview rejected" : "Simulated trade rejected";
   return <details className="trade-receipt">
     <summary>
       <span><strong>{title}</strong><span className="muted">{stamp(receipt.recordedAt)}</span></span>
@@ -225,11 +225,8 @@ export function Trade({ market, fixture, underlying, openUnderlying, selectPair 
     <div className="trade-workbench">
       <section className="trade-context" aria-labelledby="trade-heading">
         <header className="trade-context-heading">
-          <div className="instrument-title">
-            <AssetMark id={ticker}/>
-            <div><p className="eyebrow">Robinhood Stock Token</p><h2 id="trade-heading">{pair.symbol}</h2></div>
-          </div>
-          <span className="trade-paper-label">Paper trading</span>
+          <InstrumentTitle id={ticker} eyebrow="Robinhood Stock Token" title={pair.symbol} headingId="trade-heading"/>
+          <span className="trade-paper-label">Simulation</span>
         </header>
         <p className="trade-chain muted">{pair.chain} · Chain {pair.chainId} · {pair.issuer}</p>
         <label className="trade-pair-select">Pair <select value={fixture ? "fixture" : ticker} disabled={pending || quoting}
@@ -282,13 +279,13 @@ export function Trade({ market, fixture, underlying, openUnderlying, selectPair 
           {expired && <p className="down">Preview expired. Request a new preview.</p>}
         </div>
         {quote && <section className="trade-preview" aria-label="Swap preview">
-          <h3>{onchain ? "Onchain quote · Paper fill" : "Simulated preview"}</h3>
+          <h3>{onchain ? "Onchain quote · Simulated fill" : "Simulated preview"}</h3>
           <QuoteRows quote={quote}/>
-          {onchain ? <p className="muted trade-estimate-note">The exit preview uses the same block. Paper fills use the quoted output and exclude gas. A sale needs a fresh quote.</p> :
+          {onchain ? <p className="muted trade-estimate-note">The exit preview uses the same block. Simulated fills use the quoted output and exclude gas. A sale needs a fresh quote.</p> :
             quote.exit && <p className="muted trade-estimate-note">Round-trip cost includes both venue fees, price impact and both network costs.
               Network fees are charged to the simulated ETH balance.</p>}
           <button className="trade-action trade-confirm" type="button" onClick={() => void submit()}
-            disabled={!canSubmit || pending}>Place paper trade</button>
+            disabled={!canSubmit || pending}>Simulate trade</button>
         </section>}
       </section>
 
@@ -311,7 +308,7 @@ export function Trade({ market, fixture, underlying, openUnderlying, selectPair 
         <div aria-labelledby="trade-activity-heading">
           {ledger?.activity.length ? <ol className="trade-activity">
             {ledger.activity.slice().reverse().map(receipt => <li key={receipt.id}><Receipt receipt={receipt}/></li>)}
-          </ol> : <p className="muted trade-no-activity">Paper fills and rejected attempts appear here.</p>}
+          </ol> : <p className="muted trade-no-activity">Simulated fills and rejected attempts appear here.</p>}
         </div>
       </section>
     </div>

@@ -115,10 +115,7 @@ function Headlines({ posts, empty }: { posts: NewsItem[]; empty: string }) {
     const priorIds = new Set(prior.map(item => item.id));
     const firstKnown = posts.findIndex(item => priorIds.has(item.id));
     if (firstKnown <= 0) return;
-    const regionBox = region.current!.getBoundingClientRect();
-    const toolbarBottom = document.querySelector(".bar")?.getBoundingClientRect().bottom ?? 0;
-    const scrolled = matchMedia("(min-width: 1100px)").matches ? region.current!.scrollTop > 4 :
-      regionBox.top < toolbarBottom && regionBox.bottom > toolbarBottom;
+    const scrolled = (region.current?.scrollTop ?? 0) > 4;
     if (scrolled) setPending(ids => new Set([...ids, ...posts.slice(0, firstKnown).map(item => item.id)]));
   }, [posts]);
 
@@ -127,8 +124,7 @@ function Headlines({ posts, empty }: { posts: NewsItem[]; empty: string }) {
     setPending(new Set());
     const list = region.current!;
     list.focus({ preventScroll: true });
-    if (matchMedia("(min-width: 1100px)").matches) list.scrollTop = 0;
-    else list.scrollIntoView({ block: "start" });
+    list.scrollTop = 0;
   }
 
   return <div className="wire-feed">

@@ -21,7 +21,7 @@ The dashboard and MCP use the same Alpaca configuration on the local URL and on 
 
 Connect a Streamable HTTP MCP client at `/mcp` on either URL.
 
-With permission to serve Kraken data through the dashboard and MCP, add `KRAKEN_MARKET_DATA=1` to the same file. This enables native BTC/USD, ETH/USD and SOL/USD spot charts. TradingView supplies the browser candles before that feed is configured. HYPE uses Hyperliquid spot in USDC and Tendies uses verified Uniswap swaps in WETH. [Kraken terms](https://www.kraken.com/legal/global-terms)
+With permission to serve Kraken data through the dashboard and MCP, add `KRAKEN_MARKET_DATA=1` to the same file. This enables native BTC/USD, ETH/USD and SOL/USD spot charts. When available, Hyperliquid supplies recent spot candles for the configured USDC pairs. The chart source details link to the external TradingView chart. HYPE uses Hyperliquid spot in USDC and Tendies uses verified Uniswap swaps in WETH. [Kraken terms](https://www.kraken.com/legal/global-terms)
 
 ## Verify the feeds
 
@@ -29,6 +29,6 @@ With permission to serve Kraken data through the dashboard and MCP, add `KRAKEN_
 - Call `get_quotes` with `{"ids":["NVDA","SPY","QQQ"]}`. Check the observation time. During the session the value can reflect the latest completed five-minute bar, with `intradayChange` measured against the previous close. The `change` field compares completed regular sessions.
 - With Alpaca News configured, check **Company news** and call `get_news` with `{"instrumentId":"NVDA","publisher":"alpaca"}`. Both use ticker-filtered headlines from Fiscal.ai and Benzinga when Alpaca returns them. SEC reports appear under **Company filings**. [Alpaca News API](https://docs.alpaca.markets/us/reference/news-3)
 
-Charts with open, high, low and close values can use candlesticks. SPY and QQQ default to a line of completed bar closes with candlesticks available. Spot gold uses the OANDA chart embedded from TradingView with date ranges below the plot. The published oil and Treasury series plot one observation per date.
+Charts with open, high, low and close values can use candlesticks. SPY and QQQ default to a line of completed bar closes with candlesticks available. Spot gold uses the same date controls as other markets for its Chainlink reference history and links to OANDA candlesticks on TradingView. The published oil and Treasury series plot one observation per date.
 
 See [Wire sources](WIRE-SOURCES.md) for preferred publishers and GDELT coverage.

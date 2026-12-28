@@ -196,7 +196,7 @@ kbd {
 .search-dialog::backdrop { background: light-dark(#191a1c22, #08080970); }
 @media (prefers-reduced-motion: no-preference) {
   :root, .bar, .instrument, .watchlist, .wire, .release-calendar { transition: background-color 250ms ease-out; }
-  .instrument-title, .chart-body:not(.external-chart-slot), .external-chart[data-ready="true"] {
+  .instrument-title, .chart-body {
     animation: reveal-market 160ms ease-out;
   }
   @keyframes reveal-market { from { opacity: .55; } }
@@ -433,6 +433,21 @@ main {
   gap: var(--surface-gap);
 }
 .sidebar > .panel { background: var(--section); flex: 1; }
+.watchlist, .sidebar, .wire, .wire-feed { min-height: 0; }
+.watchlist, .wire, .wire-feed { display: flex; flex-direction: column; }
+.wire, .wire-feed { flex: 1; overflow: hidden; }
+.wire > :not(.wire-feed) { flex-shrink: 0; }
+.watchlist-scroll, .official-posts {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-width: thin;
+}
+@media (max-width: 1099px) {
+  .watchlist, .sidebar { height: clamp(420px, calc(100dvh - 105px), 780px); }
+}
+
 .instrument { grid-area: chart; padding: 22px var(--gutter) 16px; background: var(--panel); }
 .instrument-no-feed { margin: 12px 0 0; color: var(--muted); font-size: 13px; }
 .watchlist { grid-area: watchlist; background: var(--section); }
@@ -484,9 +499,6 @@ main {
 .quote-meta { margin-top: 5px; color: var(--muted); font-size: 12px; line-height: 16px; }
 .quote-meta a { color: inherit; text-underline-offset: .18em; }
 .market-options { width: fit-content; max-width: 100%; margin-top: 9px; }
-.perpetual-stats { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 10px 0 0; font-size: 12px; }
-.perpetual-stats dt { color: var(--muted); }
-.perpetual-stats dd { margin: 2px 0 0; font-variant-numeric: tabular-nums; }
 
 .missing-comparison { color: var(--muted); text-decoration: none; }
 .watchlist-move-date { display: block; color: var(--muted); font-size: 0.75em; font-weight: 400; }
@@ -505,7 +517,6 @@ main {
   line-height: 16px;
   min-height: 16px;
 }
-.chart-provider { color: inherit; text-underline-offset: .18em; }
 .chart-viewport {
   display: grid;
   isolation: isolate;
@@ -934,8 +945,7 @@ tbody small { display: block; font-weight: 400; }
   .watchlist .watch-select small { white-space: normal; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
   .watchlist .trend { display: none; }
   .wire-update { top: 0; }
-  .sidebar .wire, .wire-feed { display: flex; flex-direction: column; min-height: 0; }
-  .watchlist-scroll, .official-posts, .instrument {
+  .instrument {
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior-y: contain;
@@ -952,7 +962,6 @@ tbody small { display: block; font-weight: 400; }
   .instrument .company-news { margin-top: 10px; padding-top: 8px; }
   .company-news li { padding-block: 3px; }
   .sidebar { --gutter: 16px; min-height: 0; }
-  .wire { display: flex; flex-direction: column; height: 100%; }
   .wire article { padding-block: 9px; }
 }
 @media (min-width: 1100px) {
@@ -1256,14 +1265,12 @@ tbody small { display: block; font-weight: 400; }
 
 .valuation-chart { margin-top: 16px; }
 .valuation-chart .chart-readout { color: var(--muted); }
-.valuation-chart .chart-readout a, .valuation .quote-meta a { color: inherit; text-underline-offset: .18em; }
+.valuation-chart .chart-readout a { color: inherit; text-underline-offset: .18em; }
 .fund-disclosure { padding-top: 10px; border-top: 1px solid var(--border); font-size: 12px; }
 .fund-disclosure > summary { color: var(--muted); cursor: pointer; }
 .private-history { margin-top: 8px; }
-.private-history-head { display: flex; align-items: center; justify-content: space-between; gap: 4px 10px; flex-wrap: wrap; padding-block: 4px; }
-.private-history-controls { display: flex; align-items: center; gap: 6px; margin-inline-start: auto; }
-.private-history-controls select { max-width: 180px; color: var(--muted); font-size: 12px; }
-.private-history-head h3 { font-size: 13px; font-weight: 580; }
+.private-history select { max-width: 180px; color: var(--muted); font-size: 12px; }
+.private-history h3 { font-size: 13px; font-weight: 580; }
 .fund-chart {
   max-width: 640px;
   margin: 20px 53px 38px 14px;
@@ -1320,34 +1327,6 @@ tbody small { display: block; font-weight: 400; }
 .fund-date[data-edge="end"] { right: 0; }
 .fund-records { display: flex; flex-wrap: wrap; gap: 12px 24px; margin: 0; padding: 8px 0 18px; list-style: none; }
 .fund-point time { color: var(--muted); white-space: nowrap; }
-.external-chart-slot { position: relative; background: var(--panel); }
-.chart-viewport[data-viewport="embedded"] {
-  grid-template-rows: none;
-}
-.chart-viewport[data-viewport="embedded"] .external-chart-slot {
-  height: var(--plot-height, clamp(184px, 23vw, 320px));
-}
-.chart-placeholder {
-  display: grid;
-  position: absolute;
-  inset: 0;
-  place-content: center;
-  background: var(--panel);
-  color: var(--muted);
-  font-size: 12px;
-}
-.external-chart {
-  display: block;
-  width: 100%;
-  height: 100%;
-  border: 0;
-  /* Match the embed document's color scheme so Chromium composites its transparent background. */
-  color-scheme: light;
-  background-color: transparent;
-}
-/* Cover the widget's 1px border at fractional device-pixel offsets. */
-.external-chart[data-trim-edge="true"] { clip-path: inset(2px); }
-.external-chart[data-ready="false"] { visibility: hidden; }
 
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
   @media not all and (prefers-reduced-transparency: reduce) {

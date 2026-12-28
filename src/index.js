@@ -71,7 +71,8 @@ async function collectPilotHistory(env) {
   if (!alpacaConfigured(env)) return;
   const series = Object.entries(listedIntervals);
   for (const [range, interval] of series) {
-    const results = await Promise.all(listedPilotIds.map(id => listedHistoryRequest(env, id, range, interval, { collect: true })));
+    const ids = range === "1W" ? alpacaEquityIds : listedPilotIds;
+    const results = await Promise.all(ids.map(id => listedHistoryRequest(env, id, range, interval, { collect: true })));
     if (results.some(response => !response.ok)) throw new Error("A listed history collector failed.");
   }
 }
@@ -250,7 +251,7 @@ async function marketHistory(request, context, params, env, readOnly = false) {
   }
   const resolution = providerEquity === "alpaca" && listedInterval(range, requested);
   if (env.MARKET_COLLECTOR && resolution) {
-    if (asOf === undefined && !listedPilotIds.includes(id)) {
+    if (asOf === undefined && resolution !== listedIntervals["1W"] && !listedPilotIds.includes(id)) {
       registerIngestion(context, env, { kind: "listed", id, range: "1M", interval: resolution,
         foreground: !readOnly && params.get("chart") === "1" });
     }
