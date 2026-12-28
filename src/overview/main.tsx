@@ -529,7 +529,7 @@ function Chart({ quote, external, perpetual, alpaca, onUnavailable, summary, sou
   const market = current?.perpetual;
   const reading = perpetual ? {
     amount: market?.quote ? number.format(market.quote.mark) : null,
-    unit: "USD mark",
+    unit: "USD",
     source: ["Hyperliquid perpetual", perpetual, current?.retainedAt || refreshFailed ? "Last known" : null]
       .filter(Boolean).join(" · "),
   } : summary;
