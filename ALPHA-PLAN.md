@@ -200,7 +200,7 @@ Place the text tabs **Markets** and **Alpha** directly after the Terminal wordma
 
 ### Default view
 
-The Alpha work area contains a primary ranked table and a contextual detail panel. At narrow widths the detail panel becomes a drill-down. Keep the primary navigation, search and return path stable. The default tab is **Accumulating**.
+The Alpha work area contains a primary ranked table and a contextual detail panel. At narrow widths the detail panel becomes a drill-down. Keep the primary navigation, search and return path stable. The launch pilot opens on **New**. Make **Accumulating** the default when the ranking is available.
 
 | Internal tab | Content |
 | --- | --- |

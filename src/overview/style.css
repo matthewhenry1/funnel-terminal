@@ -871,7 +871,7 @@ tbody small { display: block; font-weight: 400; }
   }
   .bar-inner { min-height: 52px; }
   .workspace { width: 100%; min-height: 0; padding-block: var(--surface-gap) 12px; }
-  main {
+  .workspace > main {
     display: grid;
     grid-template-rows: auto minmax(0, 1fr);
     height: 100%;
@@ -1395,12 +1395,13 @@ tbody small { display: block; font-weight: 400; }
   color: var(--ink);
 }
 .bar[data-view="alpha"] .reference-moves { display: none; }
-.alpha-workspace { max-width: 1440px; margin: 0 auto; padding: 20px var(--frame-inset) 40px; }
+.alpha-workspace { width: 100%; max-width: 1440px; min-height: 0; margin: 0 auto; padding: 20px var(--frame-inset) 40px; overflow-y: auto; }
 .alpha-heading { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; gap: 8px; }
 .alpha-heading h2, .alpha-detail h3 { margin: 0 0 6px; }
 .alpha-heading p { margin: 0; }
 .alpha-tabs { flex-wrap: wrap; }
-.alpha-columns { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: var(--surface-gap); }
+.alpha-coverage { margin: 12px 0; }
+.alpha-columns { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: start; gap: var(--surface-gap); }
 .alpha-launches, .alpha-detail {
   min-width: 0;
   padding: 12px;

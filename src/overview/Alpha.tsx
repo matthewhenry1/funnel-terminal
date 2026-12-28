@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-const tabs = ["Accumulating", "New", "Trending", "Wallets"] as const;
+const tabs = ["New", "Accumulating", "Trending", "Wallets"] as const;
 type Tab = typeof tabs[number];
 type Launch = {
   id: string; contract: string; protocol: string; deployer: string; launchedAt: number;
@@ -20,7 +20,7 @@ const examples: Record<Tab, { name: string; value: string; detail: string }> = {
 const short = (id: string) => id.slice(0, 8) + "…" + id.slice(-4);
 
 export function Alpha() {
-  const [tab, setTab] = useState<Tab>("Accumulating");
+  const [tab, setTab] = useState<Tab>("New");
   const [demo, setDemo] = useState(false);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [selected, setSelected] = useState<Launch | null>(null);
