@@ -29,6 +29,8 @@ The first walkthrough is **preview 100 USDG → place paper buy → preview sale
 
 Review the Trade walkthrough before connecting providers. For step 2, record 0x’s RWA access approval, rate limits and exact pair coverage. Its indicative price endpoint supplies paper observations. A later live pilot requires a firm quote for the specific taker. Track whether a paper fill used a synthetic fixture or a captured observation. Record assumptions and fees once, including when the route already reflects a fee. [0x RWA guide](https://docs.0x.org/rwa/rwa/guides/quickstart) · [0x supported chains](https://docs.0x.org/docs/introduction/supported-chains) · [Robinhood asset metadata](https://docs.robinhood.com/chain/stock-token-apis/)
 
+The development build exposes the first paper walkthrough. Its regular fixture buys 0.70091936 NVDA with 100 USDG, then sells the full position for 99.073231 USDG. The final simulated cash balance is 999.073231 USDG and both network fees are accounted for in the ETH balance. Use the fixture controls to test an expired preview or a missing exit. The production bundle excludes the fixture workspace.
+
 ## Shared execution contract
 
 Use exact-input swaps first. Represent amounts as integer strings in token base units. Identify each asset by network and contract, with a link to the issuer and underlying security. Record the share multiplier and when it was effective. Keep the quote currency, ETH network fees and any USD estimate separately attributed. Use UTC Unix milliseconds for application timestamps and preserve block or slot identifiers alongside them.

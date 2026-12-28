@@ -1,6 +1,6 @@
 import { usePanel } from "./PanelHandle.js";
 import type { ReactNode } from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { cloudflarePublishedClose, publishedCloseSource } from "../market/published-equity-close.js";
 import { equityChangeUnavailable, sessionCloseComparison, withSessionComparison } from "../market/equity-comparison.js";
@@ -813,9 +813,21 @@ function Appearance({ dark, onChange }: { dark: boolean; onChange: (value: "ligh
 }
 
 const refreshKey = "terminal-refresh-instrument";
+const paperViewKey = "terminal-paper-view";
+const paperTradeEnabled = import.meta.env.DEV;
+const PaperTrade = paperTradeEnabled ? lazy(() => import("./Trade.js").then(module => ({ default: module.Trade }))) : null;
+type TerminalView = "markets" | "alpha" | "trade";
 
 function App() {
-  const [view, setView] = useState<"markets" | "alpha">("markets");
+  const [view, setView] = useState<TerminalView>(() =>
+    paperTradeEnabled && sessionStorage.getItem(paperViewKey) === "trade" ? "trade" : "markets");
+  const [openedAlpha, setOpenedAlpha] = useState(false);
+  const [openedTrade, setOpenedTrade] = useState(view === "trade");
+  useEffect(() => {
+    if (!paperTradeEnabled) return;
+    if (view === "trade") sessionStorage.setItem(paperViewKey, "trade");
+    else sessionStorage.removeItem(paperViewKey);
+  }, [view]);
   const [instrument, setInstrument] = useState(() => {
     const saved = sessionStorage.getItem(refreshKey);
     return saved && [...instruments, tendies, ...privateCompanies].some(item => item.id === saved) ? saved : "SPY";
@@ -992,7 +1004,10 @@ function App() {
         </h1>
         <nav className="market-view-controls" aria-label="Terminal views">
           <button type="button" aria-current={view === "markets" ? "page" : undefined} onClick={() => setView("markets")}>Markets</button>
-          <button type="button" aria-current={view === "alpha" ? "page" : undefined} onClick={() => setView("alpha")}>Alpha</button>
+          <button type="button" aria-current={view === "alpha" ? "page" : undefined}
+            onClick={() => { setOpenedAlpha(true); setView("alpha"); }}>Alpha</button>
+          {paperTradeEnabled && <button type="button" aria-current={view === "trade" ? "page" : undefined}
+            onClick={() => { setOpenedTrade(true); setView("trade"); }}>Trade</button>}
         </nav>
       </div>
       <button type="button" className="search-trigger" id="open-search" aria-haspopup="dialog"
@@ -1006,7 +1021,13 @@ function App() {
     </div></header>
     {searchOpen && <TickerSearch instruments={quotes.filter(item => item.state !== "unconnected" || item.disclosure || benchmarks[item.id] || widgetSymbols[item.id])}
       onClose={closeSearch} onSelect={id => { setSearchOpen(false); focusInstrument(id); }}/> }
-    {view === "alpha" ? <Alpha/> : <div className="workspace">
+    {openedAlpha && <div style={{ display: "contents" }} hidden={view !== "alpha"}><Alpha/></div>}
+    {PaperTrade && openedTrade && <div style={{ display: "contents" }} hidden={view !== "trade"}>
+      <Suspense fallback={<main className="workspace"><p role="status">Loading paper trading…</p></main>}>
+        <PaperTrade underlying={quotes.find(item => item.id === "NVDA")} openUnderlying={() => focusInstrument("NVDA")}/>
+      </Suspense>
+    </div>}
+    <div className="workspace" hidden={view !== "markets"}>
       <nav id="terminal-navigation" className="navigation-rail" aria-label="Page navigation" onClick={event => {
         const link = event.target instanceof Element ? event.target.closest("a") : null;
         const id = link?.getAttribute("href")?.slice(1);
@@ -1138,7 +1159,7 @@ function App() {
           </aside>
         </div>
       </main>
-    </div>}
+    </div>
   </>;
 }
 

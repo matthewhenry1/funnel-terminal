@@ -1397,7 +1397,7 @@ tbody small { display: block; font-weight: 400; }
   color: var(--ink);
   box-shadow: inset 0 -2px var(--accent);
 }
-.bar[data-view="alpha"] .reference-moves { display: none; }
+.bar:is([data-view="alpha"], [data-view="trade"]) .reference-moves { display: none; }
 .alpha-workspace { width: 100%; min-height: 0; margin: 0 auto; padding-top: var(--surface-gap); padding-bottom: 24px; overflow-y: auto; }
 .alpha-tabs { flex-wrap: wrap; gap: 0; }
 .alpha-scope { color: var(--muted); font-size: 11px; text-align: right; }
@@ -1459,6 +1459,9 @@ tbody small { display: block; font-weight: 400; }
 }
 @media (max-width: 420px) {
   .market-view-controls button { padding-inline: 5px; }
+}
+@media (max-width: 360px) {
+  .terminal-navigation-group:has(.market-view-controls > :nth-child(3)) .terminal-refresh { font-size: 0; gap: 0; }
 }
 @media (min-width: 801px) and (max-width: 1020px) {
   .bar-inner { grid-template-columns: minmax(235px, 1fr) minmax(160px, 250px) 1fr; }

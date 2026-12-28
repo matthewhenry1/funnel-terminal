@@ -23,14 +23,14 @@ Combine Bloomberg’s information density with Apple’s restraint. Draw from Ap
 - Avoid oversized dashboard cards, heavy gradients and crypto-specific styling. Preserve visible keyboard focus, reduced-motion preferences and usable layouts on narrow screens.
 - Proposed frontend stack is React, TypeScript and Vite with Cloudflare Kumo primitives where helpful. Keep styling independent of provider and MCP code.
 
-### Four primary views
+### Research views
 
 1. **Overview** is the always-open page. Prioritize one large interactive chart and chronological newswire. Include a compact horizontal macro strip, dense sortable watchlist with sparklines, all four crypto assets and a short onchain discovery list.
 2. **Markets** uses one reusable instrument detail component across asset classes. Show the latest value and change, chart, timeframe controls, relevant statistics, related news, optional onchain activity, source and freshness.
 3. **Alpha** covers Robinhood Chain only and incorporates Discover. Provide Accumulating, New, Trending and Wallets views. Use the [Alpha plan](ALPHA-PLAN.md) for index coverage, wallet qualification, candidate rules and evaluation.
 4. **Wire** continuously presents headlines chronologically. Filter by Global, Markets, Geopolitics or Crypto. Link each headline to its original publication and related instruments to Markets. No generated summaries.
 
-Keep other interactions contextual. Do not add more primary destinations.
+Keep other research interactions contextual. The Trade tab is a separate post-MVP workspace. Its first walkthrough is local paper trading for one Robinhood Chain stock-token pair. Follow the review gates in the [Trade plan](docs/TRADE-PLAN.md).
 
 ## Market universe
 
