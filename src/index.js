@@ -7,6 +7,7 @@ import { queryMarketData } from "./market/sources.js";
 import { historyRanges } from "./market/history.js";
 import { instruments, liveSources, tendies } from "./market/instruments.js";
 import { handleMcpRequest } from "./mcp/server.js";
+import { alphaEventsInput, launchInput } from "./mcp/contracts.js";
 import { queryCompanyValuationHistory, queryCompanyValuations, queryFreshCompanyValuations } from "./market/company-valuations.js";
 import { collectHistory, equityProvider, marketCollectorName, shouldRetainHistory } from "./events/market-collector.js";
 import { loadSpotCandles, spotCandleSeries, spotInterval, spotProvider } from "./market/spot-candles.js";
@@ -14,6 +15,22 @@ import { listedInterval, listedIntervals, listedPilotIds, listedSeriesId } from 
 export { MarketCollector } from "./events/market-collector.js";
 export { NewsDiscoveryLog } from "./events/news-discovery-log.js";
 export { FilingLog } from "./events/filing-log.js";
+export { AlphaCollector } from "./events/alpha-collector.js";
+const instrumentUnits = new Map([...instruments, tendies].map(item => [item.id, item.unit]));
+
+async function alphaRead(env, path, args = {}) {
+  if (env.ALPHA_COLLECTOR) {
+    try {
+      const response = await env.ALPHA_COLLECTOR.getByName("robinhood:launches:v1").fetch("https://alpha/" + path,
+        { method: "POST", body: JSON.stringify(args) });
+      if (response.ok) return await response.json();
+    } catch {
+      // Existing market routes remain available if the Alpha collector fails.
+    }
+  }
+  return path === "events" ? { state: "unavailable", head: 0, earliestCursor: 0, nextCursor: args.after ?? 0, hasMore: false, events: [] } :
+    { chain: tendies.chain, state: "unavailable", launches: [], reason: "chain_launch_feed_not_connected" };
+}
 
 async function filingLog(env, path, body) {
   const log = env.FILING_LOG.getByName("sec-filings-v1");
@@ -121,6 +138,7 @@ async function marketData(request, context, env, readOnly = false) {
   if (!response.ok) return response;
   const data = await response.json();
   return Response.json({ ...data, alpacaNewsEnabled: alpacaNewsEnabled(env), krakenSpot: Boolean(spotProvider(env, "BTC")),
+    quotes: data.quotes.map(quote => quote.unit != null ? quote : { ...quote, unit: instrumentUnits.get(quote.id) }),
     wire: discovery ? mergeWire(data.wire, discovery) : data.wire });
 }
 
@@ -345,25 +363,33 @@ async function companyValuations(request, context, companyId, env, readOnly = fa
 
 export default {
   async scheduled(_controller, env) {
-    const [filings, ...other] = await Promise.allSettled([
-      env.FILING_LOG ? filingLog(env, "collect") : null,
-      env.NEWS_DISCOVERY ? articleDiscovery(env, true, true) : null,
-      ...(!env.MARKET_COLLECTOR ? [] : [
-        collector(env, marketCollectorName(env), "market?collect=1"),
-        collector(env, "official-wire", "wire?collect=1"),
-        collector(env, "macro-quotes-v2", "macro-quotes?collect=1"),
-        collector(env, "macro-releases-v2", "macro-releases?collect=1"),
-        collector(env, "company-valuations", "company-valuations?collect=1"),
-        collector(env, "tendies-trades", "tendies-candles?collect=1"),
-        collectPilotHistory(env),
-        collectRequestedData(env),
-      ]),
-    ]);
+    const tasks = {
+      filings: env.FILING_LOG ? filingLog(env, "collect") : null,
+      discovery: env.NEWS_DISCOVERY ? articleDiscovery(env, true, true) : null,
+      alpha: env.ALPHA_COLLECTOR ? env.ALPHA_COLLECTOR.getByName("robinhood:launches:v1")
+        .fetch("https://alpha/collect", { method: "POST" }) : null,
+      ...(!env.MARKET_COLLECTOR ? {} : {
+        market: collector(env, marketCollectorName(env), "market?collect=1"),
+        wire: collector(env, "official-wire", "wire?collect=1"),
+        macroQuotes: collector(env, "macro-quotes-v2", "macro-quotes?collect=1"),
+        macroReleases: collector(env, "macro-releases-v2", "macro-releases?collect=1"),
+        valuations: collector(env, "company-valuations", "company-valuations?collect=1"),
+        tendies: collector(env, "tendies-trades", "tendies-candles?collect=1"),
+        listedHistory: collectPilotHistory(env),
+        requestedData: collectRequestedData(env),
+      }),
+    };
+    const [filings, ...other] = await Promise.allSettled(Object.values(tasks));
     if (filings.status === "rejected" || filings.value?.coverage.some(source => source.state === "unavailable")) {
       throw new Error("An SEC issuer submissions request failed. See MCP filing coverage.");
     }
-    if (other.some(result => result.status === "rejected" || (result.value && !result.value.ok))) {
-      throw new Error("A scheduled market collector failed.");
+    const names = Object.keys(tasks).slice(1);
+    const failed = names.filter((_, index) => {
+      const result = other[index];
+      return result.status === "rejected" || result.value?.ok === false;
+    });
+    if (failed.length) {
+      throw new Error("Scheduled collectors failed (" + failed.join(", ") + ")");
     }
   },
   fetch: serve,
@@ -374,6 +400,8 @@ function serve(request, env = {}, context) {
   const { pathname, searchParams } = url;
   if (pathname === "/mcp") {
     return handleMcpRequest(request, {
+      alphaLaunches: args => alphaRead(env, "launches", args),
+      alphaEvents: env.ALPHA_COLLECTOR ? args => alphaRead(env, "events", args) : undefined,
       filingLog: env.FILING_LOG ? args => filingLog(env, "read", args) : undefined,
       marketData: async () => {
         const response = await marketData(request, context, env, true);
@@ -395,6 +423,17 @@ function serve(request, env = {}, context) {
       articleDiscovery: env.NEWS_DISCOVERY ? () => articleDiscovery(env) : undefined,
       companyNews: async id => (await companyNews(request, context, id, env, true)).json(),
     });
+  }
+  if (pathname === "/api/alpha/launches" || pathname === "/api/alpha/events") {
+    if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
+    const path = pathname.endsWith("/events") ? "events" : "launches";
+    const query = Object.fromEntries(searchParams);
+    for (const key of ["after", "limit", "since", "until"]) {
+      if (/^\d{1,16}$/.test(query[key] ?? "")) query[key] = Number(query[key]);
+    }
+    const parsed = (path === "events" ? alphaEventsInput : launchInput).safeParse(query);
+    if (!parsed.success) return Response.json({ error: "Invalid Alpha query" }, { status: 400 });
+    return alphaRead(env, path, parsed.data).then(data => Response.json(data, { headers: { "Cache-Control": "no-store" } }));
   }
   if (!["/", "/health", "/api/overview", "/api/market-data", "/api/history", "/api/company-valuations", "/api/company-news", "/api/news-discovery"].includes(pathname)) {
     return new Response("Not found", { status: 404 });

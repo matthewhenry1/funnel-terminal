@@ -96,7 +96,9 @@ export class ListedHistory {
     const oldestAsOf = latest ? Math.max(latest.firstCheckAt, now - retention) : null;
     const outsideRetention = asOf !== undefined && oldestAsOf !== null && asOf < oldestAsOf;
     const check = outsideRetention ? null : this.checkpoint(cutoff);
-    const window = listedWindow(range, interval, cutoff);
+    // Session boundaries and the SIP delay are minute-aligned. Keep the
+    // default window stable between browser and MCP reads within that minute.
+    const window = listedWindow(range, interval, asOf ?? Math.floor(now / minute) * minute);
     const from = Math.max(0, window.from);
     const to = Math.max(0, window.to);
     const expected = listedBarsInWindow(from, to, interval);

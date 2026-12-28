@@ -8,7 +8,6 @@ import { filingPage, filingReplayInput, filingSnapshotInput, filingsUri } from "
 
 const info = { name: "funnel-terminal", version: "0.1.0" };
 const jsonMimeType = "application/json";
-const noInput = z.strictObject({});
 const shortText = z.string().trim().min(1).max(120);
 const resourceMetadata = description => ({ description, mimeType: jsonMimeType });
 const publisherInput = z.strictObject({
@@ -94,8 +93,12 @@ function buildServer(services, era) {
     schemas.movers, query.movers);
   register("get_news", "Chronological permitted publisher reports. Filter by channel, publisher, source category, explicit instrument or Unix milliseconds. timeBasis controls publication, observation, or retrieval time. An equity instrument filter includes SEC filings and entitled Alpaca headlines.",
     publisherInput, schemas.wire, query.wire);
-  register("get_token_launches", "Report coverage for Robinhood Chain launches. A verified discovery feed is required.",
-    noInput, schemas.launches, query.launches);
+  register("get_token_launches", "Read the covered Robinhood Chain launch catalog with finalized transaction evidence.",
+    schemas.launchInput, schemas.launches, query.launches);
+  if (services.alphaEvents) {
+    register("get_alpha_events", "Replay retained Robinhood Chain launch events and corrections after a cursor.",
+      schemas.alphaEventsInput, schemas.alphaEvents, services.alphaEvents);
+  }
   register("get_token_activity", "Verified Robinhood Chain Tendies pool snapshot and history link, with explicit unavailable metrics.",
     z.strictObject({ id: z.literal("TENDIES").default("TENDIES") }), schemas.tokenActivity,
     ({ id }) => query.tokenActivity(id));
@@ -122,7 +125,7 @@ function buildServer(services, era) {
   server.registerResource("tendies-activity", resourceUris.activity, resourceMetadata("Verified Tendies pool and observation coverage"),
     async uri => resource(uri, await query.tokenActivity("TENDIES")));
   server.registerResource("token-launches", resourceUris.launches, resourceMetadata("Robinhood Chain launch feed coverage"),
-    async uri => resource(uri, query.launches()));
+    async uri => resource(uri, await query.launches({})));
   const quoteTemplate = new ResourceTemplate(resourceUris.quote("{id}"), { list: undefined });
   server.registerResource("instrument-quote", quoteTemplate, resourceMetadata("One instrument with source and timestamps"),
     async (uri, { id }) => resource(uri, await query.quotes([resourceInstrument(uri, id)])));

@@ -307,7 +307,8 @@ export function createQueries(services) {
         return [{ ...window, gainers, losers }];
       }) };
     },
-    launches: () => ({ chain: tendies.chain, state: "unavailable", launches: [], reason: "chain_launch_feed_not_connected" }),
+    launches: args => services.alphaLaunches?.(args) ??
+      ({ chain: tendies.chain, state: "unavailable", launches: [], reason: "chain_launch_feed_not_connected" }),
     tokenActivity: async (id) => {
       if (id !== tendies.id) throw new Error("Unsupported Robinhood Chain token: " + id);
       const [quote] = await readQuotes([id]);

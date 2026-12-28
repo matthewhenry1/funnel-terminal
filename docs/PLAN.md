@@ -14,6 +14,8 @@ See the [Overview redesign plan](OVERVIEW-REDESIGN.md) for visual changes and re
 
 The [Market data implementation plan](MARKET-DATA-IMPLEMENTATION.md) defines source selection by instrument type, shared collection and the work needed to meet the [Research MVP](RESEARCH-MVP.md) replay and coverage targets.
 
+The [Alpha plan](../ALPHA-PLAN.md) adds Robinhood Chain wallet and accumulation research to the discovery milestone. Listed-market research tests whether an agent can recover a filing and compare the equity's subsequent move with SPY. Alpha tests whether historical wallet outcomes improve candidate selection over ordinary accumulation, volume acceleration and new launches. Both require retained evidence as it was known at the time. Alpha uses onchain events, receipt attribution, compatible quote units and depth for its decisions.
+
 ## Configured data feeds
 
 Use the account's Alpaca entitlement for historical SIP bars for listed U.S. equities, SPY and QQQ. Request data at least 15 minutes behind the market and use completed daily bars for session comparisons. Keep the ETF identities separate from their benchmarks. Leave Massive out of the default setup. Its free end-of-day tier is worth revisiting if an entitlement test exposes a specific symbol or history gap that Alpaca cannot cover.
@@ -40,7 +42,7 @@ Design one coherent market session using clearly marked synthetic data. Show the
 | --- | --- |
 | Overview | Scan cross-market moves, select a chart subject and follow the wire without losing the watchlist. |
 | Markets | Search instruments, add or remove supported equities and inspect any asset through one detail view with chart ranges, statistics, source, freshness and applicable chain activity. Show publisher-supplied instrument associations when available. |
-| Discover | Switch between New, Trending and Accumulating on Robinhood Chain. Sort by age, market cap, liquidity, volume, price change and unique buyers. Inspect launches, winners, losers and volume acceleration. |
+| Alpha | Switch between Accumulating, New, Trending and Wallets on Robinhood Chain. Inspect launch records, activity, coverage and the evidence behind wallet or token rankings as those capabilities become available. |
 | Wire | Read a chronological timeline of approved sources. Filter by publisher and by Global, Markets, Geopolitics or Crypto when source metadata supports the filter. Read permitted publisher text in-app and use the original URL for attribution. |
 
 Use Apple Stocks, Apple Weather, macOS Control Center and Linear as references. Keep Bloomberg-like density with restrained typography, tabular figures, monochrome backgrounds, minimal borders and thin chart lines. Use Liquid Glass selectively for interactive surfaces and overlays. Use signs alongside restrained red and green. Avoid oversized cards and excessive gradients. The proposed frontend is React, TypeScript and Vite with Kumo primitives where useful.
@@ -120,7 +122,7 @@ Use shared service methods across UI and MCP. Accept explicit tracked IDs from c
 | 04 · MCP | Read-only tools are discoverable. Shared queries and resource subscriptions pass parity and reconnect tests. Label fixture-backed capabilities until their feeds are connected. |
 | 05 · Detail | Markets uses source-backed 1D, 1W and 1M history with clear coverage and a shared query. Details support statistics, watchlist changes and provenance. |
 | 06 · Wire | Approved reporting and official releases arrive in publication order with attribution, deterministic filters, corrected versions and licensed in-app fields. |
-| 07 · Discovery | Robinhood Chain events persist and replay. Document ranking windows, minimum liquidity, buyer counting and volume acceleration before enabling live rankings. |
+| 07 · Alpha | Robinhood Chain launches and activity persist and replay. Show wallet qualification and convergence only with attributable, sufficiently covered evidence. Measure the held-out results against the three baselines in the Alpha plan. |
 
 ## Source-first data milestone
 
@@ -206,4 +208,4 @@ Prefer **$0 per month** for feeds and hosting. Treat **$20 per month** as the ce
 
 ## Outside the MVP
 
-Defer market-wide screening, wallet intelligence, liquidation tracking, derivatives, prediction markets, social sentiment, fundamental analysis, advanced indicators, wallet creation, trading, custom authentication, generated news classification and summaries, AI agents and additional chains. Retain the onchain history needed for later analysis.
+Defer market-wide screening, cross-chain wallet intelligence, liquidation tracking, derivatives, prediction markets, social sentiment, fundamental analysis, advanced indicators, wallet creation, trading, custom authentication, generated news classification and summaries, AI agents and additional chains.

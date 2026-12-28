@@ -21,6 +21,8 @@ test("one Treasury fetch supplies the tenors and date-matched spreads", async t 
   const get = id => quotes.find(item => item.id === id);
   assert.equal(get("US5Y").change, -1);
   assert.equal(get("US10Y2Y").value, 17);
+  assert.equal(get("US10Y").unit, "%");
+  assert.equal(get("US10Y2Y").unit, "bp");
   assert.equal(get("US10Y2Y").observation.observedAt, Date.UTC(2026, 11, 23));
   assert.equal(get("US10Y3M").value, 58);
   assert.equal(get("US10Y3M").change, 1);

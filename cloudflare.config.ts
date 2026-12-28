@@ -12,12 +12,14 @@ export default defineConfig({
     env: {
       ASSETS: { type: "assets" },
       MARKET_COLLECTOR: bindings.durableObject({ worker: workerName, exportName: "MarketCollector" }),
+      ALPHA_COLLECTOR: bindings.durableObject({ worker: workerName, exportName: "AlphaCollector" }),
       NEWS_DISCOVERY: bindings.durableObject({ worker: workerName, exportName: "NewsDiscoveryLog" }),
       FILING_LOG: bindings.durableObject({ worker: workerName, exportName: "FilingLog" }),
     },
     exports: {
       FilingLog: exports.durableObject({ storage: "sqlite" }),
       MarketCollector: exports.durableObject({ storage: "sqlite" }),
+      AlphaCollector: exports.durableObject({ storage: "sqlite" }),
       NewsDiscoveryLog: exports.durableObject({ storage: "sqlite" }),
     },
     triggers: [triggers.scheduled({ schedule: "* * * * *" })],

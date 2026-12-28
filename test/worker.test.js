@@ -153,7 +153,7 @@ test("the public quote route prevents caching the shared Worker snapshot", async
   const first = await request("/api/market-data");
   assert.equal(first.headers.get("Cache-Control"), "private, no-store");
   assert.equal(first.headers.get("X-Market-Cache-Until"), null);
-  assert.deepEqual((await first.json()).quotes, [{ id: "SPY", value: 740 }]);
+  assert.deepEqual((await first.json()).quotes, [{ id: "SPY", value: 740, unit: "USD" }]);
   assert.equal(upstream.mock.callCount(), 0);
   now += 61_000;
   const second = await request("/api/market-data");

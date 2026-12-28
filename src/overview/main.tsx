@@ -15,6 +15,7 @@ import { HistoryPlot } from "./HistoryPlot.js";
 import { AssetMark } from "./AssetMark.js";
 import { Watchlist } from "./Watchlist.js";
 import { Wire } from "./Wire.js";
+import { Alpha } from "./Alpha.js";
 import type { MacroReleases } from "./ReleaseCalendar.js";
 import type { OfficialWire } from "./Wire.js";
 import "@fontsource-variable/inter";
@@ -814,6 +815,7 @@ function Appearance({ dark, onChange }: { dark: boolean; onChange: (value: "ligh
 const refreshKey = "terminal-refresh-instrument";
 
 function App() {
+  const [view, setView] = useState<"markets" | "alpha">("markets");
   const [instrument, setInstrument] = useState(() => {
     const saved = sessionStorage.getItem(refreshKey);
     return saved && [...instruments, tendies, ...privateCompanies].some(item => item.id === saved) ? saved : "SPY";
@@ -960,6 +962,7 @@ function App() {
   }, []);
 
   function focusInstrument(id: string) {
+    setView("markets");
     setInstrument(id);
     requestAnimationFrame(() => {
       const heading = document.getElementById("instrument-name");
@@ -980,12 +983,18 @@ function App() {
 
   const tracked = quotes.filter(item => item.group !== "macro");
   return <>
-    <header className="bar"><div className="bar-inner">
-      <h1>
-        <button type="button" className="terminal-refresh" aria-label="Refresh terminal" onClick={refreshOverview}>
-          <span className="terminal-logo" aria-hidden="true"/>terminal
-        </button>
-      </h1>
+    <header className="bar" data-view={view}><div className="bar-inner">
+      <div className="terminal-navigation-group">
+        <h1>
+          <button type="button" className="terminal-refresh" aria-label="Refresh terminal" onClick={refreshOverview}>
+            <span className="terminal-logo" aria-hidden="true"/>terminal
+          </button>
+        </h1>
+        <nav className="market-view-controls" aria-label="Terminal views">
+          <button type="button" aria-current={view === "markets" ? "page" : undefined} onClick={() => setView("markets")}>Markets</button>
+          <button type="button" aria-current={view === "alpha" ? "page" : undefined} onClick={() => setView("alpha")}>Alpha</button>
+        </nav>
+      </div>
       <button type="button" className="search-trigger" id="open-search" aria-haspopup="dialog"
         aria-keyshortcuts="Meta+K Control+K" aria-label="Find a ticker" onClick={() => setSearchOpen(true)}>
         <SearchIcon/><span>Find a ticker</span><kbd>{shortcut}K</kbd>
@@ -997,7 +1006,7 @@ function App() {
     </div></header>
     {searchOpen && <TickerSearch instruments={quotes.filter(item => item.state !== "unconnected" || item.disclosure || benchmarks[item.id] || widgetSymbols[item.id])}
       onClose={closeSearch} onSelect={id => { setSearchOpen(false); focusInstrument(id); }}/> }
-    <div className="workspace">
+    {view === "alpha" ? <Alpha/> : <div className="workspace">
       <nav id="terminal-navigation" className="navigation-rail" aria-label="Page navigation" onClick={event => {
         const link = event.target instanceof Element ? event.target.closest("a") : null;
         const id = link?.getAttribute("href")?.slice(1);
@@ -1129,7 +1138,7 @@ function App() {
           </aside>
         </div>
       </main>
-    </div>
+    </div>}
   </>;
 }
 

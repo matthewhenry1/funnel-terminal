@@ -49,7 +49,12 @@ export function snapshotEventBus(services, { pollMs = 60_000, lifetimeMs = 300_0
             return [[filingsUri, JSON.stringify([head, earliestCursor, coverage.map(({ instrumentId, state, gap }) =>
               [instrumentId, state, gap])])]];
           };
-          const results = await Promise.allSettled([resourceVersions(services), filingVersion()]);
+          const launchVersion = async () => {
+            if (!services.alphaLaunches) return [];
+            const { revision, state, reason, coverage } = await services.alphaLaunches({ limit: 1 });
+            return [[resourceUris.launches, JSON.stringify([revision, state, reason, coverage?.protocols])]];
+          };
+          const results = await Promise.allSettled([resourceVersions(services), filingVersion(), launchVersion()]);
           const versions = new Map(results.flatMap(result => result.status === "fulfilled" ? [...result.value] : []));
           if (!active) return;
           for (const [uri, version] of versions) {

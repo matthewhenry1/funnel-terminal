@@ -27,7 +27,7 @@ Combine Bloomberg’s information density with Apple’s restraint. Draw from Ap
 
 1. **Overview** is the always-open page. Prioritize one large interactive chart and chronological newswire. Include a compact horizontal macro strip, dense sortable watchlist with sparklines, all four crypto assets and a short onchain discovery list.
 2. **Markets** uses one reusable instrument detail component across asset classes. Show the latest value and change, chart, timeframe controls, relevant statistics, related news, optional onchain activity, source and freshness.
-3. **Discover** covers Robinhood Chain only. Provide New, Trending and Accumulating tabs. Support sorting by age, market cap, liquidity, volume, price change and unique buyers. Show launches, movers and volume acceleration. Define ranking windows and calculations before using real data.
+3. **Alpha** covers Robinhood Chain only and incorporates Discover. Provide Accumulating, New, Trending and Wallets views. Use the [Alpha plan](ALPHA-PLAN.md) for index coverage, wallet qualification, candidate rules and evaluation.
 4. **Wire** continuously presents headlines chronologically. Filter by Global, Markets, Geopolitics or Crypto. Link each headline to its original publication and related instruments to Markets. No generated summaries.
 
 Keep other interactions contextual. Do not add more primary destinations.
@@ -71,7 +71,7 @@ interface ObservationMetadata {
 }
 ```
 
-Preserve historical chain events needed for later wallet analysis. Defer wallet intelligence itself.
+Preserve historical chain events and their collection timestamps for Alpha wallet analysis. Start with attributable trades and reproducible evidence for covered Robinhood Chain tokens.
 
 ## MCP contract
 
@@ -117,9 +117,9 @@ Target $5–15 per month, subject to RPC volume and storage. These are integrati
 4. MCP server exposing those same services.
 5. Interactive charts and reusable instrument detail.
 6. Wire ingestion and presentation.
-7. Robinhood Chain collection and discovery.
+7. Robinhood Chain collection, discovery and Alpha wallet research.
 
-Defer market-wide screening, wallet intelligence, liquidation tracking, derivatives, prediction markets, social sentiment, fundamental analysis, advanced indicators, wallet creation, trading, custom authentication, AI agents and multichain discovery.
+Defer market-wide screening, cross-chain wallet intelligence, liquidation tracking, derivatives, prediction markets, social sentiment, fundamental analysis, advanced indicators, wallet creation, trading, custom authentication, AI agents and multichain discovery.
 
 ## Engineering workflow
 

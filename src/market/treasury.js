@@ -96,12 +96,13 @@ export async function treasuryQuotes(now = Date.now()) {
   if (rows.length < 30 && date.getUTCMonth() < 2) rows = [...await load(year - 1), ...rows];
   rows = rows.filter(([at]) => at <= now);
   return treasuryIds.map(id => {
+    const unit = Object.hasOwn(spreads, id) ? "bp" : "%";
     const points = curvePoints(rows, id).slice(-30);
     const latest = points.at(-1);
-    if (!latest) return { id, state: "unavailable", source, sourceUrl };
+    if (!latest) return { id, state: "unavailable", source, sourceUrl, unit };
     const previous = points.at(-2);
     const multiplier = Object.hasOwn(spreads, id) ? 1 : 100;
-    return { id, state: "available", source, sourceUrl, value: latest.value,
+    return { id, state: "available", source, sourceUrl, unit, value: latest.value,
       change: previous ? Math.round((latest.value - previous.value) * multiplier) : null,
       changeUnit: "bp", comparison: "Previous daily observation", points,
       comparisonWindow: previous ? { from: previous.at, to: latest.at } : null,

@@ -89,3 +89,9 @@ npm run build
 ```
 
 Return a before/after table by instrument showing source, observation date, change basis, comparison dates, weekly count, first and last point, and stale or retained state. Separate fixture results from live observations. List unresolved access requirements. Update SOURCES.md only for verified changes.
+
+## Listed research pilot local sample
+
+Run `node scripts/probe-research-mvp.mjs http://127.0.0.1:8791` after scheduled collection. The probe compares the same observations across HTTP and MCP and reports mismatches and freshness. Record the output for each acceptance window. For the cold-to-warm drill, run the probe before and after a scheduled tick.
+
+At 17:47 UTC on 28 December 2026, the local Worker returned 36 completed 5m, 52 completed 30m and 19 daily bars for each of NVDA, AAPL and SPY. All nine responses matched through HTTP and MCP, with zero missing expected bars. The probe identified a missing HTTP unit on retained Treasury quotes. After normalizing the unit, all five monitored quotes agreed and reported fresh data at the time of the sample. Independent source reconciliation and the ten-session acceptance window remain open.

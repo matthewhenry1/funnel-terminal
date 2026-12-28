@@ -126,9 +126,37 @@ export const movers = z.strictObject({
     gainers: z.array(quote), losers: z.array(quote),
   })),
 });
+const address = z.string().regex(/^0x[0-9a-f]{40}$/);
+const hash = z.string().regex(/^0x[0-9a-f]{64}$/);
+const launch = z.strictObject({
+  id: z.string(), contract: address, protocol: z.enum(["pons-v3", "pons-v2"]), emitter: address,
+  deployer: address, quoteAddress: address, curve: address.nullable(),
+  pool: z.strictObject({ manager: address, id: hash, hook: address }).nullable(),
+  launchedAt: epoch, receivedAt: epoch, backfill: z.boolean(), block: count, blockHash: hash, transaction: hash,
+  transactionIndex: count, logIndex: count, evidenceId: z.string(), sourceUrl: z.url(),
+  finality: z.literal("finalized"),
+});
+const alphaLimit = z.number().int().min(1).max(100).optional();
+export const launchInput = z.strictObject({
+  limit: alphaLimit, since: epoch.optional(), until: epoch.optional(), page: z.string().max(256).optional(),
+}).refine(({ since, until }) => since === undefined || until === undefined || since <= until, "since must be at or before until");
 export const launches = z.strictObject({
-  chain: z.literal("Robinhood Chain"), state: z.literal("unavailable"),
-  launches: z.tuple([]), reason: z.literal("chain_launch_feed_not_connected"),
+  chain: z.literal("Robinhood Chain"), state, launches: z.array(launch), reason: z.string(),
+  revision: count.optional(), nextPage: z.string().nullable().optional(),
+  coverage: z.strictObject({
+    protocols: z.array(z.string()), fromBlock: count.nullable(), throughBlock: count.nullable(),
+    fromAt: epoch.nullable(), throughAt: epoch.nullable(), lastSuccessAt: epoch.nullable(), finalized: z.literal(true),
+  }).optional(),
+});
+export const alphaEventsInput = z.strictObject({ after: count.optional(), limit: alphaLimit });
+export const alphaEvents = z.strictObject({
+  head: count, earliestCursor: count, nextCursor: count, hasMore: z.boolean(),
+  state: z.enum(["ok", "cursor_ahead", "cursor_expired", "unavailable"]),
+  events: z.array(z.discriminatedUnion("kind", [
+    z.strictObject({ cursor: count, kind: z.literal("token.launched"), block: count, receivedAt: epoch, evidence: launch }),
+    z.strictObject({ cursor: count, kind: z.literal("signal.corrected"), block: count, receivedAt: epoch,
+      evidence: z.strictObject({ id: z.string(), evidenceId: z.string(), originalCursor: count, reason: z.literal("block_reorganized") }) }),
+  ])),
 });
 export const tokenActivity = z.strictObject({
   chain: z.literal("Robinhood Chain"), token: instrumentSchema,
