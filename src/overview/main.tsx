@@ -463,6 +463,7 @@ const listedSymbols: Record<string, string> = {
   AAPL: "NASDAQ:AAPL", AMZN: "NASDAQ:AMZN", GOOGL: "NASDAQ:GOOGL", META: "NASDAQ:META",
   MSFT: "NASDAQ:MSFT", NVDA: "NASDAQ:NVDA", TSLA: "NASDAQ:TSLA", ANT: "NASDAQ:ANT", NET: "NYSE:NET",
 };
+const benchmarkSymbols: Record<string, string> = { SPX: "SP:SPX", NDX: "NASDAQ:NDX" };
 
 function TradingViewFrame({ src, dark, label }: { src: string; dark: boolean; label: string }) {
   const [ready, setReady] = useState(false);
@@ -483,7 +484,8 @@ function TradingViewFrame({ src, dark, label }: { src: string; dark: boolean; la
 function ListedChart({ quote, symbol, dark }: { quote: Quote; symbol: string; dark: boolean }) {
   const [reference, setReference] = useState(false);
   const [range, setRange] = useState<ChartRange>("1W");
-  const exchange = symbol.startsWith("NASDAQ:") ? "Nasdaq" : "NYSE";
+  const historyLabel = quote.group === "macro" ? "Index history" :
+    symbol.startsWith("NASDAQ:") ? "Nasdaq history" : "NYSE history";
   const widgetUrl = "https://www.tradingview.com/symbols/" + symbol.replace(":", "-") + "/";
   const options = {
     symbols: [[quote.name, symbol]],
@@ -500,7 +502,7 @@ function ListedChart({ quote, symbol, dark }: { quote: Quote; symbol: string; da
   const reportedClose = quote.source === publishedCloseSource;
   return <div className="chart">
     <div className="chart-toolbar">
-      <span className="chart-status">{exchange} history</span>
+      <span className="chart-status">{historyLabel}</span>
       <div className="chart-actions">
         <ChartRanges range={range} ranges={chartRanges} onSelect={next => next && setRange(next)}/>
         <ChartSource>
@@ -509,7 +511,7 @@ function ListedChart({ quote, symbol, dark }: { quote: Quote; symbol: string; da
           {quote.observation && <div><dt>Quote time</dt><dd>{quoteMetadata(quote)}</dd></div>}
           {quote.comparison && <div><dt>Comparison</dt><dd>{quote.comparison}</dd></div>}
           <div><dt>History</dt><dd><a href={widgetUrl}>TradingView</a></dd></div>
-          {!reportedClose && <div><dt>Chart view</dt><dd>
+          {quote.source && !reportedClose && <div><dt>Chart view</dt><dd>
             <button type="button" onClick={() => setReference(true)}>Reference history</button>
           </dd></div>}
         </ChartSource>
@@ -520,7 +522,7 @@ function ListedChart({ quote, symbol, dark }: { quote: Quote; symbol: string; da
         {quote.observation?.observedAt != null ? "Close · " + date.format(quote.observation.observedAt) : "Reported close"}
       </span></div>}
       <TradingViewFrame key={range + ":" + dark} dark={dark}
-        label={quote.name + " " + exchange + " price history on TradingView"}
+        label={quote.name + " price history on TradingView"}
         src={"https://www.tradingview-widget.com/embed-widget/symbol-overview/?locale=en#" +
           encodeURIComponent(JSON.stringify(options))}/>
       <div className="external-chart-credit"><a href={widgetUrl}>Chart by TradingView</a></div>
@@ -625,6 +627,7 @@ function App() {
       state: source ? (live ? "unavailable" : "loading") : "unconnected", ...result };
   });
   const quote = quotes.find(item => item.id === instrument)!;
+  const chartSymbol = benchmarkSymbols[quote.id] ?? listedSymbols[quote.id];
   const detailQuote = quote.change === null && quote.referenceChange ? {
     ...quote, change: quote.referenceChange.value, comparison: quote.referenceChange.comparison,
   } : quote;
@@ -761,7 +764,7 @@ function App() {
         <Appearance dark={dark} onChange={setTheme}/>
       </div>
     </div></header>
-    {searchOpen && <TickerSearch instruments={quotes.filter(item => item.state !== "unconnected" || item.disclosure)}
+    {searchOpen && <TickerSearch instruments={quotes.filter(item => item.state !== "unconnected" || item.disclosure || benchmarkSymbols[item.id])}
       onClose={closeSearch} onSelect={id => { setSearchOpen(false); focusInstrument(id); }}/> }
     <div className={sidebarOpen ? "workspace" : "workspace watchlist-below"}>
       <nav id="terminal-navigation" className="navigation-rail" aria-label="Page navigation">
@@ -777,12 +780,16 @@ function App() {
       </nav>
       <main>
         <section aria-label="Macro markets" className="macro">
-          {quotes.filter(item => item.group === "macro" && item.state !== "unconnected").map(item =>
-            <button key={item.id} aria-pressed={instrument === item.id} onClick={() => setInstrument(item.id)}>
+          {quotes.filter(item => item.group === "macro" && (item.state !== "unconnected" || benchmarkSymbols[item.id])).map(item =>
+            <button key={item.id} aria-pressed={instrument === item.id} onClick={() => setInstrument(item.id)}
+              title={benchmarkSymbols[item.id] && item.value === null ? "Open chart · Index quote unavailable" : undefined}>
               <span className="macro-label muted"><span>{item.name}</span><b>{item.id}</b></span>
-              <strong>{value(item)} {item.value !== null && item.unit !== "%" && <small>{item.unit}</small>}</strong>
-              <span className="macro-meta"><Change quote={item}/>
-                <small>{quoteMetadata(item, true)}</small></span>
+              {benchmarkSymbols[item.id] && item.value === null ?
+                <small className="macro-meta">View chart</small> : <>
+                <strong>{value(item)} {item.value !== null && item.unit !== "%" && <small>{item.unit}</small>}</strong>
+                <span className="macro-meta"><Change quote={item}/>
+                  <small>{quoteMetadata(item, true)}</small></span>
+              </>}
             </button>)}
         </section>
         <div className="dashboard">
@@ -827,18 +834,18 @@ function App() {
                 <h3>Private share pricing</h3>
                 {disclosure.pricingSources.map(source => <a key={source.url} href={source.url}>{source.name}</a>)}
               </div>}
-            </div> : quote.state === "unconnected" ? <p className="instrument-no-feed" role="status">
+            </div> : quote.state === "unconnected" && !chartSymbol ? <p className="instrument-no-feed" role="status">
               Price and chart feed unavailable.
             </p> : <>
-            <div className="quote"><strong>{value(quote)}</strong>{quote.unit !== "%" && <span>{quote.unit}</span>}
+            {quote.value !== null && <div className="quote"><strong>{value(quote)}</strong>{quote.unit !== "%" && <span>{quote.unit}</span>}
               {quote.value !== null && detailQuote.change !== null && <span className="quote-change"><Change quote={detailQuote}/>
                 {detailQuote.comparison && <small>{detailQuote.comparison}</small>}</span>}
-            </div>
+            </div>}
             <p className="quote-meta">
-              {quoteMetadata(quote)}
+              {benchmarkSymbols[quote.id] && quote.value === null ? "Index quote unavailable" : quoteMetadata(quote)}
             </p>
-            {listedSymbols[quote.id] && quote.source !== "Massive"
-              ? <ListedChart quote={quote} symbol={listedSymbols[quote.id]} dark={dark}/>
+            {chartSymbol && quote.source !== "Massive"
+              ? <ListedChart quote={quote} symbol={chartSymbol} dark={dark}/>
               : <Chart quote={quote}/>}
             {quote.id === tendies.id && <details className="token-details">
               <summary>Pool details · {tendies.chain}</summary>
@@ -855,8 +862,10 @@ function App() {
             </>}
             {hasCompanyNews(quote.id) && <CompanyNews id={quote.id}/>}
           </section>
-          <Watchlist items={tracked} selectedId={instrument} compareChange={compareChange}
+          <Watchlist items={tracked} selectedId={instrument}
             onSelect={(id, moveFocus) => moveFocus || !sidebarOpen ? focusInstrument(id) : setInstrument(id)}
+            sortValue={(item, column) => column === "change" ? item.change :
+              item.shareMark?.sharePriceUsd ?? item.disclosure?.valuationUsd ?? item.value}
             renderPrice={item => item.shareMark ? number.format(item.shareMark.sharePriceUsd) :
               item.disclosure ? valuationLabel(item.disclosure.valuationUsd) : value(item)}
             renderChange={item => <WatchlistChange quote={item}/>}

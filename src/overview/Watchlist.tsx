@@ -3,7 +3,9 @@ import type { PointerEvent, ReactNode } from "react";
 import { AssetMark } from "./AssetMark.js";
 
 type Instrument = { id: string; name: string; group: string };
-type Sort = "manual" | "symbol" | "change";
+type NumericSort = "value" | "change";
+type Sort = "manual" | "symbol" | NumericSort;
+type Direction = "ascending" | "descending";
 type InstrumentType = "all" | "equity" | "crypto" | "private";
 type Drag = { id: string; pointerId: number; startY: number; y: number; active: boolean };
 const orderKey = "terminal-watchlist-order";
@@ -17,16 +19,17 @@ function readOrder(): string[] {
   }
 }
 
-export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, compareChange, renderPrice, renderChange, renderTrend }: {
+export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, sortValue, renderPrice, renderChange, renderTrend }: {
   items: T[];
   selectedId: string;
   onSelect: (id: string, moveFocus: boolean) => void;
-  compareChange: (a: T, b: T) => number;
+  sortValue: (item: T, column: NumericSort) => number | null;
   renderPrice: (item: T) => ReactNode;
   renderChange: (item: T) => ReactNode;
   renderTrend: (item: T) => ReactNode;
 }) {
   const [sort, setSort] = useState<Sort>("manual");
+  const [direction, setDirection] = useState<Direction>("descending");
   const [type, setType] = useState<InstrumentType>("all");
   const [order, setOrder] = useState(readOrder);
   const [activeDrag, setActiveDrag] = useState<{ id: string; index: number } | null>(null);
@@ -40,7 +43,14 @@ export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, c
   const positions = new Map(order.map((id, index) => [id, index]));
   const ordered = [...items];
   if (sort === "symbol") ordered.sort((a, b) => a.id.localeCompare(b.id));
-  else if (sort === "change") ordered.sort(compareChange);
+  else if (sort === "change" || sort === "value") {
+    ordered.sort((a, b) => {
+      const left = sortValue(a, sort);
+      const right = sortValue(b, sort);
+      if (left === null || right === null) return Number(left === null) - Number(right === null);
+      return direction === "ascending" ? left - right : right - left;
+    });
+  }
   else ordered.sort((a, b) => (positions.get(a.id) ?? Infinity) - (positions.get(b.id) ?? Infinity));
   const rows = type === "all" ? ordered : ordered.filter(item => item.group === type);
 
@@ -124,6 +134,30 @@ export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, c
 
   useEffect(() => () => cancelAnimationFrame(frame.current), []);
 
+  function selectSort(column: Sort, nextDirection: Direction = "descending") {
+    finishDrag();
+    setMoveMenu(null);
+    setSort(column);
+    setDirection(nextDirection);
+    scrollArea.current?.scrollTo(0, 0);
+  }
+
+  function sortHeader(column: NumericSort, label: string) {
+    const active = sort === column ? direction : undefined;
+    const next = active === "descending" ? "ascending" : "descending";
+    return <th scope="col" aria-sort={active}
+      title={column === "change" ? "Listed stocks use completed regular-session closes. Crypto uses its stated comparison period." : undefined}>
+      <button type="button" className="watch-sort" onClick={() => selectSort(column, next)}>
+        {label}
+        <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor"
+          strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d={active === "ascending" ? "M2 6.5l3-3 3 3" :
+            active === "descending" ? "M2 3.5l3 3 3-3" : "M2.5 3.5 5 1l2.5 2.5m-5 3L5 9l2.5-2.5"}/>
+        </svg>
+      </button>
+    </th>;
+  }
+
   const otherRows = activeDrag ? rows.filter(row => row.id !== activeDrag.id) : [];
   const beforeId = activeDrag && otherRows[activeDrag.index]?.id;
   const afterId = activeDrag && !beforeId && otherRows.at(-1)?.id;
@@ -143,13 +177,9 @@ export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, c
           <option value="crypto">Crypto</option>
           <option value="private">Private</option>
         </select>
-        <select aria-label="Sort" value={sort} onChange={event => {
-          finishDrag();
-          setMoveMenu(null);
-          setSort(event.target.value as Sort);
-          scrollArea.current?.scrollTo(0, 0);
-        }}>
-          <option value="manual">Custom order</option><option value="symbol">Symbol</option><option value="change">Change</option>
+        <select aria-label="Sort" value={sort} onChange={event => selectSort(event.target.value as Sort)}>
+          <option value="manual">Custom order</option><option value="symbol">Symbol</option>
+          <option value="value">Value</option><option value="change">Change</option>
         </select>
       </div>
     </div>
@@ -157,9 +187,9 @@ export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, c
     <p className="visually-hidden" role="status" aria-live="polite">{announcement}</p>
     <div className="watchlist-scroll" ref={scrollArea}>
     <table><thead><tr>
-      <th scope="col">Instrument</th><th scope="col">Value (USD)</th>
-      <th scope="col" aria-sort={sort === "change" ? "descending" : undefined}
-        title="Listed stocks use completed regular-session closes. Crypto uses its stated comparison period.">Change</th>
+      <th scope="col" aria-label="Instrument"/>
+      {sortHeader("value", "Value (USD)")}
+      {sortHeader("change", "Change")}
       <th scope="col" className="trend">7D trend</th>
     </tr></thead>
       <tbody ref={body}>{rows.map((item, index) => <tr key={item.id} data-instrument={item.id}
