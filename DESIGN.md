@@ -36,6 +36,8 @@ Check composited surfaces at 4.5:1 for small text and 3:1 for meaningful graphic
 
 On wider desktops, Movers shows the largest gain and loss among tracked non-stale percentage changes measured against each instrument’s previous oracle update. Each ticker opens its chart.
 
+The watchlist's seven-day charts use weekly history from the same endpoint as the instrument detail. Keep the horizontal scale fixed, leave gaps at the ends of the observed interval and show a dash when there is insufficient coverage. The tooltip identifies the source, unit and observed dates.
+
 The MVP desktop layout puts the market strip directly below the header, with Watchlist on the left, the selected instrument in the center, and Wire on the right. Keep the three columns visible within the desktop viewport. Let each panel scroll when its content exceeds the available height. Give the chart room to grow on taller displays while keeping the market strip to one row.
 
 Use Command or Ctrl + K to search by ticker or name, arrows and Enter to select, and Escape to close. At 1100px and above, Command or Ctrl + B moves the watchlist below the chart or restores it to the left and preserves that choice across visits. Put the matching expand control at the top right of the instrument panel and keep the appearance menu at the right edge of the header. At 800px and below, a floating glass dock tracks the current section and jumps to Chart, Watchlist, or Wire. Keep one continuous scroll surface and leave space below the last headline for the dock. Intermediate widths keep the chart above the watchlist alongside Wire.

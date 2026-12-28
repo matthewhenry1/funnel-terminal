@@ -385,18 +385,71 @@ function Chart({ quote, showListedHistory }: { quote: Quote; showListedHistory?:
 }
 
 function Sparkline({ quote }: { quote: Quote }) {
-  const observedAt = quote.observation?.observedAt;
-  if (observedAt == null || quote.unit !== "USD" || quote.id === tendies.id) return null;
-  const points = quote.points.filter(point => point.at >= observedAt - 7 * 86_400_000 && point.at <= observedAt);
-  if (points.length < 3 || points.at(-1)?.at !== observedAt) return null;
+  const day = 86_400_000;
+  const slot = useRef<HTMLSpanElement>(null);
+  const [visible, setVisible] = useState(false);
+  const [history, setHistory] = useState<History | null>(null);
+  const id = quote.id;
+  const unit = id === tendies.id ? "WETH" : quote.unit;
+  const supported = !quote.disclosure && quote.state === "available";
+
+  useEffect(() => {
+    if (!supported || !slot.current) return;
+    const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting));
+    observer.observe(slot.current);
+    return () => observer.disconnect();
+  }, [supported]);
+
+  useEffect(() => {
+    if (!supported || !visible) return;
+    const controller = new AbortController();
+    const cached = savedHistory(id, "1W", unit);
+    if (cached) setHistory(cached);
+    async function refresh() {
+      if (document.hidden) return;
+      try {
+        const params = new URLSearchParams({ id, range: "1W" });
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]);
+        const response = await fetch("/api/history?" + params, { signal });
+        if (!response.ok) return;
+        const result: History = await response.json();
+        if (controller.signal.aborted || result.id !== id || result.range !== "1W" || result.unit !== unit ||
+            !Number.isFinite(result.coverage?.requestedTo) || !Array.isArray(result.points) || !result.points.length) return;
+        setHistory(result);
+      } catch {
+        // Keep the last usable series until its observations fall outside the window.
+      }
+    }
+    // Stagger visible rows so the miniature charts leave room for the main chart to load.
+    const initial = window.setTimeout(refresh, (1 + instruments.findIndex(item => item.id === id)) * 180);
+    const interval = window.setInterval(refresh, 15 * 60_000);
+    return () => {
+      controller.abort();
+      window.clearTimeout(initial);
+      window.clearInterval(interval);
+    };
+  }, [id, supported, unit, visible]);
+
+  const end = Date.now();
+  const start = end - 7 * day;
+  const points = history?.points.filter(point => Number.isFinite(point?.value) && point.at >= start && point.at <= end)
+    .toSorted((a, b) => a.at - b.at) ?? [];
+  const first = points[0];
+  const last = points.at(-1);
+  const enoughHistory = first && last && points.length >= 3 && last.at - first.at >= 4 * day && end - last.at <= 4 * day;
   const prices = points.map(point => point.value);
   const low = Math.min(...prices);
-  const span = Math.max(...prices) - low || 1;
-  const windowStart = observedAt - 7 * 86_400_000;
-  return <svg className="muted" viewBox="0 0 56 20" width="56" height="20" role="img" aria-label="Reference observations within seven days of the latest quote">
-    <polyline className="trace" points={points.map(point =>
-      (1 + 54 * (point.at - windowStart) / (observedAt - windowStart)) + "," + (18 - 16 * (point.value - low) / span)).join(" ")}/>
-  </svg>;
+  const span = Math.max(...prices) - low;
+  const x = (at: number) => 2 + 52 * (at - start) / (7 * day);
+  const y = (value: number) => span > 0 ? 17 - 14 * (value - low) / span : 10;
+  const label = enoughHistory ? [history?.source, unit, shortDate.format(first.at) + " to " + shortDate.format(last.at)]
+    .filter(Boolean).join(" · ") : "Insufficient seven-day history";
+  return <span className="trend-slot" ref={slot} title={label}>
+    {enoughHistory ? <svg viewBox="0 0 56 20" width="56" height="20" role="img" aria-label={label}>
+      <polyline className="trace" points={points.map(point => x(point.at) + "," + y(point.value)).join(" ")}/>
+      <circle cx={x(last.at)} cy={y(last.value)} r="1.2" fill="currentColor"/>
+    </svg> : <span aria-label={label}>—</span>}
+  </span>;
 }
 
 const widgetPeriods = { "1D": "1d|1", "1W": "1w|15", "1M": "1m|30", ALL: "all|1M" };
@@ -697,7 +750,7 @@ function App() {
   const tracked = quotes.filter(item => item.group !== "macro");
   return <>
     <header className="bar"><div className="bar-inner">
-      <h1>terminal</h1>
+      <h1><span className="terminal-logo" aria-hidden="true"/>terminal</h1>
       <button type="button" className="search-trigger" id="open-search" aria-haspopup="dialog"
         aria-keyshortcuts="Meta+K Control+K" aria-label="Find a ticker" onClick={() => setSearchOpen(true)}>
         <SearchIcon/><span>Find a ticker</span><kbd>{shortcut}K</kbd>

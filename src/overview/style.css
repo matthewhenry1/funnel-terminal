@@ -75,12 +75,28 @@ small { color: var(--muted); font-size: 11px; }
 }
 .bar h1 {
   display: flex;
-  align-items: baseline;
+  align-items: center;
+  gap: 8px;
   justify-self: start;
   font-size: 18px;
   font-weight: 620;
   letter-spacing: -.045em;
   line-height: 1.2;
+}
+.terminal-logo {
+  display: block;
+  flex: none;
+  width: 17px;
+  height: 23px;
+  background: center / contain no-repeat url("/marks/tomahawk-refined-black.svg");
+}
+:root[data-theme="dark"] .terminal-logo {
+  background-image: url("/marks/tomahawk-refined-white.svg");
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .terminal-logo {
+    background-image: url("/marks/tomahawk-refined-white.svg");
+  }
 }
 .navigation-rail {
   border-radius: 999px;
@@ -598,7 +614,9 @@ tbody small { display: block; font-weight: 400; }
 .watchlist .watch-select[aria-pressed="true"] { background: transparent; color: var(--ink); }
 .selected { background: var(--soft); }
 .selected > th { box-shadow: inset 2px 0 var(--accent); }
-.trend svg { display: block; margin-inline-start: auto; }
+.trend-slot { display: grid; place-items: center; min-height: 20px; color: var(--muted); }
+.trend-slot svg { display: block; max-width: 100%; }
+.trend-slot .trace { stroke-linecap: round; stroke-linejoin: round; }
 
 @media (min-width: 1100px) {
   #root {
