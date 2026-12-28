@@ -14,7 +14,8 @@ export function usePanel(panel: Panel) {
   const name = left ? "Watchlist" : "Wire";
   const direction = left ? 1 : -1;
   const drag = useRef<{ x: number; width: number; moved: boolean } | null>(null);
-  const min = left ? 248 : 260;
+  const min = left ? 58 : 260;
+  const collapseThreshold = left ? 26 : 200;
 
   useLayoutEffect(() => {
     localStorage.setItem(key + "-closed", String(closed));
@@ -22,7 +23,7 @@ export function usePanel(panel: Panel) {
   }, [key, closed, width]);
 
   function resize(px: number) {
-    if (px < min - 60) {
+    if (px < collapseThreshold) {
       setClosed(true);
       return;
     }
@@ -43,7 +44,7 @@ export function usePanel(panel: Panel) {
     onPointerDown={event => {
       if (event.button !== 0 || !event.isPrimary) return;
       event.currentTarget.setPointerCapture(event.pointerId);
-      drag.current = { x: event.clientX, width: closed ? min - 72 : currentWidth(), moved: false };
+      drag.current = { x: event.clientX, width: closed ? collapseThreshold - 12 : currentWidth(), moved: false };
     }}
     onPointerMove={event => {
       const start = drag.current;

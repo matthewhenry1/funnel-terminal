@@ -1,12 +1,15 @@
 import { massiveEnabled, massiveEquityIds, queryMassiveCandles } from "./market/massive-equities.js";
-import { queryDiscoveryNews } from "./market/news-discovery.js";
+import { discoverySnapshot, queryDiscoveryNews } from "./market/news-discovery.js";
 import { hasCompanyNews, queryCompanyNews } from "./market/company-news.js";
 import { queryOverview } from "./overview/fixtures.js";
 import { queryMarketData } from "./market/sources.js";
-import { historyRanges, queryMarketHistory } from "./market/history.js";
+import { historyRanges } from "./market/history.js";
 import { liveSources } from "./market/instruments.js";
 import { handleMcpRequest } from "./mcp/server.js";
 import { queryFreshCompanyValuations } from "./market/company-valuations.js";
+import { collectHistory, shouldRetainHistory } from "./events/market-collector.js";
+export { MarketCollector } from "./events/market-collector.js";
+export { NewsDiscoveryLog } from "./events/news-discovery-log.js";
 export { FilingLog } from "./events/filing-log.js";
 
 async function filingLog(env, path, body) {
@@ -18,8 +21,12 @@ async function filingLog(env, path, body) {
   return response.json();
 }
 
+function collector(env, name, path) {
+  return env.MARKET_COLLECTOR.getByName(name).fetch("https://market-collector/" + path);
+}
+
 function marketDataKey(request, env) {
-  return new Request(new URL("/internal-cache/market-v20/" + massiveEnabled(env), request.url));
+  return new Request(new URL("/internal-cache/market-v21/" + massiveEnabled(env), request.url));
 }
 
 async function readMarketCache(cache, key) {
@@ -28,12 +35,13 @@ async function readMarketCache(cache, key) {
 }
 
 async function marketData(request, context, env) {
+  if (env?.MARKET_COLLECTOR) return collector(env, "market:" + massiveEnabled(env), "market");
   const cache = globalThis.caches?.default;
   const key = marketDataKey(request, env);
   const cached = await readMarketCache(cache, key);
   if (cached) return cached;
 
-  const data = await queryMarketData(env?.MASSIVE_API_KEY);
+  const data = { ...await queryMarketData(env?.MASSIVE_API_KEY), equityHistoryEnabled: massiveEnabled(env) };
   const upstreamFailure = data.wire.state === "unavailable" ||
     data.quotes.some(quote => quote.state === "unavailable");
   const partialTendies = data.quotes.some(quote => quote.id === "TENDIES" &&
@@ -57,28 +65,24 @@ async function marketHistory(request, context, params, env) {
     return Response.json({ error: "A supported instrument and a range of 1D, 1W, 1M, or ALL are required" }, { status: 400 });
   }
 
+  if (env?.MARKET_COLLECTOR) {
+    const interval = providerEquity && ["1m", "5m", "30m", "1h", "1d", "1mo"].includes(params.get("interval"))
+      ? params.get("interval") : null;
+    const group = [id, range, interval ?? "default", providerEquity].join(":");
+    const query = new URLSearchParams({ id, range });
+    if (interval) query.set("interval", interval);
+    return collector(env, "history:" + group, "history?" + query);
+  }
+
   const cache = globalThis.caches?.default;
-  const key = new Request(new URL(`/api/history?id=${id}&range=${range}&schema=7&equities=${providerEquity}`, request.url));
+  const key = new Request(new URL(`/api/history?id=${id}&range=${range}&schema=8&equities=${providerEquity}`, request.url));
   const cached = await cache?.match(key).catch(() => undefined);
   const saved = cached ? await cached.json() : null;
 
   async function refresh() {
-    const series = providerEquity ? await queryMassiveCandles(id, range, env.MASSIVE_API_KEY).catch(() => null) : null;
-    let history;
-    if (series?.candles.length) {
-      history = { ...series, kind: "candles", points: series.candles.map(bar => ({ at: bar.at, value: bar.close })) };
-    } else {
-      const snapshot = liveSources[id]?.startsWith("Chainlink")
-        ? await readMarketCache(cache, marketDataKey(request, env)).then(response => response?.json()).catch(() => undefined)
-        : undefined;
-      const anchor = snapshot?.quotes?.find(quote =>
-        quote.id === id && quote.state === "available" && quote.reference?.roundId);
-      history = await queryMarketHistory(id, range, anchor);
-    }
-    // Keep the saved series when the provider returns fewer observations without advancing it.
-    if (saved && (history.retainedAt || !history.points.length ||
-        (history.coverage.observedTo <= saved.history.coverage.observedTo &&
-         history.points.length < saved.history.points.length))) return history;
+    const history = await collectHistory(id, range, env, async () =>
+      (await readMarketCache(cache, marketDataKey(request, env)))?.json());
+    if (shouldRetainHistory(saved?.history, history)) return history;
     if (cache && context && history.points.length && !history.retainedAt) {
       await cache.put(key, Response.json({ history, savedAt: Date.now() }, {
         headers: { "Cache-Control": "public, max-age=604800" },
@@ -106,9 +110,10 @@ async function marketHistory(request, context, params, env) {
   } });
 }
 
-async function companyNews(request, context, id) {
+async function companyNews(request, context, id, env) {
   if (!hasCompanyNews(id)) return Response.json({ error: "Unsupported company" }, { status: 400 });
   const cache = globalThis.caches?.default;
+  if (env?.MARKET_COLLECTOR) return collector(env, "company-news:" + id, "company-news?id=" + id);
   const key = new Request(new URL("/api/company-news?id=" + id, request.url));
   const cached = await cache?.match(key).catch(() => undefined);
   if (cached) return cached;
@@ -120,23 +125,33 @@ async function companyNews(request, context, id) {
   return response;
 }
 
-async function discoveryNews(request, context) {
-  const cache = globalThis.caches?.default;
-  const key = new Request(new URL("/api/news-discovery?schema=1", request.url));
-  const cached = await cache?.match(key).catch(() => undefined);
-  if (cached) return cached;
-  const data = await queryDiscoveryNews();
-  const response = Response.json(data, { headers: {
-    "Cache-Control": `public, max-age=${data.state === "available" ? 300 : 60}`,
-  } });
-  if (cache && context) context.waitUntil(cache.put(key, response.clone()));
-  return response;
+async function discoveryNews(env, collect = false) {
+  let data;
+  try {
+    if (env?.NEWS_DISCOVERY) {
+      const response = await env.NEWS_DISCOVERY.getByName("ap-reuters").fetch(collect ? "https://news-discovery/collect" : "https://news-discovery/snapshot");
+      if (!response.ok) throw new Error("Discovery snapshot unavailable");
+      data = await response.json();
+    } else {
+      data = await queryDiscoveryNews();
+    }
+  } catch {
+    data = discoverySnapshot([], null, false);
+  }
+  return Response.json(data, { headers: { "Cache-Control": "public, max-age=60" } });
 }
 
-async function companyValuations(request, context, companyId) {
+async function companyValuations(request, context, companyId, env) {
   const filter = companyId ?? "";
   if (filter && !["anthropic", "openai", "stripe"].includes(filter)) {
     return Response.json({ valuations: [], sharePrices: [], sharePriceHistory: [] });
+  }
+  if (env?.MARKET_COLLECTOR) {
+    const response = await collector(env, "company-valuations", "company-valuations");
+    if (!filter || !response.ok) return response;
+    const data = await response.json();
+    return Response.json(Object.fromEntries(Object.entries(data)
+      .map(([key, items]) => [key, items.filter(item => item.companyId === filter)])));
   }
   const key = new Request(new URL("/api/company-valuations?schema=4&company=" + filter, request.url));
   const cache = globalThis.caches?.default;
@@ -150,7 +165,11 @@ async function companyValuations(request, context, companyId) {
 
 export default {
   async scheduled(_controller, env) {
-    const snapshot = await filingLog(env, "collect");
+    const [snapshot] = await Promise.all([
+      filingLog(env, "collect"),
+      env.NEWS_DISCOVERY ? discoveryNews(env, true) : undefined,
+      env.MARKET_COLLECTOR ? collector(env, "market:" + massiveEnabled(env), "market?collect=1") : undefined,
+    ]);
     if (snapshot.coverage.some(source => source.state === "unavailable")) {
       throw new Error("An SEC issuer submissions request failed. See MCP filing coverage.");
     }
@@ -163,12 +182,16 @@ export default {
         marketData: async () => (await marketData(request, context, env)).json(),
         marketHistory: async (id, range) => (await marketHistory(request, context,
           new URLSearchParams({ id, range }), env)).json(),
-        companyValuations: async id => (await companyValuations(request, context, id)).json(),
+        companyValuations: async id => (await companyValuations(request, context, id, env)).json(),
         equityProviderEnabled: massiveEnabled(env),
-        equityCandles: (id, range, interval) => queryMassiveCandles(id, range, env.MASSIVE_API_KEY, Date.now(), interval)
-          .catch(() => ({})),
-        discoveryNews: async () => (await discoveryNews(request, context)).json(),
-        companyNews: async id => (await companyNews(request, context, id)).json(),
+        equityCandles: (id, range, interval) => {
+          if (!["1m", "5m", "30m", "1h", "1d", "1mo"].includes(interval)) return {};
+          if (env?.MARKET_COLLECTOR) return marketHistory(request, context, new URLSearchParams({ id, range, interval }), env)
+            .then(response => response.json()).catch(() => ({}));
+          return queryMassiveCandles(id, range, env.MASSIVE_API_KEY, Date.now(), interval).catch(() => ({}));
+        },
+        discoveryNews: async () => (await discoveryNews(env)).json(),
+        companyNews: async id => (await companyNews(request, context, id, env)).json(),
       });
     }
     if (!["/", "/health", "/api/overview", "/api/market-data", "/api/history", "/api/company-valuations", "/api/company-news", "/api/news-discovery"].includes(pathname)) {
@@ -189,9 +212,9 @@ export default {
     if (["/api/market-data", "/api/history", "/api/company-news", "/api/news-discovery", "/api/company-valuations"].includes(pathname)) {
       const result = pathname === "/api/history"
         ? marketHistory(request, context, searchParams, env)
-        : pathname === "/api/company-news" ? companyNews(request, context, searchParams.get("id"))
-          : pathname === "/api/news-discovery" ? discoveryNews(request, context)
-          : pathname === "/api/company-valuations" ? companyValuations(request, context, searchParams.get("company") ?? undefined)
+        : pathname === "/api/company-news" ? companyNews(request, context, searchParams.get("id"), env)
+          : pathname === "/api/news-discovery" ? discoveryNews(env)
+          : pathname === "/api/company-valuations" ? companyValuations(request, context, searchParams.get("company") ?? undefined, env)
           : marketData(request, context, env);
       return result.then(response => {
         if (pathname !== "/api/market-data" && request.method !== "HEAD") return response;

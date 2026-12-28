@@ -637,6 +637,7 @@ main {
 }
 .section-head select:hover { background: var(--soft); color: var(--ink); }
 .wire .section-head select { min-width: 0; max-width: 64%; text-overflow: ellipsis; }
+.wire-coverage { padding: 0 var(--gutter) 7px; color: var(--muted); font-size: 11px; }
 .wire-credit { color: var(--muted); font-size: 11px; margin-top: 4px; }
 .wire-credit a { color: var(--accent); text-decoration: underline; text-underline-offset: .18em; }
 .wire-feed { position: relative; min-height: 0; }
@@ -790,7 +791,7 @@ tbody small { display: block; font-weight: 400; }
   .macro-time-wide { display: none; }
   .macro-time-short { display: inline; grid-area: date; justify-self: end; }
   .dashboard {
-    --left: clamp(248px, var(--watchlist-width, min(21.5vw, 352px)), min(27vw, 460px));
+    --left: clamp(58px, var(--watchlist-width, clamp(248px, 21.5vw, 352px)), min(27vw, 460px));
     --right: clamp(260px, var(--wire-width, min(24vw, 372px)), min(30vw, 520px));
     --left-gap: var(--surface-gap);
     --right-gap: var(--surface-gap);
@@ -865,6 +866,30 @@ tbody small { display: block; font-weight: 400; }
   .watchlist th:nth-child(2) { width: 26%; }
   .watchlist th.trend { width: 17%; }
   .trend svg { width: 44px; }
+}
+@container (width < 248px) {
+  .watchlist .watch-controls, .watchlist .watch-reorder, .watchlist tr > :nth-child(3) { display: none; }
+  .watchlist .watch-select small { display: none; }
+  .watchlist th:first-child { width: 55%; }
+  .watchlist th:nth-child(2) { width: 45%; }
+}
+@container (width < 200px) {
+  .watchlist thead, .watchlist td { display: none; }
+  .watchlist tbody th:first-child { width: 100%; padding: 3px 8px; }
+  .watchlist .watch-select { min-height: 36px; width: 100%; }
+}
+@container (width < 112px) {
+  .watchlist .section-head { min-height: 0; padding: 0; }
+  .watchlist #watch-title, .watchlist .watch-select > span:last-child {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .watchlist tbody th:first-child { padding-inline: 4px; }
+  .watchlist .watch-select { justify-content: center; }
+  .watchlist .asset-mark { width: 24px; height: 24px; }
 }
 @media (max-width: 800px) {
   .navigation-rail { display: flex; }

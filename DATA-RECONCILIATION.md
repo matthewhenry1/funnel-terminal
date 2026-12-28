@@ -1,6 +1,17 @@
-# Backend handoff for market data and Wire
+# Market data and Wire reconciliation
 
-Read AGENTS.md, PLAN.md and SOURCES.md first. Work one numbered ticket at a time. Start with ticket 1. Keep the current layout, instrument IDs and comparison semantics. Use deterministic provider fixtures in tests. Report entitlement blockers separately from code defects.
+## Implementation
+
+- A scheduled Cloudflare Durable Object maintains one market snapshot across browser and MCP readers. Warm reads serve storage. The scheduler refreshes in the background, and simultaneous cold requests share one load. The official Wire has its own five-minute refresh budget.
+- History refreshes coalesce by instrument, range and interval. Available series refresh after three minutes on demand. Partial results retry after one minute. A failed or older result retains the last stronger series with `retainedAt`. Company filings and valuations also share stored results.
+- AP and Reuters discovery share a Durable Object. It polls GDELT DOC at most every 30 minutes after success, backs off after failures, honors `Retry-After`, and reads the public article-list RSS every ten minutes. Discovery links are retained for up to 72 hours. A GDELT date remains a seen time. Reuters Markets and Business links appear in Markets. Other discovered AP and Reuters stories appear in World.
+- The World tab also includes English-language EU Council releases about sanctions, trade, energy, and foreign policy. The Council supplies update timestamps for some releases. Those rows display an update timestamp and leave publication time unknown.
+- The Massive adapter uses the published 2026–2028 US exchange schedules, independent of which symbols return bars. It requires both sessions for a close comparison and retains the original basis of fallback moves. Candle pagination is bounded to three pages and keeps partial results on interruption. NET can request independent history when the licensed adapter is enabled even if its quote falls back to a published close.
+- Existing MCP subscriptions can read the same stored snapshots through their current polling path. Durable market and news replay, event IDs and delivery cursors remain follow-up work under PLAN.md.
+
+## Outstanding feed access
+
+Production had no Worker secret bindings at the start of reconciliation. An entitled Massive key is required for shared session closes and trade-derived NET history. Direct AP and Reuters coverage needs authorized text feeds and terms for public display and MCP delivery. The GDELT discovery index returned HTTP 429 in direct probes. Its article-list mirror responded, but the sampled holiday-window feed contained no matching publisher links. Check per-source status before treating discovery as a breaking-news feed.
 
 ## Reproduce before editing
 
@@ -24,7 +35,7 @@ done
 curl -fsS "$BASE/api/news-discovery" | jq '{state,source,sources,retrievedAt,count:(.items|length)}'
 ```
 
-## 1. Restore comparable equity changes and NET history
+## Equity verification checklist
 
 **Dependency.** The existing Massive adapter needs an authorized MASSIVE_API_KEY covering the tracked stocks, split-adjusted bars, browser display and API/MCP delivery. Confirm coverage and rights with the owner before enabling it. Never print a secret or include it in a fixture. Without access, finish the fixture and fallback tests and report live verification as blocked. Do not buy data or change production bindings as part of this ticket.
 
@@ -36,22 +47,22 @@ curl -fsS "$BASE/api/news-discovery" | jq '{state,source,sources,retrievedAt,cou
 
 **Pass condition.** With entitled fixtures, all nine stocks have the same comparison dates and valid values where supported. NET renders a trend from qualifying bars. Check in a visible trend column with the watchlist at least 324 CSS pixels wide. Without coverage, show honest gaps. Compare the same snapshot through /api/market-data and MCP get_quotes, then /api/history and get_history. Use get_candles for actual OHLCV only. Match IDs, units, source, timestamps in Unix milliseconds, freshness, comparison windows and coverage. Inspect src/mcp/queries.js and contracts.js if fields differ.
 
-## 2. Prevent stale or partial history from looking complete
+## History verification checklist
 
 - In src/index.js verify cache separation with and without equity entitlement, cold start, stale refresh and provider recovery. Ensure an older fallback never replaces newer verified bars. Reproduce a one-point fallback followed by full provider recovery. Inspect retainedAt and observedTo independently. Change cache versions only if payload semantics change.
 - In queryMassiveCandles a next_url currently yields partial history. Test pagination with deduplication, ordering, a bounded request budget and a failed second page. Only request approved provider origins. Keep partial coverage explicit when incomplete.
 - Regression checks only unless reproduced. Keep SPY/QQQ distinct from SPX/NDX, and oracle moves distinct from close comparisons. Preserve the crypto ALL daily archive in src/market/history.js, WETH swap units versus TENDIES USD quotes, daily WTI and Treasury observation dates, and private marks by share class. Verify archive outages remain partial or unavailable. Do not join different series to fill a gap.
 
-## 3. Diagnose World feed outages independently
+## Wire verification checklist
 
-Trace src/index.js discoveryNews → src/market/news-discovery.js queryDiscoveryNews. One GDELT query covers both AP and Reuters. The catch currently loses the reason. Record sanitized status, duration and failure category. Test 429, timeout, non-JSON, malformed JSON shape, successful empty articles and valid articles. Missing articles currently defaults to an empty array. Confirm the provider contract before classifying that case. Respect retry guidance and cache successful responses. Keep official feeds available during discovery failure. Preserve original URLs, attribution, and the distinction between first seen and publication time. Compare /api/news-discovery with the discovery subset of MCP get_news and World. Direct publisher ingestion is a separate rights decision.
+Exercise HTTP 429 with and without Retry-After, transport timeout, invalid JSON, empty valid results, and a populated article list. Verify browser and MCP share per-source states and preserve original URLs, attribution, and the distinction between update, first-seen and publication time. Direct publisher activation follows verified access and distribution terms.
 
 ## Verification and report
 
-Extend test/worker.test.js and test/mcp.test.js first. Use test/equities.test.js, test/history.test.js and test/wire.test.js for provider-specific cases.
+Run test/reconciliation.test.js for shared collection, early closes, missing bars and paginated candles. The existing Worker, MCP and Wire tests cover response shape and provenance.
 
 ```sh
-node --test test/worker.test.js test/mcp.test.js test/equities.test.js test/history.test.js test/wire.test.js
+node --test test/reconciliation.test.js test/worker.test.js test/mcp.test.js test/equities.test.js test/history.test.js test/wire.test.js
 npm test
 npm run typecheck
 npm run build

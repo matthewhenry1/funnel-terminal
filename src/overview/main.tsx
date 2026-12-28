@@ -431,13 +431,16 @@ function trendPoints(history: History | null, end: number) {
   return last.at - first.at >= 3.5 * trendDay && end - last.at <= 4 * trendDay ? points : [];
 }
 
-function Sparkline({ quote }: { quote: Quote }) {
+function Sparkline({ quote, equityHistoryEnabled }: { quote: Quote; equityHistoryEnabled: boolean }) {
   const slot = useRef<HTMLSpanElement>(null);
   const [visible, setVisible] = useState(false);
   const [history, setHistory] = useState<History | null>(null);
   const id = quote.id;
   const unit = id === tendies.id ? "WETH" : quote.unit;
-  const supported = !quote.disclosure && quote.state === "available" && quote.source !== publishedCloseSource;
+  const supported = !quote.disclosure && (
+    (quote.state === "available" && quote.source !== publishedCloseSource) ||
+    (quote.group === "equity" && equityHistoryEnabled)
+  );
 
   useEffect(() => {
     if (!supported || !slot.current) return;
@@ -701,6 +704,7 @@ function App() {
   const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem("terminal-watchlist-layout") !== "below");
   const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl ";
   const [pricing, setPricing] = useState(privatePricing);
+  const [equityHistoryEnabled, setEquityHistoryEnabled] = useState(false);
   const [live, setLive] = useState<LiveQuote[] | null>(null);
   const quotes = [...instruments, tendies, ...privateCompanies].map<Quote>(item => {
     const result = live?.find(entry => entry.id === item.id) ?? (item.id === "NET" ? withSessionComparison(cloudflarePublishedClose()) : undefined);
@@ -741,6 +745,7 @@ function App() {
         if (!Array.isArray(data.quotes)) throw new Error("Invalid market data response");
         if (!controller.signal.aborted) {
           setOfficialWire(data.wire ?? { source: "Federal Reserve", state: "unavailable", items: [] });
+          setEquityHistoryEnabled(data.equityHistoryEnabled === true);
           setLive(previous => (data.quotes as LiveQuote[]).map(entry => {
             const last = previous?.find(item => item.id === entry.id);
             if (entry.state === "unavailable" && last?.observation) {
@@ -993,7 +998,7 @@ function App() {
                 item.disclosure ? valuationLabel(item.disclosure.valuationUsd) : value(item)}
             </UpdatingPrice>}
             renderChange={item => <WatchlistChange quote={item}/>}
-            renderTrend={item => <Sparkline quote={item}/>}/>
+            renderTrend={item => <Sparkline quote={item} equityHistoryEnabled={equityHistoryEnabled}/>}/>
           </div>
           <aside className="sidebar" id="wire-panel" aria-label="Market context" tabIndex={-1}>
             <Wire official={officialWire}/>

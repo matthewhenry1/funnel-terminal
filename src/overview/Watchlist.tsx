@@ -236,7 +236,8 @@ export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, s
               <button type="button" disabled={index === rows.length - 1} onClick={() => move(item.id, index + 1, true)}>Move down</button>
             </div>}
           </div>}
-          <button className="watch-select" aria-pressed={item.id === selectedId} onClick={event =>
+          <button className="watch-select" title={item.group === "private" ? item.name : item.id + " · " + item.name}
+            aria-pressed={item.id === selectedId} onClick={event =>
             onSelect(item.id, event.detail === 0 || window.matchMedia("(width < 1100px)").matches)}>
             <AssetMark id={item.id}/><span>{item.group === "private" ? item.name : item.id}
               <small>{item.group === "private" ? "Private" : item.name}</small></span>

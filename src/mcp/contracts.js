@@ -78,7 +78,7 @@ export const candles = z.union([
   z.strictObject({
     id: z.string(), range: historyRange, state, interval: z.string(),
     source: z.string(), sourceUrl: z.string(), unit: z.literal("USD"), adjustedForSplits: z.boolean(),
-    coverage: history.shape.coverage,
+    coverage: history.shape.coverage, retainedAt: epoch.optional(),
     candles: z.array(z.strictObject({ at: epoch, open: z.number(), high: z.number(), low: z.number(),
       close: z.number(), volume: z.number() })),
   }),

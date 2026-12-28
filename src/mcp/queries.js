@@ -22,6 +22,7 @@ const governmentRateSources = {
   WTI: ["U.S. Energy Information Administration via FRED", "U.S. Energy Information Administration via DataHub"],
 };
 const wireOrigins = new Map([
+  ["council", "https://www.consilium.europa.eu"],
   ["fed", "https://www.federalreserve.gov"],
   ["bea", "https://www.bea.gov"],
   ["gv", "https://globalvoices.org"],
@@ -91,11 +92,11 @@ function projectWire(wire, filter = {}) {
   const { publisher, category, instrumentId, since, until, limit = 30 } = filter;
   const channel = filter.channel ?? (publisher ? undefined : "markets");
   const inChannel = id => !channel || wireChannel(id) === channel;
-  const sources = (wire.sources ?? []).filter(item => wireOrigins.has(item.id) && inChannel(item.id));
+  const sources = (wire.sources ?? []).filter(item => wireOrigins.has(item.id) && (inChannel(item.id) || (channel === "markets" && item.id === "reuters")));
   const eligible = wire.items.filter(item => {
     const publisherId = item.id.split(":")[0];
     const origin = URL.parse(item.sourceUrl)?.origin;
-    if (!inChannel(publisherId) || !origin || wireOrigins.get(publisherId) !== origin) return false;
+    if ((channel && wireChannel(publisherId, item.sourceUrl) !== channel) || !origin || wireOrigins.get(publisherId) !== origin) return false;
     if (discoveryPublisherId(publisherId) && item.discoverySourceUrl !== discoverySourceUrl) return false;
     if (publisherId === "gv" && (item.license?.url !== "https://creativecommons.org/licenses/by/3.0/" || !item.author)) return false;
     return (!publisher || [publisherId, item.source.toLowerCase()].includes(publisher.toLowerCase())) &&
@@ -173,7 +174,7 @@ export function createQueries(services) {
     const publisher = filter?.publisher?.toLowerCase();
     const discoveryOnly = publisher && ["ap", "associated press", "reuters"].includes(publisher);
     if (services.discoveryNews && discoveryOnly) return projectWire(await services.discoveryNews(), filter);
-    if (services.discoveryNews && filter?.channel === "world" && !publisher && !filter.instrumentId) {
+    if (services.discoveryNews && filter?.channel !== "tech" && !publisher && !filter?.instrumentId) {
       const [market, discovery] = await Promise.all([readMarket(), services.discoveryNews()]);
       const wire = market.wire;
       return projectWire({ ...wire, sources: [...wire.sources, ...discovery.sources],
@@ -229,8 +230,8 @@ export function createQueries(services) {
         const series = interval ? await services.equityCandles(id, range, interval) :
           await services.marketHistory(id, range);
         if (series.source === massiveSource) {
-          const { state, adjustedForSplits, source, sourceUrl, unit, coverage, candles } = series;
-          return { id, range, interval: series.interval, state, adjustedForSplits, source, sourceUrl, unit, coverage, candles };
+          const { state, adjustedForSplits, source, sourceUrl, unit, coverage, candles, retainedAt } = series;
+          return { id, range, interval: series.interval, state, adjustedForSplits, source, sourceUrl, unit, coverage, candles, ...(retainedAt && { retainedAt }) };
         }
       }
       return { id, range, interval: interval ?? null, state: "unavailable", candles: [],

@@ -2,10 +2,9 @@ import { SaxesParser } from "saxes";
 import { wireChannel } from "./wire-channels.js";
 
 const maxItems = 30;
-const maxBytes = 512 * 1024;
 const globalVoicesLicense = { name: "CC BY 3.0", url: "https://creativecommons.org/licenses/by/3.0/" };
 const fields = new Map([
-  ["published", "pubDate"], ["title", "title"], ["link", "link"], ["description", "description"],
+  ["published", "pubDate"], ["a10:updated", "updated"], ["title", "title"], ["link", "link"], ["description", "description"],
   ["category", "categories"], ["pubDate", "pubDate"], ["guid", "guid"], ["comments", "comments"],
   ["source", "source"], ["copyright", "copyright"], ["license", "license"],
   ["dc:creator", "author"], ["content:encoded", "body"],
@@ -27,9 +26,10 @@ function plainText(input = "") {
 function itemFromEntry(entry, publisher) {
   const link = URL.parse((publisher.referenceField === "comments" ? entry.comments : entry.link)?.trim() ?? "");
   const publishedAt = Date.parse(entry.pubDate ?? "");
+  const updatedAt = publisher.useUpdated ? Date.parse(entry.updated ?? "") : NaN;
   const title = plainText(entry.title);
   if (link?.origin !== publisher.origin || !publisher.path.test(link.pathname) ||
-    !Number.isFinite(publishedAt) || !title) return null;
+    (!Number.isFinite(publishedAt) && !Number.isFinite(updatedAt)) || !title) return null;
 
   const rights = publisher.rights?.(entry, link);
   if (rights === null) return null;
@@ -43,7 +43,8 @@ function itemFromEntry(entry, publisher) {
   const original = publisher.id === "hn" ? URL.parse(entry.link?.trim() ?? "") : null;
   return {
     id: publisher.id + ":" + (rights?.itemId ?? queryId ?? link.pathname.split("/").filter(Boolean).at(-1).replace(/\.htm$/, "")),
-    source: publisher.name, sourceUrl, publishedAt, observedAt: null,
+    source: publisher.name, sourceUrl, publishedAt: Number.isFinite(publishedAt) ? publishedAt : null,
+    observedAt: Number.isFinite(updatedAt) ? updatedAt : null,
     category: publisher.category, sourceCategory: sourceCategories[0] ?? "",
     title, summary: description && description !== title ? description : null, instruments: [],
     ...(original?.protocol === "https:" && !original.username && !original.password &&
@@ -106,6 +107,18 @@ const publishers = [
     path: /^\/\d{4}\/\d{2}\/\d{2}\/[^/]+\/$/, category: null, rights: globalVoicesRights,
   },
   {
+    id: "council", name: "Council of the EU", origin: "https://www.consilium.europa.eu",
+    feeds: ["https://www.consilium.europa.eu/en/rss/pressreleases.ashx"],
+    path: /^\/en\/press\/press-releases\/\d{4}\/\d{2}\/\d{2}\/[^/]+\/?$/,
+    category: null, limit: 8, headlinesOnly: true, useUpdated: true,
+    rights: entry => {
+      const subjects = entry.categories.join(" ");
+      const title = plainText(entry.title);
+      return /\b(sanctions?|restrictive measures|trade|energy|foreign affairs|ukraine|middle east)\b/i
+        .test(subjects + " " + title) ? undefined : null;
+    },
+  },
+  {
     id: "hn", name: "Hacker News", origin: "https://news.ycombinator.com",
     feeds: ["https://news.ycombinator.com/rss"], path: /^\/item$/, limit: 8,
     referenceField: "comments", queryId: true, headlinesOnly: true, category: null,
@@ -127,7 +140,7 @@ function orderedItems(items) {
   const unique = new Map();
   for (const item of items) if (!unique.has(item.id)) unique.set(item.id, item);
   return [...unique.values()]
-    .sort((a, b) => b.publishedAt - a.publishedAt || a.id.localeCompare(b.id))
+    .sort((a, b) => (b.publishedAt ?? b.observedAt ?? 0) - (a.publishedAt ?? a.observedAt ?? 0) || a.id.localeCompare(b.id))
     .slice(0, maxItems);
 }
 
@@ -181,7 +194,7 @@ export function parseOfficialWire(xml) {
   return parseRss(xml, publishers[0]);
 }
 
-async function readFeed(response, encoding = "utf-8") {
+export async function readFeed(response, encoding = "utf-8", maxBytes = 512 * 1024) {
   if (!response.ok || !response.body) throw new Error("News RSS HTTP " + response.status);
   if (Number(response.headers.get("Content-Length")) > maxBytes) {
     await response.body.cancel();
@@ -236,6 +249,6 @@ export async function queryOfficialWire() {
     sources: results.map(({ id, name, state }) => ({ id, name, state })),
     items: ["markets", "tech", "world"].flatMap(channel =>
       orderedItems(results.filter(result => wireChannel(result.id) === channel).flatMap(result => result.items)))
-      .sort((a, b) => b.publishedAt - a.publishedAt || a.id.localeCompare(b.id)),
+      .sort((a, b) => (b.publishedAt ?? b.observedAt ?? 0) - (a.publishedAt ?? a.observedAt ?? 0) || a.id.localeCompare(b.id)),
   };
 }

@@ -142,12 +142,12 @@ async function equityQuotesFor(key) {
       .map(id => ({ id, source: massiveSource, state: "unavailable" }))];
 }
 
-export async function queryMarketData(equityKey) {
+export async function queryMarketData(equityKey, readWire = queryOfficialWire) {
   const [individualQuotes, cryptoQuotes, equityQuotes, wire] = await Promise.all([
     Promise.all(quoteSources.filter(source => !equityKey || source.id !== "ANT").map(loadQuote)),
     queryCryptoQuotes().catch(() => cryptoIds.map(id => ({ id, source: cryptoSource, state: "unavailable" }))),
     equityQuotesFor(equityKey),
-    queryOfficialWire(),
+    readWire(),
   ]);
   const quotes = [...individualQuotes, ...cryptoQuotes, ...equityQuotes].map(quote =>
     massiveEquityIds.includes(quote.id) ? withSessionComparison(quote) : quote);

@@ -11,9 +11,15 @@ export default defineConfig({
     assets: { runWorkerFirst: ["/"] },
     env: {
       ASSETS: { type: "assets" },
+      MARKET_COLLECTOR: bindings.durableObject({ worker: "funnel-terminal", exportName: "MarketCollector" }),
+      NEWS_DISCOVERY: bindings.durableObject({ worker: "funnel-terminal", exportName: "NewsDiscoveryLog" }),
       FILING_LOG: bindings.durableObject({ worker: "funnel-terminal", exportName: "FilingLog" }),
     },
-    exports: { FilingLog: exports.durableObject({ storage: "sqlite" }) },
+    exports: {
+      FilingLog: exports.durableObject({ storage: "sqlite" }),
+      MarketCollector: exports.durableObject({ storage: "sqlite" }),
+      NewsDiscoveryLog: exports.durableObject({ storage: "sqlite" }),
+    },
     triggers: [triggers.scheduled({ schedule: "* * * * *" })],
     ...(hostname ? { domains: [hostname], workersDev: false, previewUrls: false } : {}),
   },

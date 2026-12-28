@@ -97,12 +97,13 @@ test("wire combines publisher records in publication order and preserves attribu
 
   const wire = await queryOfficialWire();
   assert.equal(wire.state, "available");
-  assert.equal(fetch.mock.callCount(), 9);
+  assert.equal(fetch.mock.callCount(), 10);
   assert.deepEqual(wire.sources, [
     { id: "fed", name: "Federal Reserve Board", state: "available" },
     { id: "bea", name: "U.S. Bureau of Economic Analysis", state: "available" },
     { id: "whitehouse", name: "The White House", state: "available" },
     { id: "gv", name: "Global Voices", state: "available" },
+    { id: "council", name: "Council of the EU", state: "available" },
     { id: "hn", name: "Hacker News", state: "available" },
     { id: "bls", name: "U.S. Bureau of Labor Statistics", state: "available" },
     { id: "eia", name: "U.S. Energy Information Administration", state: "available" },
@@ -139,6 +140,6 @@ test("wire skips outside content and preserves available publishers during a sou
   const wire = await queryOfficialWire();
   assert.equal(wire.state, "available");
   assert.deepEqual(wire.sources.map(source => source.state),
-    ["unavailable", "unavailable", "unavailable", "available", "unavailable", "unavailable", "unavailable"]);
+    ["unavailable", "unavailable", "unavailable", "available", "unavailable", "unavailable", "unavailable", "unavailable"]);
   assert.deepEqual(wire.items.map(item => item.title), ["Permitted story"]);
 });

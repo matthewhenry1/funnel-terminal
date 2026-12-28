@@ -32,8 +32,9 @@ export function Wire({ official }: { official: OfficialWire | null }) {
   const [publisher, setPublisher] = useState("");
   const [channel, setChannel] = useState("markets");
   const [discovery, setDiscovery] = useState<OfficialWire | "unavailable" | null>(null);
+  const showDiscovery = channel !== "tech";
   useEffect(() => {
-    if (channel !== "world") return;
+    if (!showDiscovery) return;
     const controller = new AbortController();
     let timer: number;
     async function load() {
@@ -41,7 +42,7 @@ export function Wire({ official }: { official: OfficialWire | null }) {
         const response = await fetch("/api/news-discovery", { signal: controller.signal });
         if (!response.ok) throw new Error("Headlines unavailable");
         const result: OfficialWire = await response.json();
-        if (!controller.signal.aborted) setDiscovery(result.state === "unavailable" ? "unavailable" : result);
+        if (!controller.signal.aborted) setDiscovery(result);
       } catch {
         if (!controller.signal.aborted) setDiscovery("unavailable");
       } finally {
@@ -53,14 +54,23 @@ export function Wire({ official }: { official: OfficialWire | null }) {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [channel]);
+  }, [showDiscovery]);
   const posts = (official?.items ?? []).filter(item => wireChannel(item.id.split(":")[0]) === channel);
-  if (channel === "world" && discovery && discovery !== "unavailable") posts.push(...discovery.items);
+  if (discovery && discovery !== "unavailable") {
+    posts.push(...discovery.items.filter(item => wireChannel(item.id.split(":")[0], item.sourceUrl) === channel));
+  }
+  const discoverySources = channel === "tech" || !discovery || discovery === "unavailable" ? [] :
+    (discovery.sources ?? []).filter(source => channel === "world" || source.id === "reuters");
+  const missing = discoverySources.filter(source => source.state === "unavailable").map(source => source.name);
+  const discoveryMessage = channel === "tech" ? "" : discovery === "unavailable" ?
+    "AP and Reuters discovery is temporarily unavailable." :
+    missing.length ? missing.join(" and ") + " discovery is temporarily unavailable." : "";
   posts.sort((a, b) => (b.publishedAt ?? b.observedAt ?? 0) - (a.publishedAt ?? a.observedAt ?? 0) ||
     a.id.localeCompare(b.id));
   const sources = official?.sources?.filter(source => wireChannel(source.id) === channel);
+  const discoveryUnavailable = discovery === "unavailable" || discovery?.state === "unavailable";
   const unavailable = sources?.length ? sources.every(source => source.state === "unavailable") : official?.state === "unavailable";
-  const publishers = [...new Set(posts.map(item => item.source))].sort();
+  const publishers = [...new Set([...posts.map(item => item.source), ...discoverySources.map(source => source.name)])].sort();
   const activePublisher = publishers.includes(publisher) ? publisher : "";
   const visiblePosts = activePublisher ? posts.filter(item => item.source === activePublisher) : posts;
 
@@ -82,9 +92,10 @@ export function Wire({ official }: { official: OfficialWire | null }) {
           setChannel(id);
         }}>{label}</button>)}
     </div>
+    {discoveryMessage && <p className="wire-coverage" role="status">{discoveryMessage}</p>}
     <Headlines key={channel + ":" + activePublisher} posts={visiblePosts}
       empty={!official || (channel === "world" && discovery === null) ? "Loading headlines…" :
-        unavailable && (channel !== "world" || discovery === "unavailable") ?
+        unavailable && (channel !== "world" || discoveryUnavailable) ?
           "Headlines are temporarily unavailable." : "No recent headlines."}/>
   </section>;
 }
@@ -137,7 +148,7 @@ function Headlines({ posts, empty }: { posts: NewsItem[]; empty: string }) {
               </svg>}
               {item.source}
             </span>
-            {stamp != null && <> · {item.publishedAt === null && "Seen "}<time dateTime={new Date(stamp).toISOString()}>
+            {stamp != null && <> · {item.publishedAt === null && (item.id.startsWith("council:") ? "Updated " : "Seen ")}<time dateTime={new Date(stamp).toISOString()}>
               {postedAt.format(stamp)} UTC</time></>}
             {item.discoverySourceUrl && <> · via <a target="_blank" rel="noopener noreferrer" href={item.discoverySourceUrl}>GDELT</a></>}
             {item.originalUrl && item.sourceUrl && <> · <a target="_blank" rel="noopener noreferrer" href={item.sourceUrl}>Discussion</a></>}
