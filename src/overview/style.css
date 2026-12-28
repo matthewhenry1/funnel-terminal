@@ -65,8 +65,7 @@ small { color: var(--muted); font-size: 11px; }
   position: sticky;
   top: 0;
   z-index: 4;
-  background: light-dark(#f8f9fb, #111316);
-  box-shadow: inset 0 -1px light-dark(#10152012, #ffffff0e);
+  background: var(--bg);
 }
 .bar-inner {
   max-width: 1880px;
@@ -328,10 +327,6 @@ main {
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
   align-items: stretch;
-  padding: 4px;
-  border-radius: var(--surface-radius);
-  background: var(--glass-solid);
-  box-shadow: inset 0 1px light-dark(#ffffff99, #ffffff26), inset 0 0 0 1px light-dark(#1324410c, #ffffff09);
 }
 .macro button {
   position: relative;
@@ -880,7 +875,6 @@ tbody small { display: block; font-weight: 400; }
   .macro-time-short { display: inline; }
 }
 @media (max-width: 680px) {
-  .macro { padding: 3px; }
   .macro button {
     min-height: 72px;
     justify-items: center;
@@ -1106,17 +1100,13 @@ tbody small { display: block; font-weight: 400; }
 
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
   @media not all and (prefers-reduced-transparency: reduce) {
-    :is(.navigation-rail, .search-dialog, .macro,
+    :is(.navigation-rail, .search-dialog,
         .chart-source dl, .watch-move-options, .wire-update button, .chart-inspection[data-inspecting="true"]) {
       -webkit-backdrop-filter: blur(18px) saturate(145%);
       backdrop-filter: blur(18px) saturate(145%);
       background: var(--glass-sheen), var(--glass-strong);
     }
-    :is(.navigation-rail, .macro) { background-color: var(--glass); }
-    body {
-      background: radial-gradient(ellipse 65% 480px at 17% -110px, light-dark(#f7f9fc, #22262c), transparent),
-        radial-gradient(ellipse 48% 540px at 100% 16%, light-dark(#d4dce7, #1c2025), transparent);
-    }
+    .navigation-rail { background-color: var(--glass); }
     .watchlist, .sidebar {
       background: linear-gradient(180deg, light-dark(#ffffff80, #ffffff05), transparent 180px),
         color-mix(in srgb, var(--section) 81%, transparent);
