@@ -1,14 +1,15 @@
-import { massiveEnabled, massiveEquityIds, queryMassiveCandles } from "./market/massive-equities.js";
-import { discoverySnapshot, queryDiscoveryNews } from "./market/news-discovery.js";
+import { alpacaConfigured, alpacaEquityIds, alpacaNewsEnabled, queryAlpacaNews, unavailableAlpacaNews } from "./market/alpaca.js";
+import { articleListSnapshot } from "./market/news-discovery.js";
 import { filingWire, hasCompanyNews, queryCompanyNews } from "./market/company-news.js";
 import { compareWireItems } from "./market/wire-channels.js";
 import { queryOverview } from "./overview/fixtures.js";
 import { queryMarketData } from "./market/sources.js";
 import { historyRanges } from "./market/history.js";
-import { liveSources } from "./market/instruments.js";
+import { instruments, liveSources, tendies } from "./market/instruments.js";
 import { handleMcpRequest } from "./mcp/server.js";
 import { queryCompanyValuationHistory, queryCompanyValuations, queryFreshCompanyValuations } from "./market/company-valuations.js";
-import { collectHistory, shouldRetainHistory } from "./events/market-collector.js";
+import { collectHistory, equityProvider, marketCollectorName, shouldRetainHistory } from "./events/market-collector.js";
+import { loadSpotCandles, spotCandleSeries, spotInterval, spotProvider } from "./market/spot-candles.js";
 export { MarketCollector } from "./events/market-collector.js";
 export { NewsDiscoveryLog } from "./events/news-discovery-log.js";
 export { FilingLog } from "./events/filing-log.js";
@@ -23,11 +24,39 @@ async function filingLog(env, path, body) {
 }
 
 function collector(env, name, path) {
-  return env.MARKET_COLLECTOR.getByName(name).fetch("https://market-collector/" + path);
+  return env.MARKET_COLLECTOR.getByName(name).fetch(new URL(path, "https://market-collector/").href);
+}
+
+function registerIngestion(context, env, request) {
+  if (!context || !env.MARKET_COLLECTOR) return;
+  const registry = env.MARKET_COLLECTOR.getByName("ingestion-requests");
+  context.waitUntil(registry.fetch("https://market-collector/ingestion-requests", {
+    method: "POST", body: JSON.stringify(request),
+  }).catch(() => {}));
+}
+
+async function collectRequestedData(env) {
+  const response = await collector(env, "ingestion-requests", "ingestion-requests");
+  if (!response.ok) return response;
+  const requests = await response.json();
+  for (const { kind, id, range, interval } of requests) {
+    try {
+      if (kind === "news") await alpacaWire(env, id);
+      else {
+        const url = new URL("https://terminal.internal/api/history");
+        url.search = new URLSearchParams({ id, range });
+        if (interval) url.searchParams.set("interval", interval);
+        await marketHistory(new Request(url), undefined, url.searchParams, env);
+      }
+    } catch {
+      // Each series keeps its last good snapshot and has its own retry delay.
+    }
+  }
+  return response;
 }
 
 function marketDataKey(request, env) {
-  return new Request(new URL("/internal-cache/market-v21/" + massiveEnabled(env), request.url));
+  return new Request(new URL("/internal-cache/market-v21/" + Boolean(equityProvider(env)), request.url));
 }
 
 async function readMarketCache(cache, key) {
@@ -35,10 +64,52 @@ async function readMarketCache(cache, key) {
   return cached && Number(cached.headers.get("X-Market-Cache-Until")) > Date.now() ? cached : undefined;
 }
 
-async function marketData(request, context, env) {
+async function alpacaWire(env, id, readOnly) {
+  try {
+    if (!env.MARKET_COLLECTOR) return readOnly ? unavailableAlpacaNews() : await queryAlpacaNews(id, env);
+    const response = await collector(env, "personal-alpaca-news:" + id, "alpaca-news?id=" + id + (readOnly ? "&peek=1" : ""));
+    if (response.ok) return await response.json();
+  } catch {
+    // A reporting outage should not take down the other Wire sources.
+  }
+  return unavailableAlpacaNews();
+}
+
+function mergeWire(primary, supplemental, id) {
+  const items = [...primary.items, ...supplemental.items.filter(item => !id || item.instruments.includes(id))]
+    .sort(compareWireItems);
+  const timestamps = [primary.retrievedAt, supplemental.retrievedAt].filter(Number.isFinite);
+  const state = primary.state === supplemental.state ? primary.state : "partial";
+  return { ...primary, items, sources: [...(primary.sources ?? []), ...supplemental.sources],
+    state, retrievedAt: timestamps.length ? Math.max(...timestamps) : null };
+}
+
+async function articleDiscovery(env, collect = false, seed = false) {
+  try {
+    const log = env.NEWS_DISCOVERY.getByName("article-list");
+    const response = await log.fetch("https://news-discovery/articles" + (collect ? "?collect=1" : "") + (seed ? "&seed=1" : ""));
+    if (response.ok) return await response.json();
+  } catch {
+    // The rest of the Wire stays available when discovery fails.
+  }
+  return articleListSnapshot();
+}
+
+async function marketData(request, context, env, readOnly = false) {
+  const [response, discovery] = await Promise.all([
+    marketSnapshot(request, context, env, readOnly),
+    env.NEWS_DISCOVERY ? articleDiscovery(env, !readOnly) : null,
+  ]);
+  if (!response.ok) return response;
+  const data = await response.json();
+  return Response.json({ ...data, alpacaNewsEnabled: alpacaNewsEnabled(env), krakenSpot: Boolean(spotProvider(env, "BTC")),
+    wire: discovery ? mergeWire(data.wire, discovery) : data.wire });
+}
+
+async function marketSnapshot(request, context, env, readOnly) {
   if (env?.MARKET_COLLECTOR) {
     const [response, filings] = await Promise.all([
-      collector(env, "market:" + massiveEnabled(env), "market"),
+      collector(env, marketCollectorName(env), readOnly ? "market?peek=1" : "market"),
       env.FILING_LOG ? filingLog(env, "read", { mode: "snapshot", limit: 100 }).then(snapshot => filingWire(snapshot, {
         materialOnly: true,
       })).catch(() => null) : null,
@@ -51,12 +122,13 @@ async function marketData(request, context, env) {
     data.wire.state = data.wire.state === "unavailable" && filings.items.length ? "partial" : data.wire.state;
     return Response.json(data);
   }
-  const cache = globalThis.caches?.default;
+  const cache = alpacaConfigured(env) ? undefined : globalThis.caches?.default;
   const key = marketDataKey(request, env);
   const cached = await readMarketCache(cache, key);
   if (cached) return cached;
+  if (readOnly) return Response.json({ simulated: false, quotes: [], wire: emptyWire() });
 
-  const data = { ...await queryMarketData(env?.MASSIVE_API_KEY), equityHistoryEnabled: massiveEnabled(env) };
+  const data = { ...await queryMarketData(env?.MASSIVE_API_KEY, undefined, undefined, env), equityHistoryEnabled: Boolean(equityProvider(env)) };
   const upstreamFailure = data.wire.state === "unavailable" ||
     data.quotes.some(quote => quote.state === "unavailable");
   const partialTendies = data.quotes.some(quote => quote.id === "TENDIES" &&
@@ -72,31 +144,76 @@ async function marketData(request, context, env) {
   return response;
 }
 
-async function marketHistory(request, context, params, env) {
+function unavailableHistory(id, range) {
+  return Response.json({
+    id, range, kind: null, source: null, state: "unavailable", points: [],
+    unit: id === tendies.id ? "WETH" : instruments.find(item => item.id === id)?.unit ?? null,
+    coverage: { requestedFrom: null, requestedTo: Date.now(), observedFrom: null, observedTo: null },
+    emptyReason: "history_not_collected",
+  });
+}
+
+async function marketHistory(request, context, params, env, readOnly = false) {
   const id = params.get("id") ?? "";
   const range = params.get("range") ?? "";
-  const providerEquity = massiveEnabled(env) && massiveEquityIds.includes(id);
+  const providerEquity = equityProvider(env, id);
+  const providerSpot = spotProvider(env, id);
   if ((!Object.hasOwn(liveSources, id) && !providerEquity) || !Object.hasOwn(historyRanges, range)) {
     return Response.json({ error: "A supported instrument and a range of 1D, 1W, 1M, or ALL are required" }, { status: 400 });
   }
 
+  const requested = params.get("interval");
+  if (readOnly && (providerEquity || providerSpot || !requested)) {
+    registerIngestion(context, env, { kind: "history", id, range, interval: requested });
+  }
+  if (id === tendies.id && env.MARKET_COLLECTOR) {
+    const query = new URLSearchParams({ range });
+    if (requested) query.set("interval", requested);
+    if (readOnly) query.set("peek", "1");
+    const response = await collector(env, "tendies-trades", "tendies-candles?" + query);
+    if (response.ok) {
+      const series = await response.json();
+      if (series.candles?.length || requested) return Response.json(series);
+    } else if (requested) return unavailableHistory(id, range);
+  }
+  const spotResolution = providerSpot && spotInterval(range, requested);
+  if (spotResolution) {
+    let snapshot;
+    if (env.MARKET_COLLECTOR) {
+      const query = new URLSearchParams({ id, interval: spotResolution });
+      if (readOnly) query.set("peek", "1");
+      const response = await collector(env, "spot:" + providerSpot, "spot-bars?" + query);
+      if (response.ok) snapshot = await response.json();
+    } else if (!readOnly) {
+      snapshot = await loadSpotCandles(providerSpot, id, spotResolution).catch(() => undefined);
+    }
+    if (snapshot?.candles?.length || requested) {
+      return Response.json(spotCandleSeries(snapshot ?? {}, providerSpot, id, range, spotResolution));
+    }
+  } else if (providerSpot && requested) {
+    return unavailableHistory(id, range);
+  }
+
+  const interval = providerEquity && ["1m", "5m", "30m", "1h", "1d", "1mo"].includes(requested)
+    ? params.get("interval") : null;
   if (env?.MARKET_COLLECTOR) {
-    const interval = providerEquity && ["1m", "5m", "30m", "1h", "1d", "1mo"].includes(params.get("interval"))
-      ? params.get("interval") : null;
     const group = [id, range, interval ?? "default", providerEquity].join(":");
     const query = new URLSearchParams({ id, range });
     if (interval) query.set("interval", interval);
-    return collector(env, "history:" + group, "history?" + query);
+    if (readOnly) query.set("peek", "1");
+    const response = await collector(env, "history:" + group, "history?" + query);
+    return readOnly && !response.ok ? unavailableHistory(id, range) : response;
   }
 
-  const cache = globalThis.caches?.default;
-  const key = new Request(new URL(`/api/history?id=${id}&range=${range}&schema=8&equities=${providerEquity}`, request.url));
+  const cache = alpacaConfigured(env) ? undefined : globalThis.caches?.default;
+  const key = new Request(new URL(`/api/history?id=${id}&range=${range}&schema=8&equities=${Boolean(providerEquity)}&interval=${interval ?? "default"}`, request.url));
   const cached = await cache?.match(key).catch(() => undefined);
   const saved = cached ? await cached.json() : null;
+  if (readOnly) return saved ? Response.json(saved.history) : unavailableHistory(id, range);
 
   async function refresh() {
     const history = await collectHistory(id, range, env, async () =>
-      (await readMarketCache(cache, marketDataKey(request, env)))?.json());
+      (await readMarketCache(cache, marketDataKey(request, env)))?.json(), interval ?? undefined);
     if (shouldRetainHistory(saved?.history, history)) return history;
     if (cache && context && history.points.length && !history.retainedAt) {
       await cache.put(key, Response.json({ history, savedAt: Date.now() }, {
@@ -125,7 +242,22 @@ async function marketHistory(request, context, params, env) {
   } });
 }
 
-async function companyNews(request, context, id, env) {
+function emptyWire() {
+  return { source: "Terminal", state: "unavailable", retrievedAt: null, sources: [], items: [] };
+}
+
+async function companyNews(request, context, id, env, readOnly = false) {
+  if (!alpacaNewsEnabled(env) || !alpacaEquityIds.includes(id)) return companyFilings(request, context, id, env, readOnly);
+  if (readOnly) registerIngestion(context, env, { kind: "news", id });
+  const [response, news] = await Promise.all([
+    hasCompanyNews(id) ? companyFilings(request, context, id, env, readOnly) : null,
+    alpacaWire(env, id, readOnly),
+  ]);
+  if (!response?.ok) return Response.json({ ...news, items: news.items.filter(item => item.instruments.includes(id)) });
+  return Response.json(mergeWire(await response.json(), news, id));
+}
+
+async function companyFilings(request, context, id, env, readOnly) {
   if (!hasCompanyNews(id)) return Response.json({ error: "Unsupported company" }, { status: 400 });
   if (env?.FILING_LOG) {
     try {
@@ -135,13 +267,14 @@ async function companyNews(request, context, id, env) {
       return Response.json({ source: "SEC EDGAR", state: "unavailable", retrievedAt: null, sources: [], items: [] });
     }
   }
-  const cache = globalThis.caches?.default;
+  const cache = alpacaConfigured(env) ? undefined : globalThis.caches?.default;
   if (env?.MARKET_COLLECTOR) {
     return Response.json({ source: "SEC EDGAR", state: "unavailable", retrievedAt: null, sources: [], items: [] });
   }
   const key = new Request(new URL("/api/company-news?id=" + id, request.url));
   const cached = await cache?.match(key).catch(() => undefined);
   if (cached) return cached;
+  if (readOnly) return Response.json(emptyWire());
   const data = await queryCompanyNews(id);
   const response = Response.json(data, { headers: {
     "Cache-Control": data.state === "available" ? "public, max-age=300" : "no-store",
@@ -150,30 +283,13 @@ async function companyNews(request, context, id, env) {
   return response;
 }
 
-async function discoveryNews(env, collect = false) {
-  let data;
-  try {
-    if (env?.NEWS_DISCOVERY) {
-      if (!collect) return Response.json(discoverySnapshot([], null, false));
-      const response = await env.NEWS_DISCOVERY.getByName("ap-reuters").fetch("https://news-discovery/collect");
-      if (!response.ok) throw new Error("Discovery snapshot unavailable");
-      data = await response.json();
-    } else {
-      data = await queryDiscoveryNews();
-    }
-  } catch {
-    data = discoverySnapshot([], null, false);
-  }
-  return Response.json(data, { headers: { "Cache-Control": "public, max-age=60" } });
-}
-
-async function companyValuations(request, context, companyId, env) {
+async function companyValuations(request, context, companyId, env, readOnly = false) {
   const filter = companyId ?? "";
   if (filter && !["anthropic", "openai", "stripe"].includes(filter)) {
     return Response.json({ valuations: [], valuationHistory: [], sharePrices: [], sharePriceHistory: [] });
   }
   if (env?.MARKET_COLLECTOR) {
-    const response = await collector(env, "company-valuations", "company-valuations").catch(() => null);
+    const response = await collector(env, "company-valuations", readOnly ? "company-valuations?peek=1" : "company-valuations").catch(() => null);
     if (!response?.ok) return Response.json(queryCompanyValuations(companyId));
     const { valuations, sharePrices, sharePriceHistory } = await response.json();
     return Response.json({
@@ -184,9 +300,10 @@ async function companyValuations(request, context, companyId, env) {
     });
   }
   const key = new Request(new URL("/api/company-valuations?schema=5&company=" + filter, request.url));
-  const cache = globalThis.caches?.default;
+  const cache = alpacaConfigured(env) ? undefined : globalThis.caches?.default;
   const saved = await cache?.match(key).catch(() => undefined);
   if (saved) return saved;
+  if (readOnly) return Response.json(queryCompanyValuations(companyId));
   const data = await queryFreshCompanyValuations(companyId);
   const response = Response.json(data, { headers: { "Cache-Control": "public, max-age=3600" } });
   if (cache && context) context.waitUntil(cache.put(key, response.clone()));
@@ -197,13 +314,15 @@ export default {
   async scheduled(_controller, env) {
     const [filings, ...other] = await Promise.allSettled([
       env.FILING_LOG ? filingLog(env, "collect") : null,
-      env.NEWS_DISCOVERY ? discoveryNews(env, true) : null,
+      env.NEWS_DISCOVERY ? articleDiscovery(env, true, true) : null,
       ...(!env.MARKET_COLLECTOR ? [] : [
-        collector(env, "market:" + massiveEnabled(env), "market?collect=1"),
+        collector(env, marketCollectorName(env), "market?collect=1"),
         collector(env, "official-wire", "wire?collect=1"),
         collector(env, "macro-quotes-v2", "macro-quotes?collect=1"),
         collector(env, "macro-releases-v2", "macro-releases?collect=1"),
         collector(env, "company-valuations", "company-valuations?collect=1"),
+        collector(env, "tendies-trades", "tendies-candles?collect=1"),
+        collectRequestedData(env),
       ]),
     ]);
     if (filings.status === "rejected" || filings.value?.coverage.some(source => source.state === "unavailable")) {
@@ -213,72 +332,83 @@ export default {
       throw new Error("A scheduled market collector failed.");
     }
   },
-  fetch(request, env, context) {
-    const { pathname, searchParams } = new URL(request.url);
-    if (pathname === "/mcp") {
-      return handleMcpRequest(request, {
-        filingLog: env.FILING_LOG ? args => filingLog(env, "read", args) : undefined,
-        marketData: async () => (await marketData(request, context, env)).json(),
-        marketHistory: async (id, range) => (await marketHistory(request, context,
-          new URLSearchParams({ id, range }), env)).json(),
-        companyValuations: async id => (await companyValuations(request, context, id, env)).json(),
-        equityProviderEnabled: massiveEnabled(env),
-        equityCandles: (id, range, interval) => {
-          if (!["1m", "5m", "30m", "1h", "1d", "1mo"].includes(interval)) return {};
-          if (env?.MARKET_COLLECTOR) return marketHistory(request, context, new URLSearchParams({ id, range, interval }), env)
-            .then(response => response.json()).catch(() => ({}));
-          return queryMassiveCandles(id, range, env.MASSIVE_API_KEY, Date.now(), interval).catch(() => ({}));
-        },
-        discoveryNews: env.NEWS_DISCOVERY ? undefined : async () => (await discoveryNews(env)).json(),
-        companyNews: async id => (await companyNews(request, context, id, env)).json(),
-      });
-    }
-    if (!["/", "/health", "/api/overview", "/api/market-data", "/api/history", "/api/company-valuations", "/api/company-news", "/api/news-discovery"].includes(pathname)) {
-      return new Response("Not found", { status: 404 });
-    }
-    if (!["GET", "HEAD"].includes(request.method)) {
-      return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
-    }
-    if (pathname === "/") {
-      return env.ASSETS.fetch(request).then(asset => {
-        const headers = new Headers(asset.headers);
-        headers.set("Cache-Control", "no-store");
-        headers.set("Cloudflare-CDN-Cache-Control", "no-store");
-        return new Response(asset.body, { status: asset.status, headers });
-      });
-    }
-
-    if (["/api/market-data", "/api/history", "/api/company-news", "/api/news-discovery", "/api/company-valuations"].includes(pathname)) {
-      const result = pathname === "/api/history"
-        ? marketHistory(request, context, searchParams, env)
-        : pathname === "/api/company-news" ? companyNews(request, context, searchParams.get("id"), env)
-          : pathname === "/api/news-discovery" ? discoveryNews(env)
-          : pathname === "/api/company-valuations" ? companyValuations(request, context, searchParams.get("company") ?? undefined, env)
-          : marketData(request, context, env);
-      return result.then(response => {
-        if (pathname !== "/api/market-data" && request.method !== "HEAD") return response;
-        const headers = new Headers(response.headers);
-        if (pathname === "/api/market-data") {
-          headers.set("Cache-Control", "private, no-store");
-          headers.set("Cloudflare-CDN-Cache-Control", "no-store");
-          headers.delete("X-Market-Cache-Until");
-        }
-        return new Response(request.method === "HEAD" ? null : response.body, { status: response.status, headers });
-      });
-    }
-
-    let response;
-    if (pathname === "/health") {
-      response = Response.json({ status: "ok" });
-    } else {
-      const cursor = searchParams.get("cursor") ?? "0";
-      response = /^[0-3]$/.test(cursor)
-        ? Response.json(queryOverview(Number(cursor)))
-        : Response.json({ error: "cursor must be an integer from 0 through 3" }, { status: 400 });
-    }
-
-    return request.method === "HEAD"
-      ? new Response(null, { status: response.status, headers: response.headers })
-      : response;
-  },
+  fetch: serve,
 };
+
+function serve(request, env = {}, context) {
+  const url = new URL(request.url);
+  const { pathname, searchParams } = url;
+  if (pathname === "/mcp") {
+    return handleMcpRequest(request, {
+      filingLog: env.FILING_LOG ? args => filingLog(env, "read", args) : undefined,
+      marketData: async () => {
+        const response = await marketData(request, context, env, true);
+        if (!response.ok) return { simulated: false, quotes: [], wire: emptyWire() };
+        return response.json();
+      },
+      marketHistory: async (id, range) => (await marketHistory(request, context,
+        new URLSearchParams({ id, range }), env, true)).json(),
+      companyValuations: async id => (await companyValuations(request, context, id, env, true)).json(),
+      equityProviderEnabled: Boolean(equityProvider(env)),
+      alpacaConfigured: alpacaConfigured(env),
+      alpacaNewsEnabled: alpacaNewsEnabled(env),
+      candleFeedConnected: id => Boolean(equityProvider(env, id) || spotProvider(env, id) || (id === tendies.id && env.MARKET_COLLECTOR)),
+      equityCandles: (id, range, interval) => {
+        if (!["1m", "5m", "30m", "1h", "1d", "1mo"].includes(interval)) return {};
+        return marketHistory(request, context, new URLSearchParams({ id, range, interval }), env, true)
+          .then(response => response.json()).catch(() => ({}));
+      },
+      articleDiscovery: env.NEWS_DISCOVERY ? () => articleDiscovery(env) : undefined,
+      companyNews: async id => (await companyNews(request, context, id, env, true)).json(),
+    });
+  }
+  if (!["/", "/health", "/api/overview", "/api/market-data", "/api/history", "/api/company-valuations", "/api/company-news", "/api/news-discovery"].includes(pathname)) {
+    return new Response("Not found", { status: 404 });
+  }
+  if (!["GET", "HEAD"].includes(request.method)) {
+    return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
+  }
+  if (pathname === "/") {
+    return env.ASSETS.fetch(request).then(asset => {
+      const headers = new Headers(asset.headers);
+      headers.set("Cache-Control", "no-store");
+      headers.set("Cloudflare-CDN-Cache-Control", "no-store");
+      return new Response(asset.body, { status: asset.status, headers });
+    });
+  }
+
+  if (["/api/market-data", "/api/history", "/api/company-news", "/api/news-discovery", "/api/company-valuations"].includes(pathname)) {
+    const result = pathname === "/api/history"
+      ? marketHistory(request, context, searchParams, env)
+      : pathname === "/api/company-news" ? companyNews(request, context, searchParams.get("id"), env)
+        : pathname === "/api/news-discovery" ? articleDiscovery(env, true).then(data => Response.json(data))
+        : pathname === "/api/company-valuations" ? companyValuations(request, context, searchParams.get("company") ?? undefined, env)
+        : marketData(request, context, env);
+    return result.then(response => {
+      const noStore = pathname === "/api/market-data" || (alpacaConfigured(env) &&
+        (pathname === "/api/history" || pathname === "/api/company-news"));
+      if (!noStore && request.method !== "HEAD") return response;
+      const headers = new Headers(response.headers);
+      if (noStore) {
+        headers.set("Cache-Control", "private, no-store");
+        headers.set("Cloudflare-CDN-Cache-Control", "no-store");
+        headers.delete("X-Market-Cache-Until");
+      }
+      return new Response(request.method === "HEAD" ? null : response.body, { status: response.status, headers });
+    });
+  }
+
+  let response;
+  if (pathname === "/health") {
+    response = Response.json({ status: "ok" });
+  } else {
+    const cursor = searchParams.get("cursor") ?? "0";
+    response = /^[0-3]$/.test(cursor)
+      ? Response.json(queryOverview(Number(cursor)))
+      : Response.json({ error: "cursor must be an integer from 0 through 3" }, { status: 400 });
+  }
+
+  return request.method === "HEAD"
+    ? new Response(null, { status: response.status, headers: response.headers })
+    : response;
+}

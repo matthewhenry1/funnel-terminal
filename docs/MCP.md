@@ -1,15 +1,17 @@
 # Market data MCP
 
-Connect a Streamable HTTP client to `/mcp` on the same host as the dashboard. The SDK serves 2026-07-28 clients with `server/discover` and older clients with the 2025 stateless initialization flow. Quote and history calls use the market queries that serve the browser. Requests with an Origin header must match the endpoint origin.
+Connect a Streamable HTTP client to `/mcp` on the dashboard's local or hosted URL. Both use the same provider settings. See [Terminal setup](PERSONAL-SETUP.md). The SDK serves 2026-07-28 clients with `server/discover` and older clients with the 2025 stateless initialization flow. Quote and history calls use the market queries that serve the browser. Requests with an Origin header must match the endpoint origin.
+
+The client calls Terminal. Provider adapters run in the Worker collectors, which own credentials, retries and polling budgets. MCP tools and subscriptions read the same stored observations as the dashboard. A request for an uncached range or company can register interest with the scheduled collector. The first response reports available coverage, and a later read can return newly ingested data. No MCP read calls a provider directly.
 
 | Capability | Scope |
 | --- | --- |
 | Overview, instrument search, quotes | Live observations, coverage gaps, source references and Unix millisecond timestamps |
 | History | Sampled oracle and swap observations, plus published daily observations |
 | Company valuations | Dated issuer disclosures for Anthropic, OpenAI and Stripe, separate from stock quotes |
-| Candles | Equity OHLCV requires an entitled Massive feed. Other instruments return an explicit gap |
+| Candles | Delayed Alpaca SIP for supported equities and ETFs, Hyperliquid HYPE/USDC spot, and finalized Tendies pool trades in WETH. Kraken USD spot bars are available when entitled. A browser embed supplies no records to this tool |
 | Movers | Ranked only within the same comparison basis, unit, start and end timestamps |
-| News | Markets by default. Request World or Tech separately. Supported company queries default to SEC 8-K and 8-K/A filings. Date-only releases carry `publishedOn` and keep `publishedAt` empty |
+| News | Markets by default. Request World or Tech separately. Supported company queries include SEC 8-K and 8-K/A filings and optional Fiscal.ai and Benzinga headlines through the configured Alpaca News feed. Date-only releases carry `publishedOn` and keep `publishedAt` empty |
 | Robinhood Chain activity | Tendies pool quote, estimated pool value and rolling 24-hour volume, a history link, and explicit coverage gaps |
 | Robinhood Chain launches | Explicit coverage gap until launch events are ingested |
 
@@ -17,13 +19,13 @@ The Tendies snapshot uses the on-chain Uniswap adapter in MCP. Pool value estima
 
 The `market://overview`, `market://quotes`, `market://quotes/{id}`, `market://wire` and `market://robinhood/tokens/TENDIES` resources support change notifications over the 2026 subscription stream. Each open stream checks the current read model once per minute and closes after five minutes. It emits updates only for resources whose source data changed. Changes in retrieval time alone do not trigger updates. Legacy clients can read the same resources and tools through their supported protocol.
 
-The Wire has separate subscribable resources for Markets (`market://wire`), Tech (`market://wire/tech`) and World (`market://wire/world`). A notification tells the client to reread that channel. Intermediate changes can disappear between polls. The SEC filing log supports replay. See the [agent readiness review](../../AGENT-READINESS.md) for the recovery contract.
+The Wire has separate subscribable resources for Markets (`market://wire`), Tech (`market://wire/tech`) and World (`market://wire/world`). A notification tells the client to reread that channel. Intermediate changes can disappear between polls. The SEC filing log supports replay. See the [agent readiness review](AGENT-READINESS.md) for the recovery contract.
 
 Subscribe and then read a resource. After reconnecting, open a new subscription and reread the resources you need. History and launch coverage resources support on-demand reads. The overview revision is an opaque content identifier. Ordered event cursors, durable checkpoints and lossless replay remain part of the event delivery design. They require a shared ingest log with provider event or observation identities, persisted snapshots and a defined retention window.
 
 References: [MCP HTTP SDK](https://ts.sdk.modelcontextprotocol.io/v2/serving/web-standard), [resource change notifications](https://ts.sdk.modelcontextprotocol.io/v2/servers/notifications).
 
-For listed stocks, `change` compares the same two completed regular sessions when both are available from the entitled feed. Fallback moves carry their original basis in `referenceChange`.
+For listed stocks, `change` compares two completed regular sessions when both are available. Alpaca's `intradayChange` compares the latest completed five-minute regular-session bar with the previous regular-session close. Fallback moves carry their original basis in `referenceChange`.
 
 ## Filing event pilot
 

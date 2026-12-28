@@ -1,0 +1,34 @@
+# Terminal setup
+
+The dashboard and MCP use the same Alpaca configuration on the local URL and on Cloudflare. Start with one `.dev.vars` file at the repository root.
+
+## Configure Alpaca
+
+1. Run `npm ci`.
+2. Generate an API key and secret in the Alpaca dashboard. Paper Trading credentials can be used for market-data reads. [Alpaca market data authentication](https://docs.alpaca.markets/us/docs/about-market-data-api)
+3. Add the credentials to `.dev.vars`. Set `ALPACA_NEWS_ENABLED=1` to include company headlines. Keep the file out of Git.
+
+   ```dotenv
+   ALPACA_API_KEY_ID=
+   ALPACA_API_SECRET_KEY=
+   ALPACA_NEWS_ENABLED=1
+   ```
+
+## Run Terminal
+
+- **Local** runs with `npm run dev`. Open the URL printed by the server. Restart the dev server after editing `.dev.vars`.
+- **Cloudflare** uses the [deployment command in AGENTS.md](../AGENTS.md#run-and-deploy-terminal). It sets the custom domain and uploads the same file as Worker secrets. Keep the Alpaca bindings deployed while your entitlement covers distribution through the hosted dashboard and MCP. [Alpaca redistribution policy](https://alpaca.markets/support/redistribute-alpaca-api)
+
+Connect a Streamable HTTP MCP client at `/mcp` on either URL.
+
+With permission to serve Kraken data through the dashboard and MCP, add `KRAKEN_MARKET_DATA=1` to the same file. This enables native BTC/USD, ETH/USD and SOL/USD spot charts. TradingView supplies the browser candles before that feed is configured. HYPE uses Hyperliquid spot in USDC and Tendies uses verified Uniswap swaps in WETH. [Kraken terms](https://www.kraken.com/legal/global-terms)
+
+## Verify the feeds
+
+- Select a listed equity such as NVDA and open the chart's **Data source** disclosure. Compare with `get_candles` using `{"id":"NVDA","range":"1D"}`. The source is **Alpaca SIP (delayed)** when Alpaca supplies the bars. Terminal uses a 16-minute cutoff and completed bars. SPY and QQQ are ETF series.
+- Call `get_quotes` with `{"ids":["NVDA","SPY","QQQ"]}`. Check the observation time. During the session the value can reflect the latest completed five-minute bar, with `intradayChange` measured against the previous close. The `change` field compares completed regular sessions.
+- With Alpaca News configured, check **Company news** and call `get_news` with `{"instrumentId":"NVDA","publisher":"alpaca"}`. Both use ticker-filtered headlines from Fiscal.ai and Benzinga when Alpaca returns them. SEC reports appear under **Company filings**. [Alpaca News API](https://docs.alpaca.markets/us/reference/news-3)
+
+Charts with open, high, low and close values use candlesticks. Spot gold uses the OANDA chart embedded from TradingView. The published oil and Treasury series plot daily observations.
+
+See [Wire sources](WIRE-SOURCES.md) for preferred publishers and GDELT coverage.

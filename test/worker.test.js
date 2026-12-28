@@ -3,6 +3,7 @@ import test from "node:test";
 import worker from "../src/index.js";
 
 import { queryOverview } from "../src/overview/fixtures.js";
+import { loadDiscoveryIndex } from "../src/market/news-discovery.js";
 
 function request(path, method = "GET", context) {
   return worker.fetch(new Request("https://example.test" + path, { method }), {
@@ -227,7 +228,7 @@ test("news discovery preserves headline and seen time without inventing a public
       { url: "https://reuters.com.example.net/world/example-2026-12-27/", title: "Outside article", seendate: "20261227T220500Z" },
     ] });
   });
-  const { items } = await (await request("/api/news-discovery")).json();
+  const { items } = await loadDiscoveryIndex();
   assert.deepEqual(items.map(item => item.sourceUrl), [
     "https://www.reuters.com/world/example-2026-12-27",
     "https://apnews.com/article/example",

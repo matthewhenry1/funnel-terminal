@@ -8,7 +8,7 @@ import { queryCompanyValuations } from "../market/company-valuations.js";
 import { dailyMacroIds, instruments, liveSources, ribbonIds, tendies, treasuryIds } from "../market/instruments.js";
 import { SearchIcon, TickerSearch } from "./TickerSearch.js";
 import { hasCompanyNews } from "../market/company-news.js";
-import { CompanyResearch } from "./NewsResearch.js";
+import { alpacaEquityIds } from "../market/alpaca.js";
 import { ReleaseCalendar } from "./ReleaseCalendar.js";
 import { CompanyNews } from "./CompanyNews.js";
 import { HistoryPlot } from "./HistoryPlot.js";
@@ -53,6 +53,7 @@ type Quote = {
   value: number | null; change: number | null; changeUnit: string; comparison: string;
   comparisonWindow?: { from: number; to: number } | null;
   referenceChange?: { value: number; comparison: string; window: { from: number; to: number } | null };
+  intradayChange?: { value: number; comparison: string; window: { from: number; to: number } };
   sessionDate?: string;
   points: { at: number; value: number }[];
   observation: { source: string; observedAt: number | null; freshness: string; isStale: boolean; retrievedAt?: number | null } | null;
@@ -62,7 +63,7 @@ type Quote = {
   market?: Market;
 };
 type LiveQuote = Pick<Quote, "id" | "state" | "source"> & Partial<Pick<Quote,
-  "value" | "change" | "changeUnit" | "comparison" | "comparisonWindow" | "referenceChange" | "sessionDate" |
+  "value" | "change" | "changeUnit" | "comparison" | "comparisonWindow" | "referenceChange" | "intradayChange" | "sessionDate" |
   "points" | "observation" | "market" | "sourceUrl">>;
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const tokenPrice = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 6 });
@@ -160,6 +161,13 @@ function MacroSeries({ group, quotes, selected, onSelect }: {
       </button>;
     })}
   </div>;
+}
+
+function displayedChange(quote: Quote): Quote {
+  const intraday = quote.intradayChange;
+  if (!intraday || quote.observation?.isStale) return quote;
+  return { ...quote, change: intraday.value, comparison: intraday.comparison,
+    comparisonWindow: intraday.window, sessionDate: undefined };
 }
 
 function WatchlistChange({ quote }: { quote: Quote }) {
@@ -282,7 +290,7 @@ function ChartRanges({ range, ranges, recent, onSelect }: {
   </div>;
 }
 
-function ChartSource({ children }: { children: ReactNode }) {
+function ChartSource({ quote, children }: { quote?: Quote; children: ReactNode }) {
   return <details className="chart-source" onKeyDown={event => {
     if (event.key !== "Escape" || !event.currentTarget.open) return;
     event.stopPropagation();
@@ -294,8 +302,42 @@ function ChartSource({ children }: { children: ReactNode }) {
         <circle cx="10" cy="10" r="7.2"/><path d="M10 9v4M10 6.6h.01" strokeLinecap="round"/>
       </svg><span className="visually-hidden">Data source</span>
     </summary>
-    <dl>{children}</dl>
+    <dl>
+      {quote?.source && <div><dt>Quote provider</dt><dd>{quote.source === publishedCloseSource ?
+        <a href={quote.sourceUrl}>Reported close</a> : quote.source}</dd></div>}
+      {quote?.source && <div><dt>Latest quote</dt><dd>{quoteMetadata(quote)}</dd></div>}
+      {quote?.comparison && <div><dt>Comparison</dt><dd>{quote.comparison}</dd></div>}
+      {children}
+    </dl>
   </details>;
+}
+
+function ChartPanel({ quote, status, ranges, sourceDetails, viewport = "native", children, footer }: {
+  quote?: Quote;
+  status?: ReactNode;
+  ranges?: ReactNode;
+  sourceDetails?: ReactNode;
+  viewport?: "native" | "embedded" | "single";
+  children: ReactNode;
+  footer?: ReactNode;
+}) {
+  return <div className="chart">
+    {quote && <div className="chart-toolbar">
+      <span className="chart-status" role={viewport === "embedded" ? undefined : "status"}>{status}</span>
+      <div className="chart-actions">
+        {ranges}
+        <ChartSource quote={quote}>{sourceDetails}</ChartSource>
+      </div>
+    </div>}
+    <div className={viewport === "single" ? "chart-single" : "chart-viewport"} data-viewport={viewport}>
+      {children}
+    </div>
+    {footer}
+  </div>;
+}
+
+function isAlpacaHistory(source?: string | null) {
+  return source?.startsWith("Alpaca SIP") === true;
 }
 
 function Chart({ quote, showListedHistory, initialRange }: {
@@ -303,7 +345,7 @@ function Chart({ quote, showListedHistory, initialRange }: {
 }) {
   const isTendies = quote.id === tendies.id;
   const daily = dailyHistory.has(quote.id);
-  const supported = Object.hasOwn(providers, quote.id) || quote.source === "Massive";
+  const supported = Object.hasOwn(providers, quote.id) || quote.source === "Massive" || isAlpacaHistory(quote.source);
   const [range, setRange] = useState<ChartRange | null>(() => supported ? initialRange ?? (daily ? "1M" : "1W") : null);
   const unit = isTendies ? "WETH" : quote.unit;
   const [history, setHistory] = useState<History | "error" | null>(() => savedHistory(quote.id, range, unit));
@@ -330,16 +372,17 @@ function Chart({ quote, showListedHistory, initialRange }: {
         const response = await fetch("/api/history?" + params, { signal });
         if (!response.ok) throw new Error("History is unavailable");
         const result: History = await response.json();
-        if (result.id !== quote.id || result.range !== range || result.unit !== unit ||
+        if (result.id !== quote.id || result.range !== range ||
+            (result.unit !== unit && !(quote.id === "HYPE" && result.kind === "candles" && result.unit === "USDC")) ||
             !result.coverage || !Array.isArray(result.points)) throw new Error("Unexpected history response");
         if (result.emptyReason === "feed" && !result.points.length) throw new Error("History feed is unavailable");
         if (!controller.signal.aborted) {
           const saved = savedHistory(quote.id, range, unit);
-          const useSaved = saved && (!result.points.length ||
+          const useSaved = saved && !isAlpacaHistory(result.source) && (!result.points.length ||
             ((result.coverage.observedTo ?? 0) <= (saved.coverage.observedTo ?? 0) &&
               (result.points.length < saved.points.length || result.retainedAt)));
           setHistory(useSaved ? { ...saved, retainedAt: saved.retainedAt ?? saved.coverage.requestedTo } : result);
-          if (!useSaved && result.points.length) {
+          if (!useSaved && result.points.length && result.kind !== "candles") {
             try {
               localStorage.setItem(historyKey(quote.id, range), JSON.stringify(result));
             } catch {
@@ -408,64 +451,58 @@ function Chart({ quote, showListedHistory, initialRange }: {
         current?.points.length === 1 ? "1 observation in this range" :
           current?.state === "partial" ? "Partial history" : null;
   const canRetry = !refreshing && (unavailable || refreshFailed);
-  const basis = current?.kind === "candles" ? "Split-adjusted trade bars. May include extended-hours trading." :
+  const basis = current?.kind === "candles" ?
+    (isAlpacaHistory(current.source) ? "Split-adjusted consolidated trades, delayed at least 15 minutes. Intraday bars may include extended hours." :
+      current.source === "Massive" ? "Split-adjusted trade bars. May include extended-hours trading." :
+        isTendies ? "Trades in the Uniswap pool, in WETH per TENDIES. Only finalized blocks are included." :
+          "Completed spot trade bars · " + chartUnit) :
     current?.kind === "swap" ? "Pool price after sampled swaps, in WETH per TENDIES." :
     current?.kind === "oracle" ? "Sampled reference-price updates from the active Chainlink feed phase." :
       archiveLoaded ? "Coin Metrics PriceUSD. Sampled daily reference prices retain highs and lows." :
       current?.kind === "daily" && range === "ALL" ? "Published daily observations sampled to retain highs and lows." :
         current?.kind === "daily" ? "Published daily observations." : null;
 
-  return <div className="chart">
-    {supported && <div className="chart-toolbar">
-      <span className="chart-status" role="status">
-        {[statusMessage, partialMessage,
-          range === "ALL" && coverage?.observedFrom != null ? "From " + date.format(coverage.observedFrom) : null,
-          points.length > 0 && !current?.points.length ? activity : null].filter(Boolean).join(" · ")}
-      </span>
-      <div className="chart-actions">
-        <ChartRanges range={range} ranges={chartRanges} recent={!isTendies} onSelect={selectRange}/>
-        <ChartSource>
-          {quote.source && <div><dt>Quote provider</dt><dd>{quote.source}</dd></div>}
-          {quote.source && <div><dt>Latest quote</dt><dd>{quoteMetadata(quote)}</dd></div>}
-          {quote.comparison && <div><dt>Comparison</dt><dd>{quote.comparison}</dd></div>}
-          {current?.source && <div><dt>History provider</dt><dd>{current.sourceUrl
-            ? <a href={current.sourceUrl} target="_blank" rel="noreferrer">{current.source}</a> : current.source}</dd></div>}
-          {current?.license && <div><dt>History license</dt><dd>
-            <a href={current.license.url} target="_blank" rel="noreferrer">{current.license.name}</a>
-          </dd></div>}
-          {basis && <div><dt>History basis</dt><dd>{basis}</dd></div>}
-          {coverage?.observedFrom != null && coverage.observedTo != null && <div><dt>History dates</dt><dd>
-            {date.format(coverage.observedFrom)}{coverage.observedTo !== coverage.observedFrom && " – " + date.format(coverage.observedTo)}
-          </dd></div>}
-          {current?.retainedAt && <div><dt>Stored through</dt><dd>{dateStamp(current.retainedAt)}</dd></div>}
-          {showListedHistory && <div><dt>Chart view</dt><dd>
-            <button type="button" onClick={showListedHistory}>{quote.id === "XAU" ? "OANDA spot history" : "Exchange history"}</button>
-          </dd></div>}
-          {points.length > 1 && <div><dt>Chart library</dt><dd>TradingView Lightweight Charts™ · Copyright © 2025 TradingView, Inc.</dd></div>}
-        </ChartSource>
-      </div>
-    </div>}
-    <div className={points.length === 1 ? "chart-single" : "chart-viewport"} key={range ?? "recent"}>
-      {points.length === 1 ? <div className="chart-readout">
-        <strong>{formatPrice(points[0].value)}{chartUnit === "%" ? "" : " " + chartUnit}</strong>
-        <span>{showDailyDates ? date.format(points[0].at) : dateStamp(points[0].at)}</span>
-      </div> : points.length > 1 ? <HistoryPlot points={points} candles={current?.candles} preview={preview}
-        daily={showDailyDates || current?.interval === "1d" || current?.interval === "1mo"}
-        unit={chartUnit === "%" ? "" : " " + chartUnit} formatPrice={formatPrice}
-        formatTime={showDailyDates ? date.format : dateStamp}/> :
-        <div className={loading ? "empty chart-empty chart-loading" : "empty chart-empty"} role="status">
-          <span>{loading ? activity ?? "Loading history…" : unavailable ? "History is temporarily unavailable." :
-            range ? "No observations in this range." : quote.state === "loading" ? "Retrieving observations…" :
-              "No observations available for " + quote.name + "."}</span>
-        </div>}
-    </div>
-    {canRetry && <div className="chart-retry">
+  const single = points.length === 1 && !current?.candles?.length;
+  return <ChartPanel quote={supported ? quote : undefined} viewport={single ? "single" : "native"}
+    status={[statusMessage, partialMessage,
+      range === "ALL" && coverage?.observedFrom != null ? "From " + date.format(coverage.observedFrom) : null,
+      points.length > 0 && !current?.points.length ? activity : null].filter(Boolean).join(" · ")}
+    ranges={<ChartRanges range={range} ranges={chartRanges} recent={!isTendies} onSelect={selectRange}/>}
+    sourceDetails={<>
+      {current?.source && <div><dt>History provider</dt><dd>{current.sourceUrl
+        ? <a href={current.sourceUrl} target="_blank" rel="noreferrer">{current.source}</a> : current.source}</dd></div>}
+      {current?.license && <div><dt>History license</dt><dd>
+        <a href={current.license.url} target="_blank" rel="noreferrer">{current.license.name}</a>
+      </dd></div>}
+      {basis && <div><dt>History basis</dt><dd>{basis}</dd></div>}
+      {coverage?.observedFrom != null && coverage.observedTo != null && <div><dt>History dates</dt><dd>
+        {date.format(coverage.observedFrom)}{coverage.observedTo !== coverage.observedFrom && " – " + date.format(coverage.observedTo)}
+      </dd></div>}
+      {current?.retainedAt && <div><dt>Stored through</dt><dd>{dateStamp(current.retainedAt)}</dd></div>}
+      {showListedHistory && <div><dt>Chart view</dt><dd>
+        <button type="button" onClick={showListedHistory}>{quote.id === "XAU" ? "OANDA spot history" : "Exchange history"}</button>
+      </dd></div>}
+      {points.length > 1 && <div><dt>Chart library</dt><dd>TradingView Lightweight Charts™ · Copyright © 2025 TradingView, Inc.</dd></div>}
+    </>}
+    footer={canRetry && <div className="chart-retry">
       {points.length > 0 && <span>Couldn’t update history.</span>}
       <button type="button" onClick={() => { setWaiting(false); setRefreshing(true); setAttempt(value => value + 1); }}>
         Retry history
       </button>
-    </div>}
-  </div>;
+    </div>}>
+    {single ? <div className="chart-readout">
+      <strong>{formatPrice(points[0].value)}{chartUnit === "%" ? "" : " " + chartUnit}</strong>
+      <span>{showDailyDates ? date.format(points[0].at) : dateStamp(points[0].at)}</span>
+    </div> : points.length ? <HistoryPlot key={range ?? "recent"} points={points} candles={current?.candles} preview={preview}
+      daily={showDailyDates || current?.interval === "1d" || current?.interval === "1mo"}
+      unit={chartUnit === "%" ? "" : " " + chartUnit} formatPrice={formatPrice}
+      formatTime={showDailyDates ? date.format : dateStamp}/> :
+      <div className={loading ? "empty chart-empty chart-loading" : "empty chart-empty"} role="status">
+        <span>{loading ? activity ?? "Loading history…" : unavailable ? "History is temporarily unavailable." :
+          range ? "No observations in this range." : quote.state === "loading" ? "Retrieving observations…" :
+            "No observations available for " + quote.name + "."}</span>
+      </div>}
+  </ChartPanel>;
 }
 
 const trendDay = 86_400_000;
@@ -559,6 +596,9 @@ function Sparkline({ quote, equityHistoryEnabled }: { quote: Quote; equityHistor
 }
 
 const widgetPeriods = { "1D": "1d|1", "1W": "1w|15", "1M": "1m|30", ALL: "all|1M" };
+const krakenWidgets: Partial<Record<string, string>> = {
+  BTC: "KRAKEN:BTCUSD", ETH: "KRAKEN:ETHUSD", SOL: "KRAKEN:SOLUSD",
+};
 const widgetSymbols: Partial<Record<string, string>> = {
   AAPL: "NASDAQ:AAPL", AMZN: "NASDAQ:AMZN", GOOGL: "NASDAQ:GOOGL", META: "NASDAQ:META",
   MSFT: "NASDAQ:MSFT", NVDA: "NASDAQ:NVDA", TSLA: "NASDAQ:TSLA", ANT: "NASDAQ:ANT", NET: "NYSE:NET",
@@ -574,14 +614,14 @@ function tradingViewSymbolUrl(symbol: string) {
   return "https://www.tradingview.com/symbols/" + symbol.replace(":", "-") + "/";
 }
 
-function TradingViewFrame({ src, label }: { src: string; label: string }) {
+function TradingViewFrame({ src, label, trimEdge }: { src: string; label: string; trimEdge: boolean }) {
   const [ready, setReady] = useState(false);
   const reveal = useRef<number>(0);
   useEffect(() => () => window.clearTimeout(reveal.current), []);
 
   return <div className="chart-body external-chart-slot" aria-busy={!ready}>
     {!ready && <div className="chart-placeholder" role="status">Loading price history…</div>}
-    <iframe className="external-chart" title={label} src={src} data-ready={ready}
+    <iframe className="external-chart" title={label} src={src} data-ready={ready} data-trim-edge={trimEdge}
       onLoad={() => {
         window.clearTimeout(reveal.current);
         reveal.current = window.setTimeout(() => setReady(true), 180);
@@ -589,10 +629,23 @@ function TradingViewFrame({ src, label }: { src: string; label: string }) {
   </div>;
 }
 
+function candleWidgetUrl(symbol: string, dark: boolean) {
+  const options = {
+    symbol, theme: dark ? "dark" : "light", autosize: true, width: "100%", height: "100%",
+    interval: "30", style: "1", timezone: "Etc/UTC", locale: "en",
+    allow_symbol_change: false, hide_side_toolbar: true, hide_top_toolbar: true, hide_legend: true,
+    save_image: false, backgroundColor: dark ? "#0b0c0e" : "#ffffff",
+  };
+  return "https://www.tradingview-widget.com/embed-widget/advanced-chart/?locale=en#" +
+    encodeURIComponent(JSON.stringify(options));
+}
+
 function ListedChart({ quote, symbol, dark, benchmark }: { quote: Quote; symbol: string; dark: boolean; benchmark?: BenchmarkChart }) {
   const [reference, setReference] = useState(false);
   const [range, setRange] = useState<ChartRange>("1W");
-  const historyLabel = quote.id === "XAU" ? "OANDA XAU/USD · USD/oz" : benchmark ? benchmark.proxyTicker + " · ETF proxy" :
+  const advanced = quote.id === "XAU" || symbol.startsWith("KRAKEN:");
+  const historyLabel = quote.id === "XAU" ? "OANDA XAU/USD · USD/oz" :
+    symbol.startsWith("KRAKEN:") ? "Kraken spot · " + quote.id + "/USD" : benchmark ? benchmark.proxyTicker + " · ETF proxy" :
     quote.tracksBenchmark ? "ETF history" : symbol.startsWith("NASDAQ:") ? "Nasdaq history" : "NYSE history";
   const widgetUrl = tradingViewSymbolUrl(symbol);
   const options = {
@@ -608,34 +661,20 @@ function ListedChart({ quote, symbol, dark, benchmark }: { quote: Quote; symbol:
   };
   if (reference) return <Chart key={range} quote={quote} showListedHistory={() => setReference(false)} initialRange={range}/>;
   const reportedClose = quote.source === publishedCloseSource;
-  return <div className="chart">
-    <div className="chart-toolbar">
-      <span className="chart-status">
-        {historyLabel} · <a className="chart-provider" href={widgetUrl}>TradingView</a>
-      </span>
-      <div className="chart-actions">
-        <ChartRanges range={range} ranges={chartRanges} onSelect={next => next && setRange(next)}/>
-        <ChartSource>
-          {quote.source && <div><dt>Quote provider</dt><dd>{reportedClose ?
-            <a href={quote.sourceUrl}>Reported close</a> : quote.source}</dd></div>}
-          {quote.observation && <div><dt>Quote time</dt><dd>{quoteMetadata(quote)}</dd></div>}
-          {quote.comparison && <div><dt>Comparison</dt><dd>{quote.comparison}</dd></div>}
-          {quote.source && !reportedClose && <div><dt>Chart view</dt><dd>
-            <button type="button" onClick={() => setReference(true)}>Reference history</button>
-          </dd></div>}
-        </ChartSource>
-      </div>
-    </div>
-    <div className="chart-viewport listed-chart-viewport">
-      {reportedClose && <div className="chart-readout"><strong>{value(quote)} USD</strong><span>
-        {quote.observation?.observedAt != null ? "Close · " + date.format(quote.observation.observedAt) : "Reported close"}
-      </span></div>}
-      <TradingViewFrame key={range + ":" + dark}
-        label={(benchmark ? benchmark.proxyTicker + " ETF proxy" : quote.name) + " price history on TradingView"}
-        src={"https://www.tradingview-widget.com/embed-widget/symbol-overview/?locale=en#" +
-          encodeURIComponent(JSON.stringify(options))}/>
-    </div>
-  </div>;
+  return <ChartPanel quote={quote} viewport="embedded"
+    status={<>{historyLabel} · <a className="chart-provider" href={widgetUrl}>TradingView</a></>}
+    ranges={!advanced && <ChartRanges range={range} ranges={chartRanges} onSelect={next => next && setRange(next)}/>}
+    sourceDetails={quote.source && !reportedClose && <div><dt>Chart view</dt><dd>
+      <button type="button" onClick={() => setReference(true)}>Reference history</button>
+    </dd></div>}>
+    {reportedClose && <div className="chart-readout"><strong>{value(quote)} USD</strong><span>
+      {quote.observation?.observedAt != null ? "Close · " + date.format(quote.observation.observedAt) : "Reported close"}
+    </span></div>}
+    <TradingViewFrame key={range + ":" + dark} trimEdge={advanced}
+      label={(benchmark ? benchmark.proxyTicker + " ETF proxy" : quote.name) + " price history on TradingView"}
+      src={advanced ? candleWidgetUrl(symbol, dark) : "https://www.tradingview-widget.com/embed-widget/symbol-overview/?locale=en#" +
+        encodeURIComponent(JSON.stringify(options))}/>
+  </ChartPanel>;
 }
 
 type DatedPoint = { id: string; day: string; value: number; label?: string };
@@ -789,6 +828,8 @@ function App() {
   const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl ";
   const [pricing, setPricing] = useState(privatePricing);
   const [equityHistoryEnabled, setEquityHistoryEnabled] = useState(false);
+  const [alpacaNewsEnabled, setAlpacaNewsEnabled] = useState(false);
+  const [krakenSpot, setKrakenSpot] = useState(false);
   const [releases, setReleases] = useState<MacroReleases | null>(null);
   const [live, setLive] = useState<LiveQuote[] | null>(null);
   const quotes = [...instruments, tendies, ...privateCompanies].map<Quote>(item => {
@@ -803,10 +844,11 @@ function App() {
     instrument === "WTI" || instrument === "BRENT" ? "oil" : null;
   const benchmark = benchmarks[quote.id];
   const trackedBenchmark = quote.tracksBenchmark && benchmarks[quote.tracksBenchmark];
-  const chartSymbol = benchmark?.proxySymbol ?? widgetSymbols[quote.id];
-  const detailQuote = quote.change === null && quote.referenceChange ? {
-    ...quote, change: quote.referenceChange.value, comparison: quote.referenceChange.comparison,
-  } : quote;
+  const chartSymbol = benchmark?.proxySymbol ?? widgetSymbols[quote.id] ?? (!krakenSpot ? krakenWidgets[quote.id] : undefined);
+  const displayQuote = displayedChange(quote);
+  const detailQuote = displayQuote.change === null && displayQuote.referenceChange ? {
+    ...displayQuote, change: displayQuote.referenceChange.value, comparison: displayQuote.referenceChange.comparison,
+  } : displayQuote;
   const disclosure = quote.disclosure;
   const shareMark = quote.shareMark;
 
@@ -827,7 +869,8 @@ function App() {
     let timer: number;
     async function refresh() {
       try {
-        const response = await fetch("/api/market-data", { signal: controller.signal, cache: "no-store" });
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]);
+        const response = await fetch("/api/market-data", { signal, cache: "no-store" });
         if (!response.ok) throw new Error("Market data request failed");
         const data = await response.json();
         if (!Array.isArray(data.quotes)) throw new Error("Invalid market data response");
@@ -835,6 +878,8 @@ function App() {
           setOfficialWire(data.wire ?? { source: "Federal Reserve", state: "unavailable", items: [] });
           setReleases(data.releases ?? null);
           setEquityHistoryEnabled(data.equityHistoryEnabled === true);
+          setAlpacaNewsEnabled(data.alpacaNewsEnabled === true);
+          setKrakenSpot(data.krakenSpot === true);
           setLive(previous => (data.quotes as LiveQuote[]).map(entry => {
             const last = previous?.find(item => item.id === entry.id);
             if (entry.state === "unavailable" && last?.observation) {
@@ -981,7 +1026,7 @@ function App() {
               <strong><UpdatingPrice amount={item.value}>{value(item)}</UpdatingPrice>
                 {item.value !== null && item.unit !== "%" && <> <small>{item.unit}</small></>}
               </strong>
-              <span className="macro-meta"><Change quote={item}/>
+              <span className="macro-meta"><Change quote={displayedChange(item)}/>
                 <small className="macro-time-wide">{metadata}</small>
                 <small className="macro-time-short" title={metadata}>
                   {observed == null ? (item.state === "loading" ? "Loading" : "No data")
@@ -1034,7 +1079,11 @@ function App() {
               </a></>}
             </p>
             {macroGroup && <MacroSeries group={macroGroup} quotes={quotes} selected={instrument} onSelect={setInstrument}/>}
-            {chartSymbol && quote.source !== "Massive"
+            {chartSymbol && live === null ? <ChartPanel viewport="embedded">
+              <div className="chart-body external-chart-slot" aria-busy="true">
+                <div className="chart-placeholder" role="status">Loading price history…</div>
+              </div>
+            </ChartPanel> : chartSymbol && quote.source !== "Massive" && !isAlpacaHistory(quote.source)
               ? <ListedChart quote={quote} symbol={chartSymbol} dark={dark} benchmark={benchmark}/>
               : <Chart quote={quote}/>}
             {quote.id === tendies.id && <details className="token-details">
@@ -1050,19 +1099,19 @@ function App() {
             </details>}
 
             </>}
-            {(quote.group === "equity" || quote.group === "private") && <CompanyResearch id={quote.id} name={quote.name}
-              articles={officialWire?.items ?? []}/>}
-            {hasCompanyNews(quote.id) && <CompanyNews id={quote.id}/>}
+            {(quote.group === "equity" || quote.group === "private" || (alpacaNewsEnabled && alpacaEquityIds.includes(quote.id))) &&
+              <CompanyNews key={quote.id} id={quote.id} name={quote.name} articles={officialWire?.items ?? []}
+                hasFilings={hasCompanyNews(quote.id)} hasReporting={alpacaNewsEnabled && alpacaEquityIds.includes(quote.id)}/>}
           </section>
           <Watchlist items={tracked} selectedId={instrument}
             onSelect={(id, moveFocus) => moveFocus ? focusInstrument(id) : setInstrument(id)}
-            sortValue={(item, column) => column === "change" ? item.change :
+            sortValue={(item, column) => column === "change" ? displayedChange(item).change :
               item.shareMark?.sharePriceUsd ?? item.disclosure?.valuationUsd ?? item.value}
             renderPrice={item => <UpdatingPrice amount={item.shareMark?.sharePriceUsd ?? item.disclosure?.valuationUsd ?? item.value}>
               {item.shareMark ? number.format(item.shareMark.sharePriceUsd) :
                 item.disclosure ? valuationLabel(item.disclosure.valuationUsd) : value(item)}
             </UpdatingPrice>}
-            renderChange={item => <WatchlistChange quote={item}/>}
+            renderChange={item => <WatchlistChange quote={displayedChange(item)}/>}
             renderTrend={item => <Sparkline quote={item} equityHistoryEnabled={equityHistoryEnabled}/>}/>
           <aside className="sidebar" id="wire-panel" aria-label="Market context" tabIndex={-1}>
             {releases && <ReleaseCalendar releases={releases} onChart={focusInstrument}/>}

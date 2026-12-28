@@ -15,11 +15,11 @@ I called all ten tools through [production MCP](https://terminal.matthewhenry.de
 | `get_news` | World was partial. AP and Reuters were both unavailable. NVDA returned 30 SEC records only. Default Markets listed Fed, BEA, BLS and EIA. | Company calls take a separate filings path. They do not aggregate independent reporting. No result cannot be interpreted as no news. |
 | `get_token_activity`, `get_token_launches` | Partial Tendies pool metrics and an unavailable launch feed. | No general swap stream, tokenized equity mapping, Solana indexer or size-specific liquidity query. |
 
-Recheck via [the MCP client contract](src/mcp/README.md) using the same IDs and ranges. See [query implementation](src/mcp/queries.js), [schemas](src/mcp/contracts.js), [company adapter](src/market/company-news.js) and [tests](test/mcp.test.js).
+Recheck via [the MCP client contract](MCP.md) using the same IDs and ranges. See [query implementation](../src/mcp/queries.js), [schemas](../src/mcp/contracts.js), [company adapter](../src/market/company-news.js) and [tests](../test/mcp.test.js).
 
 ## What an agent could miss before the filing pilot
 
-The [event watcher](src/mcp/events.js) starts with each listening request, compares snapshots roughly every minute and expires after five minutes. Modern clients should negotiate subscriptions, subscribe and reread. Legacy clients can query. The overview, quotes, individual quotes, Markets wire and Tendies activity have change detection. History, valuations, company filings, World and Tech have no dedicated change detection. The [Worker](src/index.js) serves requests and caches results. No independent retained event pipeline runs while clients sleep.
+The [event watcher](../src/mcp/events.js) starts with each listening request, compares snapshots roughly every minute and expires after five minutes. Modern clients should negotiate subscriptions, subscribe and reread. Legacy clients can query. The overview, quotes, individual quotes, Markets wire and Tendies activity have change detection. History, valuations, company filings, World and Tech have no dedicated change detection. The [Worker](../src/index.js) serves requests and caches results. No independent retained event pipeline runs while clients sleep.
 
 A price that rises and reverts between polls can leave the same snapshot. An 8-K can arrive without changing any subscribed resource. A disconnected client can recover the latest state but cannot enumerate what it missed. The overview revision is a content hash. It cannot tell a client which change came next. Browser and MCP can also use different permitted sources, as with Tendies. Parity tests should compare the same series, unit, version and entitlement.
 
@@ -41,7 +41,7 @@ For a weekend move, return the last underlying close with its age, current token
 
 ## First delivery milestone
 
-Use NVDA and EDGAR before waiting for paid feeds. Keep the ten tools compatible. The NVDA and AAPL pilot implements scheduled collection, retained replay, a filing snapshot and an optional NVDA webhook. The remaining steps below describe wider coverage and point-in-time market research. See the [delivery contract](src/mcp/README.md#filing-event-pilot).
+Use NVDA and EDGAR before waiting for paid feeds. Keep the ten tools compatible. The NVDA and AAPL pilot implements scheduled collection, retained replay, a filing snapshot and an optional NVDA webhook. The remaining steps below describe wider coverage and point-in-time market research. See the [delivery contract](MCP.md#filing-event-pilot).
 
 1. Persist a versioned watchlist manifest of stable IDs and event filters shared by the browser and agent. Start with an explicit client-supplied list. A browser's local settings cannot serve as a durable subscription.
 2. Collect independently of readers. Store provider checkpoints, deduplicate by source identity and version, commit the event, read model and pending delivery together, then advance the checkpoint. Include event ID, ordered cursor, schema, topic, entity IDs, source record and revision, observed/published/received times, correction link, permitted evidence reference and data quality. Preserve unknown times.

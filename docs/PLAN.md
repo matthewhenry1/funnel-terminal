@@ -4,13 +4,23 @@
 
 ## Intent and scope
 
-The [project objective](README.md) is continuous watchlist intelligence through MCP. The [agent readiness review](AGENT-READINESS.md) compares that objective with production and proposes a first durable filing alert. Prioritize a verifiable event-to-research path in the next planning review. Start direct Reuters and AP sourcing work in parallel. Solana and tokenized equity coverage are longer-term proposals beyond the Robinhood Chain MVP. Execution belongs to an external system.
+The [project objective](../README.md) is continuous watchlist intelligence through MCP. The [agent readiness review](AGENT-READINESS.md) compares that objective with production and proposes a first durable filing alert. Prioritize a verifiable event-to-research path in the next planning review. Start direct Reuters and AP sourcing work in parallel. Solana and tokenized equity coverage are longer-term proposals beyond the Robinhood Chain MVP. Execution belongs to an external system.
 
 Status — The deployed Overview displays source-backed observations. The deterministic fixture API remains available for testing. The U.S. Treasury supplies the daily Treasury curve, and EIA via FRED supplies WTI and Brent spot. Wire shows scheduled U.S. releases and the latest reported readings. The browser prefers DEX Screener for Tendies and falls back to the Robinhood Chain pool. MCP uses the pool. Chainlink reference feeds on HyperEVM supply BTC, ETH, SOL and HYPE. The Wire combines Federal Reserve monetary-policy releases, Bureau of Economic Analysis releases, White House statements, and Global Voices reporting. Chainlink reference feeds on BNB Chain cover the seven tracked equities and spot gold. SPX, NDX, DJI, DXY and VIX have no connected official source. The Wire adds source-backed reporting with publisher attribution. The remaining source candidates below are proposals for review.
 
-Build a permissionless, read-only experience for people and MCP clients. Someone opening the page should be able to scan market observations and the latest reporting from selected publishers within five seconds. An MCP client should be able to query the same permitted source records and subscribe to changes without opening a browser.
+Prioritize an owner-operated, read-only app with the same provider configuration locally and on the hosted URL. Someone opening the page should be able to scan market observations and the latest reporting from selected publishers within five seconds. An MCP client should be able to query the same source records and subscribe to changes without opening a browser.
 
 See the [Overview redesign plan](OVERVIEW-REDESIGN.md) for visual changes and review criteria. The [desktop header and watchlist design](DESIGN.md#interaction-and-review) defines the Movers ribbon and optional type filter.
+
+The [Market data implementation plan](MARKET-DATA-IMPLEMENTATION.md) defines source selection by instrument type, shared collection and the work needed to meet the [Research MVP](RESEARCH-MVP.md) replay and coverage targets.
+
+## Configured data feeds
+
+Use the account's Alpaca entitlement for historical SIP bars for listed U.S. equities, SPY and QQQ. Request data at least 15 minutes behind the market and use completed daily bars for session comparisons. Keep the ETF identities separate from their benchmarks. Leave Massive out of the default setup. Its free end-of-day tier is worth revisiting if an entitlement test exposes a specific symbol or history gap that Alpaca cannot cover.
+
+Use Alpaca News for the selected symbol in Company news and MCP instrument queries. Keep SEC records in Company filings. Share Alpaca bars and headlines through the hosted dashboard and MCP only while the account's redistribution entitlement covers both. Poll the GDELT Article List RSS every two minutes and share preferred publishers' headlines and original links through the dashboard and MCP. Label GDELT's discovery time and Terminal's first retrieval time separately from publication. Deduplicate repeated deliveries and canonical URLs while keeping separate reports. Use GDELT DOC only for the existing discovery evaluation. Google News stays a browser search link. Validate Kraken spot candles separately.
+
+Configure Alpaca once for the dashboard and MCP. The dev server reads the provider credentials from `.dev.vars` and the Cloudflare deploy command binds those same values as Worker secrets. Keep credential fields out of responses and stop serving Alpaca data when the applicable entitlement ends. Test provider failures, stale observations and fallback attribution without mixing bars across feeds. Keep configuration out of MCP write tools. See [Terminal setup](PERSONAL-SETUP.md).
 
 ## First milestone
 
@@ -69,7 +79,7 @@ Every observation carries `source`, `observedAt`, optional `publishedAt`, `fresh
 
 ## Event delivery
 
-The browser and MCP use shared market, history and Wire queries. The deployed read-only MCP endpoint gives modern clients bounded snapshot-change subscriptions. Reconnect by reading a fresh snapshot. The filing pilot implements a retained log and a replay cursor for NVDA and AAPL SEC current reports. Broader event coverage and browser streaming are planned. See the [filing event contract](src/mcp/README.md#filing-event-pilot). Support polling upstream when a provider lacks streaming. Clients should be able to receive updates without repeatedly querying every instrument.
+The browser and MCP use shared market, history and Wire queries. The deployed read-only MCP endpoint gives modern clients bounded snapshot-change subscriptions. Reconnect by reading a fresh snapshot. The filing pilot implements a retained log and a replay cursor for NVDA and AAPL SEC current reports. Broader event coverage and browser streaming are planned. See the [filing event contract](MCP.md#filing-event-pilot). Support polling upstream when a provider lacks streaming. Clients should be able to receive updates without repeatedly querying every instrument.
 
 One scheduled collector refreshes the shared market snapshot. Existing readers get the stored snapshot while refresh runs in the background. First-time history and company requests coalesce by instrument and range or company, with a separate polling budget for AP and Reuters discovery. Browser and MCP read the same stored observations. Retained history includes its collection timestamp. Snapshot updates can drive MCP notifications, while retained market event replay remains a separate milestone.
 
@@ -157,11 +167,15 @@ Expand the zero-cost Wire with tracked SEC current reports, official market rele
 
 ### Historical charts are core MVP
 
-The instrument detail view renders these observations with TradingView Lightweight Charts. See the [market data source catalog](./SOURCES.md) for preferred feeds and activation status.
+Native plots render in TradingView Lightweight Charts. Native and embedded charts share Terminal's chart layout, source disclosure and range controls where the feed supports them. See the [market data source catalog](SOURCES.md) for preferred feeds and activation status.
 
-See the [charting engine backlog](./BACKLOG.md#charting-engine) for the remaining chart work.
+The [candle source review](SOURCES.md#candle-source-review) records the verified Kraken, Hyperliquid, Tendies and ANT samples, plus the gold and macro feed options.
 
-The Overview reads timestamped oracle rounds, published Treasury and WTI observations, and sampled Tendies swap prices through `GET /api/history`. The All range uses daily archives for Treasury, WTI, Brent, BTC, ETH, SOL and HYPE. The crypto archives use Coin Metrics Community under its noncommercial license for the personal deployment. Other All ranges may have sampled coverage from the active oracle phase or a bounded Tendies pool backfill. Tendies can show timestamped last-known swaps during upstream outages. The Tendies chart uses WETH per token. The quote above it uses USD. The remaining chart milestone is verified trade-derived OHLCV and broader interval coverage.
+The candle release adds ANT to delayed Alpaca SIP, Hyperliquid spot HYPE/USDC, Tendies OHLCV from finalized swaps and browser candlesticks for OANDA XAU/USD. A configured Kraken entitlement enables native USD spot candles for BTC, ETH and SOL. Retain separately attributed reference and daily series. MCP reads stored Terminal data and registers cold requests for scheduled ingestion.
+
+See the [charting engine backlog](BACKLOG.md#charting-engine) for the remaining chart work.
+
+The Overview reads timestamped oracle rounds, published Treasury and WTI observations, and sampled Tendies swap prices through `GET /api/history`. The All range uses daily archives for Treasury, WTI, Brent, BTC, ETH, SOL and HYPE. The crypto archives use Coin Metrics Community under its noncommercial license. Other All ranges may have sampled coverage from the active oracle phase or a bounded Tendies pool backfill. Tendies can show timestamped last-known swaps during upstream outages. The Tendies chart uses WETH per token. The quote above it uses USD. Configured Alpaca supplies trade-derived OHLCV for supported equities and ETFs. Verify broader coverage for other instruments.
 
 The chart should answer “How did this instrument change over the selected period?” Make **1D, 1W and 1M** usable at launch for supported trading feeds. Proposed resolutions are 5 minutes for 1D, 30 minutes for 1W and one day for 1M. Use the active or latest completed session for 1D equities and a rolling 24 hours for continuously traded assets. Use trailing seven days and one calendar month for the longer ranges. Record the market calendar, session and adjustment basis. Daily series such as US10Y and WTI use their published observations in the historical chart. Display the latest release date on 1D and available daily observations on 1W and 1M.
 
@@ -178,7 +192,7 @@ The chart should answer “How did this instrument change over the selected peri
 
 ## Provider and cost constraints
 
-Target **$5–15 per month**. Treat pricing and availability as assumptions until verified. Record paid publisher and benchmark terms separately from infrastructure estimates. Before integrating a source, check symbol coverage, delay, rate limits, attribution, public display and MCP redistribution rights. Keep upstream credentials server-side. Bound RPC calls, retention costs and request rates without requiring end-user accounts.
+Prefer **$0 per month** for feeds and hosting. Treat **$20 per month** as the ceiling for any future paid setup. Treat pricing and availability as assumptions until verified. Record paid publisher and benchmark terms separately from infrastructure estimates. Before integrating a source, check symbol coverage, delay, rate limits, attribution, public display and MCP redistribution rights. Keep upstream credentials server-side. Bound RPC calls, retention costs and request rates without requiring end-user accounts.
 
 | Candidate | Role |
 | --- | --- |

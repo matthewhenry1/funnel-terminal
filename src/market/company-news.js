@@ -58,7 +58,7 @@ export function filingWire(snapshot, { materialOnly = false } = {}) {
     event.itemCodes.some(code => code !== "8.01" && Object.hasOwn(currentReportSubjects, code)))
     .map(event => ({
       id: event.id, source: publisher.name, sourceUrl: event.sourceUrl, publishedAt: event.publishedAt,
-      observedAt: null, retrievedAt: event.receivedAt, title: reportHeadline({ id: event.instrumentId, ...event }),
+      observedAt: null, retrievedAt: event.receivedAt, title: reportHeadline({ ...event, id: event.instrumentId }),
       summary: null, category: "Filings", sourceCategory: event.form,
       sourceCategories: [event.form, ...event.itemCodes], instruments: [event.instrumentId],
     })).sort((a, b) => b.publishedAt - a.publishedAt || a.id.localeCompare(b.id));

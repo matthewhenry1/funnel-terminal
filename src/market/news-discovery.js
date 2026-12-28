@@ -1,5 +1,6 @@
 import { SaxesParser } from "saxes";
 import { readFeed } from "./wire.js";
+import { canonicalArticleUrl } from "./article-url.js";
 
 const publishers = [
   { id: "ap", name: "Associated Press", host: "apnews.com" },
@@ -8,6 +9,17 @@ const publishers = [
 export const discoveryWindow = 72 * 60 * 60_000;
 const mirrorUrl = "https://data.gdeltproject.org/gdeltv3/gal/feed.rss";
 const indexUrl = "https://api.gdeltproject.org/api/v2/doc/doc";
+export const gdeltSource = { id: "gdelt", name: "GDELT Article List" };
+const preferredPublishers = [
+  { id: "ap", name: "Associated Press", hosts: ["apnews.com"], path: /^\/article\/.+/ },
+  { id: "reuters", name: "Reuters", hosts: ["reuters.com"], path: /\d{4}-\d{2}-\d{2}$/ },
+  { id: "bbc", name: "BBC", hosts: ["bbc.com", "bbc.co.uk"], path: /^\/news\/(?:articles\/|live\/|.*-\d+$)/ },
+  { id: "bloomberg", name: "Bloomberg", hosts: ["bloomberg.com"], path: /^\/news\/(?:articles|features)\/\d{4}-\d{2}-\d{2}\// },
+  { id: "cnbc", name: "CNBC", hosts: ["cnbc.com"], path: /^\/\d{4}\/\d{2}\/\d{2}\/.+\.html$/ },
+  { id: "ft", name: "Financial Times", hosts: ["ft.com"], path: /^\/content\/[0-9a-f-]{36}$/i },
+  { id: "guardian", name: "The Guardian", hosts: ["theguardian.com"], path: /\/\d{4}\/[a-z]{3}\/\d{2}\/[^/]+$/ },
+  { id: "dw", name: "Deutsche Welle", hosts: ["dw.com"], path: /\/(?:a|live)-\d+$/ },
+];
 export const discoverySourceUrl = "https://www.gdeltproject.org/";
 
 export function discoveryPublisherId(id) {
@@ -87,11 +99,12 @@ export async function queryDiscoveryNews() {
   return discoverySnapshot(items, Date.now(), available);
 }
 
-export function parseDiscoveryMirror(xml, now) {
+function readArticleList(xml) {
   const parser = new SaxesParser();
   const path = [];
   const articles = [];
   let rss = false;
+  let channel = false;
   let entry;
   let value = "";
   const fields = new Map([["link", "url"], ["title", "title"], ["pubDate", "seendate"]]);
@@ -99,6 +112,7 @@ export function parseDiscoveryMirror(xml, now) {
   parser.on("opentag", ({ name }) => {
     path.push(name);
     if (path.length === 1) rss = name === "rss";
+    if (rss && path.length === 2 && name === "channel") channel = true;
     if (rss && path.length === 3 && path[1] === "channel" && name === "item") entry = {};
     if (entry && path.length === 4) value = "";
   });
@@ -114,9 +128,13 @@ export function parseDiscoveryMirror(xml, now) {
     path.pop();
   });
   parser.write(xml).close();
-  if (!rss) throw new Error("Invalid article-list RSS");
+  if (!channel) throw new Error("Invalid article-list RSS");
+  return articles;
+}
+
+export function parseDiscoveryMirror(xml, now) {
   // The mirror's RSS date is the GDELT observation time, not a publisher timestamp.
-  return parseDiscovery(articles, now, Date.parse);
+  return parseDiscovery(readArticleList(xml), now, Date.parse);
 }
 
 export async function loadDiscoveryMirror() {
@@ -128,4 +146,96 @@ export async function loadDiscoveryMirror() {
     console.warn("GDELT article-list request failed", error.name === "TimeoutError" ? "timeout" : "HTTP or invalid feed");
     return { items: [], available: false };
   }
+}
+
+
+function preferredArticle(link) {
+  if (!link) return null;
+  const host = link.hostname.replace(/^www\./, "");
+  return preferredPublishers.find(publisher => publisher.hosts.includes(host) && publisher.path.test(link.pathname));
+}
+
+export function isGdeltPublisher(value) {
+  return [gdeltSource, ...preferredPublishers].some(({ id, name }) => [id, name.toLowerCase()].includes(value));
+}
+
+export function isGdeltArticle(item) {
+  const link = canonicalArticleUrl(item.sourceUrl);
+  const publisher = preferredArticle(link);
+  return Boolean(publisher && item.id.startsWith("gdelt:" + publisher.id + ":") &&
+    item.source === publisher.name && item.discoverySourceUrl === discoverySourceUrl);
+}
+
+function preferredArticles(articles, now) {
+  return articles.flatMap(article => {
+    const link = canonicalArticleUrl(article.url);
+    const publisher = preferredArticle(link);
+    const title = article.title?.trim().slice(0, 400);
+    const observedAt = Date.parse(article.seendate);
+    if (!publisher || link.href.length > 600 || !title || !Number.isFinite(observedAt) || observedAt <= 0 ||
+        observedAt > now || observedAt < now - discoveryWindow) return [];
+    const canonicalPath = link.pathname;
+    // These article routes carry the article identity in the path.
+    link.search = "";
+    return [{ id: "gdelt:" + publisher.id + ":" + canonicalPath, source: publisher.name, sourceUrl: link.href,
+      title, publishedAt: null, observedAt, retrievedAt: now, discoverySourceUrl,
+      attributionNote: "Discovered via GDELT", summary: null, category: null, sourceCategory: "", instruments: [] }];
+  });
+}
+
+export function parseArticleList(xml, now) {
+  return preferredArticles(readArticleList(xml), now);
+}
+
+export async function loadArticleArchive(at, now) {
+  const stamp = new Date(at).toISOString().slice(0, 16).replace(/\D/g, "") + "00";
+  const response = await fetch(new URL(stamp + ".gal.json.gz", mirrorUrl),
+    { signal: AbortSignal.timeout(6500), redirect: "manual" });
+  if (!response.ok || !response.body) return [];
+  const length = Number(response.headers.get("Content-Length"));
+  if (length > 2 * 1024 * 1024) return [];
+  const compressed = new Uint8Array(await response.arrayBuffer());
+  if (compressed.length > 2 * 1024 * 1024 || compressed[0] !== 0x1f || compressed[1] !== 0x8b) return [];
+  const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream("gzip"));
+  const data = await readFeed(new Response(stream), "utf-8", 12 * 1024 * 1024);
+  const articles = [];
+  for (const line of data.split("\n")) {
+    if (!/https:\/\/(?:www\.)?(?:apnews\.com|reuters\.com|bloomberg\.com|cnbc\.com|bbc\.(?:com|co\.uk)|ft\.com|theguardian\.com|dw\.com)\//i.test(line)) continue;
+    try {
+      const item = JSON.parse(line);
+      articles.push({ url: item.url, title: item.title, seendate: new Date(at).toISOString() });
+    } catch {
+      // Ignore malformed rows in an otherwise usable archive.
+    }
+  }
+  return preferredArticles(articles, now);
+}
+
+export async function loadArticleList(previous, now = Date.now()) {
+  const headers = {};
+  if (previous.etag) headers["If-None-Match"] = previous.etag;
+  if (previous.lastModified) headers["If-Modified-Since"] = previous.lastModified;
+  const response = await fetch(mirrorUrl, { headers, redirect: "manual", signal: AbortSignal.timeout(6500) });
+  const status = response.status;
+  const modified = Date.parse(response.headers.get("Last-Modified") ?? previous.lastModified);
+  const fresh = !Number.isFinite(modified) || now - modified <= 15 * 60_000;
+  if (status === 304 && previous.retrievedAt != null && fresh) return { status, available: true };
+  if (!response.ok) {
+    return { status, available: false, retryAt: retryAt(response.headers.get("Retry-After"), now) };
+  }
+  const items = parseArticleList(await readFeed(response, "utf-8", 4 * 1024 * 1024), now);
+  return { status, available: fresh, items,
+    etag: response.headers.get("ETag"), lastModified: response.headers.get("Last-Modified") };
+}
+
+export function articleListSnapshot(state = {}, now = Date.now()) {
+  const items = (state.items ?? []).filter(item => item.observedAt >= now - discoveryWindow);
+  const available = state.available && now - state.checkedAt <= 15 * 60_000;
+  return { source: gdeltSource.name, state: available ? "available" : items.length ? "partial" : "unavailable",
+    retrievedAt: state.retrievedAt ?? null, items, sources: [{ ...gdeltSource,
+      state: available ? "available" : "unavailable",
+      ...(!available && items.length && { retainedAt: state.retrievedAt }),
+      ...(state.checkedAt != null && { delivery: [{ checkedAt: state.checkedAt,
+        httpStatus: state.httpStatus ?? null, eligible: state.eligible ?? null, accepted: items.length }] }),
+    }] };
 }

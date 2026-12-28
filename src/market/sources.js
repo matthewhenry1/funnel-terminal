@@ -1,3 +1,4 @@
+import { alpacaConfigured, alpacaEquityIds, alpacaSource, queryAlpacaQuotes, reportAlpacaFailure } from "./alpaca.js";
 import { cloudflarePublishedClose } from "./published-equity-close.js";
 import { massiveEquityIds, massiveSource, queryMassiveQuotes } from "./massive-equities.js";
 import { withSessionComparison } from "./equity-comparison.js";
@@ -43,9 +44,13 @@ export async function queryHistoryAnchor(id) {
   return null;
 }
 
-async function equityQuotesFor(key) {
-  if (!key) return [...await queryEquityReferences(), cloudflarePublishedClose()];
-  const quotes = await queryMassiveQuotes(key).catch(() => []);
+async function equityQuotesFor(key, env) {
+  const alpaca = alpacaConfigured(env);
+  if (!key && !alpaca) return [...await queryEquityReferences(), cloudflarePublishedClose()];
+  const quotes = await (alpaca ? queryAlpacaQuotes(env) : queryMassiveQuotes(key)).catch(error => {
+    if (alpaca) reportAlpacaFailure("quotes", error);
+    return [];
+  });
   const received = new Set(quotes.map(item => item.id));
   const missingReferences = equityReferenceIds.filter(id => id !== "XAU" && !received.has(id));
   const fallback = await queryEquityReferences([...missingReferences, "XAU"]);
@@ -54,15 +59,15 @@ async function equityQuotesFor(key) {
     await loadQuote({ id: "ANT", source: equityReferenceSource, load: queryAnthropicReference }),
   ];
   return [...quotes, ...fallback, ...anthropic, ...(received.has("NET") ? [] : [cloudflarePublishedClose()]),
-    ...massiveEquityIds.filter(id => id !== "ANT" && id !== "NET" && !covered.has(id))
-      .map(id => ({ id, source: massiveSource, state: "unavailable" }))];
+    ...(alpaca ? alpacaEquityIds : massiveEquityIds).filter(id => id !== "ANT" && id !== "NET" && !covered.has(id))
+      .map(id => ({ id, source: alpaca ? alpacaSource : massiveSource, state: "unavailable" }))];
 }
 
-export async function queryMarketData(equityKey, readWire = queryOfficialWire, readMacro = queryDailyMacro) {
+export async function queryMarketData(equityKey, readWire = queryOfficialWire, readMacro = queryDailyMacro, env) {
   const [individualQuotes, cryptoQuotes, equityQuotes, wire, macro] = await Promise.all([
-    Promise.all(quoteSources.filter(source => !equityKey || source.id !== "ANT").map(loadQuote)),
+    Promise.all(quoteSources.filter(source => (!equityKey && !alpacaConfigured(env)) || source.id !== "ANT").map(loadQuote)),
     queryCryptoQuotes().catch(() => cryptoIds.map(id => ({ id, source: cryptoSource, state: "unavailable" }))),
-    equityQuotesFor(equityKey),
+    equityQuotesFor(equityKey, env),
     readWire(),
     readMacro(),
   ]);

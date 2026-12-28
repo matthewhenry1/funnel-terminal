@@ -1,3 +1,4 @@
+import { reportAlpacaFailure, alpacaConfigured, alpacaEquityIds, alpacaNewsEnabled, alpacaSource, queryAlpacaCandles, queryAlpacaNews, unavailableAlpacaNews } from "../market/alpaca.js";
 import { queryMarketData, queryMacroQuotes } from "../market/sources.js";
 import { queryMacroReleases } from "../market/macro-releases.js";
 import { pollWirePublisher, scheduledPublishers, storedWire } from "../market/wire.js";
@@ -5,10 +6,27 @@ import { queryFreshCompanyValuations } from "../market/company-valuations.js";
 import { massiveEnabled, massiveEquityIds, queryMassiveCandles } from "../market/massive-equities.js";
 import { queryMarketHistory } from "../market/history.js";
 import { dailyMacroIds, liveSources } from "../market/instruments.js";
+import { loadSpotCandles, spotInterval, spotProvider } from "../market/spot-candles.js";
+import { TendiesCandles } from "./tendies-candles.js";
+
+export function equityProvider(env, id) {
+  if (alpacaConfigured(env) && (!id || alpacaEquityIds.includes(id))) return "alpaca";
+  if (massiveEnabled(env) && (!id || massiveEquityIds.includes(id))) return "massive";
+  return null;
+}
+
+export function marketCollectorName(env) {
+  return alpacaConfigured(env) ? "market:alpaca" : "market:" + massiveEnabled(env);
+}
 
 export async function collectHistory(id, range, env, readSnapshot, interval) {
-  if (massiveEnabled(env) && massiveEquityIds.includes(id)) {
-    const series = await queryMassiveCandles(id, range, env.MASSIVE_API_KEY, Date.now(), interval).catch(() => null);
+  const provider = equityProvider(env, id);
+  if (provider) {
+    const series = await (provider === "alpaca" ? queryAlpacaCandles(id, range, env, Date.now(), interval) :
+      queryMassiveCandles(id, range, env.MASSIVE_API_KEY, Date.now(), interval)).catch(error => {
+      if (provider === "alpaca") reportAlpacaFailure("bars", error);
+      return null;
+    });
     if (series?.candles.length) {
       return { ...series, kind: "candles", points: series.candles.map(bar => ({ at: bar.at, value: bar.close })) };
     }
@@ -24,6 +42,8 @@ export async function collectHistory(id, range, env, readSnapshot, interval) {
 
 export function shouldRetainHistory(previous, next) {
   if (!previous?.points.length) return false;
+  if (next.kind === "candles" && next.points.length &&
+      previous.kind !== "candles" && !next.retainedAt) return false;
   return next.retainedAt || !next.points.length ||
     next.coverage.observedTo < previous.coverage.observedTo ||
     (previous.kind === "candles" && next.kind !== "candles") ||
@@ -35,9 +55,11 @@ function reconcileQuotes(previous, snapshot, now) {
   const quotes = snapshot.quotes.map(quote => {
     const last = known.get(quote.id);
     if (!last?.observation || last.state !== "available") return quote;
-    const older = quote.observation?.observedAt < last.observation.observedAt;
+    const sourceChanged = quote.source !== last.source;
+    const changedAlpaca = sourceChanged && [quote.source, last.source].includes(alpacaSource);
+    const older = !changedAlpaca && quote.observation?.observedAt < last.observation.observedAt;
     if (quote.state !== "unavailable" && !older) return quote;
-    return { ...last, change: null, comparisonWindow: null, referenceChange: undefined,
+    return { ...last, change: null, comparisonWindow: null, referenceChange: undefined, intradayChange: undefined,
       observation: { ...last.observation, isStale: true } };
   });
   return { ...snapshot, quotes, collectedAt: now };
@@ -50,6 +72,9 @@ export class MarketCollector {
     this.record = state.storage.get("snapshot");
     this.pending = null;
     this.retryAt = 0;
+    this.spotPending = new Map();
+    this.spotTail = Promise.resolve();
+    this.nextSpotRequestAt = 0;
   }
 
   refresh(config, previous) {
@@ -103,6 +128,63 @@ export class MarketCollector {
     return storedWire(Object.fromEntries(keys.map(key => [key.slice(5), saved.get(key)])));
   }
 
+  async spot(id, interval, readOnly) {
+    const provider = spotProvider(this.env, id);
+    if (!provider || !interval || !spotInterval("1D", interval)) return new Response(null, { status: 404 });
+    const key = "spot:" + id + ":" + interval;
+    const saved = await this.state.storage.get(key);
+    if (saved?.expiresAt > Date.now()) return Response.json(saved.data ?? {});
+    if (readOnly) return Response.json(saved?.data ? { ...saved.data, retainedAt: saved.checkedAt } : {});
+    if (!this.spotPending.has(key)) {
+      const waitForSlot = this.spotTail.then(async () => {
+        const delay = this.nextSpotRequestAt - Date.now();
+        if (delay > 1500) return saved?.data;
+        if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
+        this.nextSpotRequestAt = Date.now() + 1100;
+        try {
+          const data = await loadSpotCandles(provider, id, interval, saved?.data);
+          const checkedAt = Date.now();
+          await this.state.storage.put(key, { data, checkedAt, expiresAt: checkedAt + 180_000 });
+          return data;
+        } catch {
+          this.nextSpotRequestAt = Date.now() + 60_000;
+          return saved?.data ? { ...saved.data, retainedAt: saved.checkedAt } : undefined;
+        }
+      }).finally(() => this.spotPending.delete(key));
+      this.spotPending.set(key, waitForSlot);
+      this.spotTail = waitForSlot.catch(() => undefined);
+    }
+    const pending = this.spotPending.get(key);
+    if (saved?.data) {
+      this.state.waitUntil(pending.catch(() => {}));
+      return Response.json({ ...saved.data, retainedAt: saved.checkedAt });
+    }
+    return Response.json(await pending ?? {});
+  }
+
+  async ingestionRequests(request) {
+    const storage = this.state.storage;
+    const now = Date.now();
+    if (request.method === "POST") {
+      const entry = await request.json();
+      const key = "request:" + entry.kind + ":" + entry.id + ":" + (entry.range ?? "") + ":" + (entry.interval ?? "");
+      const saved = await storage.get(key);
+      if (!saved || saved.expiresAt < now + 25 * 60_000) {
+        const limited = saved || (await storage.list({ prefix: "request:", limit: 200 })).size < 200;
+        if (limited) await storage.put(key, { ...entry, dueAt: saved?.dueAt ?? now, expiresAt: now + 30 * 60_000 });
+      }
+      return new Response(null, { status: 204 });
+    }
+    const requests = [...await storage.list({ prefix: "request:", limit: 200 })];
+    const expired = requests.filter(([, item]) => item.expiresAt <= now).map(([key]) => key);
+    if (expired.length) await storage.delete(expired);
+    const due = requests.filter(([, item]) => item.dueAt <= now && item.expiresAt > now)
+      .sort((left, right) => left[1].dueAt - right[1].dueAt).slice(0, 4);
+    if (due.length) await storage.put(Object.fromEntries(due.map(([key, item]) =>
+      [key, { ...item, dueAt: now + (item.kind === "news" ? 300_000 : 180_000) }])));
+    return Response.json(due.map(([, item]) => item));
+  }
+
   async fetch(request) {
     const { pathname, searchParams } = new URL(request.url);
     const id = searchParams.get("id");
@@ -111,7 +193,25 @@ export class MarketCollector {
     const market = pathname === "/market";
     const history = pathname === "/history";
     const scheduled = searchParams.has("collect");
+    const env = this.env;
+    if (pathname === "/ingestion-requests") return this.ingestionRequests(request);
+    if (pathname === "/tendies-candles") {
+      this.tendies ??= new TendiesCandles(this.state);
+      if (scheduled) {
+        await this.tendies.collect();
+        return Response.json({ collected: true });
+      }
+      if (!searchParams.has("peek")) this.state.waitUntil(this.tendies.collect().catch(() => {}));
+      const series = this.tendies.series(range, interval);
+      return series ? Response.json(series) : new Response(null, { status: 400 });
+    }
+    if (pathname === "/spot-bars") return this.spot(id, interval, searchParams.has("peek"));
+    const refreshMarketOnRead = market && Boolean(env?.MARKET_COLLECTOR);
     if (pathname === "/wire") return Response.json(await this.wire(scheduled));
+    const news = pathname === "/alpaca-news";
+    if (news && (!alpacaNewsEnabled(env) || !alpacaEquityIds.includes(id))) {
+      return new Response(null, { status: 404 });
+    }
     const options = market ? {
       ttl: () => 50_000,
       load: async previous => {
@@ -125,26 +225,32 @@ export class MarketCollector {
           return fallback;
         };
         const data = await queryMarketData(this.env.MASSIVE_API_KEY,
-          () => read("official-wire", "wire", previous?.wire ?? { source: "Publisher feeds", state: "unavailable", items: [] }),
+          () => read("official-wire", "wire" + (refreshMarketOnRead && !previous && !scheduled ? "?collect=1" : ""), previous?.wire ?? { source: "Publisher feeds", state: "unavailable", items: [] }),
           async () => {
             const [macro, releases] = await Promise.all([
-              read("macro-quotes-v2", "macro-quotes", { quotes: previous?.quotes.filter(item => dailyMacroIds.includes(item.id)) ?? [] }),
+              read("macro-quotes-v2", "macro-quotes" + (refreshMarketOnRead && !previous && !scheduled ? "?collect=1" : ""), { quotes: previous?.quotes.filter(item => dailyMacroIds.includes(item.id)) ?? [] }),
               read("macro-releases-v2", "macro-releases", previous?.releases),
             ]);
             return { ...macro, releases };
-          });
-        return reconcileQuotes(previous, { ...data, equityHistoryEnabled: massiveEnabled(this.env) }, Date.now());
+          }, env);
+        return reconcileQuotes(previous, { ...data, equityHistoryEnabled: Boolean(equityProvider(env)) }, Date.now());
       },
     } : history ? {
       ttl: data => data.state === "available" ? 180_000 : 60_000,
       retain: shouldRetainHistory,
-      load: () => collectHistory(id, range, this.env, async () => {
+      load: () => collectHistory(id, range, env, async () => {
         const daily = dailyMacroIds.includes(id);
-        const name = daily ? "macro-quotes-v2" : "market:" + massiveEnabled(this.env);
+        const name = daily ? "macro-quotes-v2" : marketCollectorName(env);
         const path = daily ? "macro-quotes" : "market?peek=1";
         const response = await this.env.MARKET_COLLECTOR.getByName(name).fetch("https://market-collector/" + path);
         return response.ok ? response.json() : undefined;
       }, interval),
+    } : news ? {
+      ttl: () => 300_000,
+      load: previous => queryAlpacaNews(id, env, Date.now(), previous).catch(error => {
+        reportAlpacaFailure("news", error);
+        return unavailableAlpacaNews(previous);
+      }),
     } : pathname === "/macro-quotes" ? {
       ttl: () => 600_000,
       load: async previous => reconcileQuotes(previous, await queryMacroQuotes(), Date.now()),
@@ -159,9 +265,11 @@ export class MarketCollector {
       ttl: () => 3600_000, load: () => queryFreshCompanyValuations(),
     };
     const saved = await this.record;
-    if (searchParams.has("peek")) return saved ? Response.json(saved.data) : new Response(null, { status: 404 });
-    if (!history && !scheduled && !saved) return new Response(null, { status: 503 });
-    const due = (history || scheduled) && (!saved || saved.expiresAt <= Date.now());
+    const readOnly = searchParams.has("peek");
+    if (readOnly && !saved) return new Response(null, { status: 404 });
+    const refreshOnRead = !readOnly && (history || news || refreshMarketOnRead);
+    if (!refreshOnRead && !scheduled && !saved) return new Response(null, { status: 503 });
+    const due = (refreshOnRead || scheduled) && (!saved || saved.expiresAt <= Date.now());
     if (due && Date.now() >= this.retryAt) {
       const pending = this.refresh(options, saved);
       if (!saved) return Response.json((await pending).data);

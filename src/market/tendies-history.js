@@ -170,3 +170,65 @@ export async function queryTendiesHistory(requestedFrom, requestedTo) {
   return { source: tendiesPoolSource, sourceUrl, unit: "WETH", points: [...points.values()], retainedAt,
     samplingFrom, complete: best.complete && requestedFrom !== null && retainedAt === undefined };
 }
+
+export const tendiesTradeRetention = 35 * 86_400_000;
+const tradeBlockWindow = 400_000;
+
+function decodeTrade(log, blocks) {
+  if (log?.removed || log?.address?.toLowerCase() !== tendiesPoolAddress.toLowerCase() ||
+      log.topics?.[0] !== swapTopic || !/^0x[\da-f]{320}$/i.test(log.data ?? "")) return null;
+  const block = blocks.get(quantity(log.blockNumber));
+  const index = quantity(log.logIndex);
+  if (!block || block.hash !== log.blockHash?.toLowerCase() || !Number.isSafeInteger(index)) return null;
+  const amount = word => Math.abs(Number(BigInt.asIntN(256, BigInt("0x" + log.data.slice(2 + word * 64, 66 + word * 64)))));
+  const weth = amount(0);
+  const token = amount(1);
+  if (weth <= 0 || token <= 0) return null;
+  return { block: block.number, index, at: block.at, price: weth / token, volume: token / 1e18 };
+}
+
+async function readTradeWindow(endpoint, from, to, signal) {
+  const [start, end, logs] = await rpc(endpoint, [
+    blockRequest(hex(from)),
+    blockRequest(hex(to)),
+    { method: "eth_getLogs", params: [{ address: tendiesPoolAddress, topics: [swapTopic],
+      fromBlock: hex(from), toBlock: hex(to) }] },
+  ], signal);
+  const first = blockPoint(start);
+  const last = blockPoint(end);
+  if (!first || !last || !Array.isArray(logs)) return null;
+  const numbers = [...new Set(logs.map(log => quantity(log?.blockNumber)))];
+  if (numbers.some(number => !Number.isSafeInteger(number) || number < from || number > to)) return null;
+  const blocks = (await rpc(endpoint, numbers.map(number => blockRequest(hex(number))), signal)).map(blockPoint);
+  if (blocks.some((block, index) => block?.number !== numbers[index])) return null;
+  const byNumber = new Map(blocks.map(block => [block.number, block]));
+  const trades = logs.map(log => decodeTrade(log, byNumber));
+  if (trades.some(trade => !trade)) return null;
+  return { first, last, trades };
+}
+
+export async function collectTendiesTrades(scan, now = Date.now()) {
+  for (const endpoint of [endpoints[0], tendiesRpcUrl]) {
+    const signal = AbortSignal.timeout(10_000);
+    const [chain, head] = await rpc(endpoint, [
+      { method: "eth_chainId", params: [] }, blockRequest("finalized"),
+    ], signal);
+    const finalized = blockPoint(head);
+    if (quantity(chain) !== 4663 || !finalized || finalized.at > now + 30_000) continue;
+    const windows = [];
+    if (!scan) {
+      windows.push([Math.max(0, finalized.number - tradeBlockWindow + 1), finalized.number]);
+    } else {
+      if (scan.lastBlock < finalized.number) {
+        windows.push([scan.lastBlock + 1, Math.min(scan.lastBlock + tradeBlockWindow, finalized.number)]);
+      }
+      if (scan.firstAt > Math.max(poolCreatedAt, now - tendiesTradeRetention) && scan.firstBlock > 0) {
+        windows.push([Math.max(0, scan.firstBlock - tradeBlockWindow), scan.firstBlock - 1]);
+      }
+    }
+    if (!windows.length) return [];
+    const result = (await Promise.all(windows.map(([from, to]) => readTradeWindow(endpoint, from, to, signal)))).filter(Boolean);
+    if (result.length) return result;
+  }
+  return [];
+}

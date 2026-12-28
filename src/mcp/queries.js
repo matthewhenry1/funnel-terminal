@@ -1,10 +1,12 @@
+import { alpacaEquityIds, alpacaSource, isAlpacaArticle, isAlpacaNewsFilter, isAlpacaPublisher } from "../market/alpaca.js";
 import { publishedCloseSource } from "../market/published-equity-close.js";
 import { massiveSource } from "../market/massive-equities.js";
 import { cryptoArchiveIds, cryptoArchiveSource } from "../market/crypto-archive.js";
 import { tendiesPoolSource } from "../market/tendies.js";
-import { discoveryPublisherId, discoverySourceUrl } from "../market/news-discovery.js";
+import { isSpotCandleSource } from "../market/spot-candles.js";
+import { discoveryPublisherId, discoverySourceUrl, gdeltSource, isGdeltArticle, isGdeltPublisher } from "../market/news-discovery.js";
 import { hasCompanyNews } from "../market/company-news.js";
-import { compareWireItems, wireChannel } from "../market/wire-channels.js";
+import { compareWireItems, wireChannel, wireItemChannel } from "../market/wire-channels.js";
 import { wirePublisherOrigins } from "../market/wire.js";
 import { instruments, liveSources, tendies, treasuryIds } from "../market/instruments.js";
 
@@ -42,10 +44,10 @@ export const resourceUris = {
   history: (id, range) => `market://history/${id}/${range}`,
 };
 
-export function findInstrument(id, equityProviderEnabled = false) {
+export function findInstrument(id, equityProviderEnabled = false, alpacaConfigured = false) {
   const instrument = byId.get(id);
   if (!instrument) throw new Error("Unknown instrument: " + id);
-  return equityProviderEnabled && instrument.group === "equity" ? { ...instrument, connected: true } : instrument;
+  return (equityProviderEnabled && instrument.group === "equity") || (alpacaConfigured && alpacaEquityIds.includes(id)) ? { ...instrument, connected: true } : instrument;
 }
 
 function missingQuote(id, reason, source = null) {
@@ -56,7 +58,8 @@ function missingQuote(id, reason, source = null) {
   };
 }
 
-function permittedQuote(candidate) {
+function permittedQuote(candidate, alpacaConfigured) {
+  if (candidate.source === alpacaSource) return alpacaConfigured && alpacaEquityIds.includes(candidate.id);
   if (candidate.id === tendies.id) {
     return candidate.source === tendiesPoolSource && candidate.reference?.chainId === 4663;
   }
@@ -66,13 +69,13 @@ function permittedQuote(candidate) {
   return candidate.source?.startsWith("Chainlink") && Object.hasOwn(sourceDirectory, candidate.reference?.chainId);
 }
 
-function projectQuote(id, candidate, reason = "source_unavailable", equityProviderEnabled) {
-  const instrument = findInstrument(id, equityProviderEnabled);
+function projectQuote(id, candidate, reason = "source_unavailable", equityProviderEnabled, alpacaConfigured) {
+  const instrument = findInstrument(id, equityProviderEnabled, alpacaConfigured);
   if (!instrument.connected) return missingQuote(id, "source_not_connected");
   if (!candidate || candidate.state !== "available") {
     return missingQuote(id, reason, liveSources[id]);
   }
-  if (!permittedQuote(candidate)) return missingQuote(id, "source_not_available_for_programmatic_delivery");
+  if (!permittedQuote(candidate, alpacaConfigured)) return missingQuote(id, "source_not_available_for_programmatic_delivery");
   return {
     id, state: "available", source: candidate.source, unit: candidate.unit ?? instrument.unit,
     sourceUrl: candidate.sourceUrl ?? sourceDirectory[candidate.reference?.chainId] ?? null,
@@ -80,35 +83,53 @@ function projectQuote(id, candidate, reason = "source_unavailable", equityProvid
     comparison: candidate.comparison ?? null, points: candidate.points ?? [],
     ...(candidate.comparisonWindow !== undefined && { comparisonWindow: candidate.comparisonWindow }),
     ...(candidate.referenceChange && { referenceChange: candidate.referenceChange }),
+    ...(candidate.intradayChange && { intradayChange: candidate.intradayChange }),
     ...(candidate.sessionDate && { sessionDate: candidate.sessionDate }),
     observation: candidate.observation, reference: candidate.reference ?? null, market: candidate.market ?? null,
   };
 }
 
-function projectWire(wire, filter = {}) {
-  const { publisher, category, instrumentId, since, until, limit = 30 } = filter;
+function projectWire(wire, filter = {}, { alpacaNewsEnabled, articleDiscovery } = {}) {
+  const { publisher, category, instrumentId, since, until, timeBasis = "published", limit = 30 } = filter;
+  const publisherFilter = publisher?.toLowerCase();
+  const gdeltFilter = [gdeltSource.id, gdeltSource.name.toLowerCase()].includes(publisherFilter);
+  const time = item => timeBasis === "observed" ? item.observedAt :
+    timeBasis === "retrieved" ? item.retrievedAt : item.publishedAt;
   const channel = filter.channel ?? (publisher ? undefined : "markets");
   const inChannel = id => !channel || wireChannel(id) === channel;
-  const sources = (wire.sources ?? []).filter(item => wireOrigins.has(item.id) && (inChannel(item.id) || (channel === "markets" && item.id === "reuters")));
+  const sources = (wire.sources ?? []).filter(item => (wireOrigins.has(item.id) || (alpacaNewsEnabled && isAlpacaPublisher(item.id)) || (articleDiscovery && item.id === gdeltSource.id)) && (inChannel(item.id) || item.id === gdeltSource.id || (channel === "markets" && item.id === "reuters")));
   const eligible = wire.items.filter(item => {
     const publisherId = item.id.split(":")[0];
     const origin = URL.parse(item.sourceUrl)?.origin;
-    if ((channel && wireChannel(publisherId, item.sourceUrl) !== channel) || !origin || wireOrigins.get(publisherId) !== origin) return false;
+    const discovered = publisherId === gdeltSource.id;
+    const publisherSelected = discovered && publisherFilter && !gdeltFilter && isGdeltPublisher(publisherFilter);
+    if (channel && !publisherSelected && wireItemChannel(item) !== channel) return false;
+    const alpaca = isAlpacaPublisher(publisherId);
+    const permitted = discovered ? articleDiscovery && isGdeltArticle(item) :
+      alpaca ? alpacaNewsEnabled && isAlpacaArticle(publisherId, item.sourceUrl, item.source) :
+        origin && wireOrigins.get(publisherId) === origin;
+    if (!permitted) return false;
     if (discoveryPublisherId(publisherId) && item.discoverySourceUrl !== discoverySourceUrl) return false;
     if (publisherId === "gv" && (item.license?.url !== "https://creativecommons.org/licenses/by/3.0/" || !item.author)) return false;
-    return (!publisher || [publisherId, item.source.toLowerCase()].includes(publisher.toLowerCase())) &&
+    const matchesPublisher = !publisherFilter || (discovered && gdeltFilter) || (alpaca && publisherFilter === "alpaca") ||
+      [publisherId, item.source.toLowerCase(), ...(discovered ? [item.id.split(":")[1]] : [])].includes(publisherFilter);
+    const at = time(item);
+    return matchesPublisher &&
       (!category || [item.category, item.sourceCategory, ...(item.sourceCategories ?? [])]
         .some(label => label?.toLowerCase() === category.toLowerCase())) &&
       (!instrumentId || item.instruments.includes(instrumentId)) &&
-      (since === undefined || (item.publishedAt !== null && item.publishedAt >= since)) &&
-      (until === undefined || (item.publishedAt !== null && item.publishedAt <= until));
-  }).sort(compareWireItems).slice(0, limit)
+      (since === undefined || (at != null && at >= since)) &&
+      (until === undefined || (at != null && at <= until));
+  }).sort(timeBasis === "published" ? compareWireItems :
+    (a, b) => (time(b) ?? 0) - (time(a) ?? 0) || compareWireItems(a, b)).slice(0, limit)
     .map(item => ({
       id: item.id, source: item.source, sourceUrl: item.sourceUrl, publishedAt: item.publishedAt,
       observedAt: item.observedAt ?? null, title: item.title, summary: item.summary ?? null,
       ...(item.publishedOn && { publishedOn: item.publishedOn }),
       ...(item.effectiveOn && { effectiveOn: item.effectiveOn }),
       ...(item.retrievedAt != null && { retrievedAt: item.retrievedAt }),
+      ...(item.updatedAt != null && { updatedAt: item.updatedAt }),
+      ...(item.feedUrl && { feedUrl: item.feedUrl }),
       ...(item.referencePeriod && { referencePeriod: item.referencePeriod }),
       category: item.category ?? null, sourceCategory: item.sourceCategory ?? "",
       instruments: item.instruments,
@@ -119,11 +140,13 @@ function projectWire(wire, filter = {}) {
       ...(item.license && { license: item.license }),
       ...(item.attributionNote && { attributionNote: item.attributionNote }),
     }));
-  const relevant = publisher ? sources.filter(source => [source.id, source.name.toLowerCase()].includes(publisher.toLowerCase())) : sources;
+  const relevant = publisher ? sources.filter(source => [source.id, source.name.toLowerCase()].includes(publisherFilter) ||
+    (source.id === gdeltSource.id && isGdeltPublisher(publisherFilter)) ||
+    (isAlpacaPublisher(source.id) && publisherFilter === "alpaca")) : sources;
   // Distinguish a temporarily unavailable requested publisher from an empty matching topic.
   const status = relevant.length === 0 ? wire.state :
     relevant.every(source => source.state === "unavailable") ? (eligible.length ? "partial" : "unavailable") :
-      relevant.some(source => source.state === "unavailable") ? "partial" : "available";
+      relevant.some(source => source.state === "unavailable" || source.hasMore) ? "partial" : "available";
   return { source: wire.source, state: status, retrievedAt: wire.retrievedAt ?? null, sources, items: eligible };
 }
 
@@ -143,7 +166,12 @@ async function revision(value) {
 }
 
 export function createQueries(services) {
-  const instrumentFor = id => findInstrument(id, services.equityProviderEnabled);
+  const instrumentFor = id => findInstrument(id, services.equityProviderEnabled, services.alpacaConfigured);
+  const permittedBars = (id, source) => (services.alpacaConfigured && source === alpacaSource && alpacaEquityIds.includes(id)) ||
+    (source === massiveSource && byId.get(id)?.group === "equity") ||
+    (services.candleFeedConnected?.(id) && (isSpotCandleSource(id, source) ||
+      (id === tendies.id && source === tendiesPoolSource)));
+  const wireFor = (wire, filter) => projectWire(wire, filter, services);
   const instrumentsWithCoverage = catalogs.map(item => instrumentFor(item.id));
   let snapshot;
   const readMarket = () => snapshot ??= Promise.resolve().then(services.marketData).then(data => {
@@ -159,7 +187,7 @@ export function createQueries(services) {
     if (requested.every(id => !instrumentFor(id).connected)) return requested.map(id => missingQuote(id, "source_not_connected"));
     const data = await readMarket();
     return requested.map(id => projectQuote(id, data.quotes.find(item => item.id === id),
-      id === tendies.id ? "onchain_quote_unavailable" : "source_unavailable", services.equityProviderEnabled));
+      id === tendies.id ? "onchain_quote_unavailable" : "source_unavailable", services.equityProviderEnabled, services.alpacaConfigured));
   };
 
   const readWire = async filter => {
@@ -167,21 +195,26 @@ export function createQueries(services) {
     if (filter?.since !== undefined && filter.until !== undefined && filter.since > filter.until) {
       throw new Error("since must be at or before until");
     }
-    if (filter?.instrumentId && services.companyNews && hasCompanyNews(filter.instrumentId) &&
+    if (filter?.instrumentId && services.companyNews &&
+        (hasCompanyNews(filter.instrumentId) || (services.alpacaNewsEnabled && alpacaEquityIds.includes(filter.instrumentId))) &&
         (!filter.channel || filter.channel === "markets") &&
-        (!filter.publisher || ["sec", "sec edgar"].includes(filter.publisher.toLowerCase()))) {
-      return projectWire(await services.companyNews(filter.instrumentId), filter);
+        (!filter.publisher || ["sec", "sec edgar"].includes(filter.publisher.toLowerCase()) ||
+          (services.alpacaNewsEnabled && isAlpacaNewsFilter(filter.publisher.toLowerCase())))) {
+      return wireFor(await services.companyNews(filter.instrumentId), filter);
     }
     const publisher = filter?.publisher?.toLowerCase();
+    if (services.articleDiscovery && [gdeltSource.id, gdeltSource.name.toLowerCase()].includes(publisher)) {
+      return wireFor(await services.articleDiscovery(), filter);
+    }
     const discoveryOnly = publisher && ["ap", "associated press", "reuters"].includes(publisher);
-    if (services.discoveryNews && discoveryOnly) return projectWire(await services.discoveryNews(), filter);
+    if (services.discoveryNews && discoveryOnly) return wireFor(await services.discoveryNews(), filter);
     if (services.discoveryNews && filter?.channel !== "tech" && !publisher && !filter?.instrumentId) {
       const [market, discovery] = await Promise.all([readMarket(), services.discoveryNews()]);
       const wire = market.wire;
-      return projectWire({ ...wire, sources: [...wire.sources, ...discovery.sources],
+      return wireFor({ ...wire, sources: [...wire.sources, ...discovery.sources],
         items: [...wire.items, ...discovery.items] }, filter);
     }
-    return projectWire((await readMarket()).wire, filter);
+    return wireFor((await readMarket()).wire, filter);
   };
 
   return {
@@ -210,7 +243,7 @@ export function createQueries(services) {
       };
       const series = await services.marketHistory(id, range);
       const permitted = series.state === "unavailable" ||
-        (series.kind === "candles" && series.source === massiveSource && instrument.group === "equity") || (
+        (series.kind === "candles" && permittedBars(id, series.source)) || (
         id === tendies.id ? series.source === tendiesPoolSource && series.kind === "swap" :
           series.kind === "daily" ? (id === "NET" && series.source === publishedCloseSource) ||
               (range === "ALL" && cryptoArchiveIds.includes(id) && series.source === cryptoArchiveSource) ||
@@ -228,16 +261,20 @@ export function createQueries(services) {
     },
     candles: async ({ id, range, interval }) => {
       const instrument = instrumentFor(id);
-      if (instrument.group === "equity" && services.equityProviderEnabled) {
+      const connected = services.candleFeedConnected?.(id) ??
+        ((instrument.group === "equity" && services.equityProviderEnabled) ||
+          (services.alpacaConfigured && alpacaEquityIds.includes(id)));
+      if (connected) {
         const series = interval ? await services.equityCandles(id, range, interval) :
           await services.marketHistory(id, range);
-        if (series.source === massiveSource) {
+        if (permittedBars(id, series.source)) {
           const { state, adjustedForSplits, source, sourceUrl, unit, coverage, candles, retainedAt } = series;
           return { id, range, interval: series.interval, state, adjustedForSplits, source, sourceUrl, unit, coverage, candles, ...(retainedAt && { retainedAt }) };
         }
       }
       return { id, range, interval: interval ?? null, state: "unavailable", candles: [],
-        reason: "ohlc_feed_not_connected", historyTool: "get_history" };
+        reason: connected ? "ohlc_feed_unavailable" : "ohlc_feed_not_connected",
+        historyTool: "get_history" };
     },
     movers: async ({ trackedIds = watchlist, limit = 5 }) => {
       const quotes = await readQuotes(trackedIds);

@@ -13,7 +13,11 @@ The goal is continuous coverage across listed equities, tokenized exposure, cryp
 
 **Today** the [production MCP endpoint](https://terminal.matthewhenry.dev/mcp) serves read-only research tools and short-lived change notifications. The browser is a client of the same underlying services. Durable replay starts with SEC filings for NVIDIA and Apple. Comprehensive company reporting, order books and cross-chain stock coverage are still open.
 
-Start with the [agent readiness review](AGENT-READINESS.md) for verified gaps and the first end-to-end test. See [SOURCES.md](SOURCES.md) for feed decisions, [PLAN.md](PLAN.md) for MVP scope, [DESIGN.md](DESIGN.md) for presentation and [AGENTS.md](AGENTS.md) for engineering conventions.
+Browse the [project documentation](docs/). Start with the [agent readiness review](docs/AGENT-READINESS.md) for verified gaps and the first end-to-end test. See [SOURCES.md](docs/SOURCES.md) for feed decisions, [PLAN.md](docs/PLAN.md) for MVP scope, [DESIGN.md](docs/DESIGN.md) for presentation and [AGENTS.md](AGENTS.md) for engineering conventions.
+
+## Setup
+
+Terminal uses the same Alpaca configuration on the local and hosted URLs. The dashboard and MCP share delayed consolidated equity bars and optional ticker-specific headlines. See [Terminal setup](docs/PERSONAL-SETUP.md) for credentials and feed verification.
 
 ## Local development
 
@@ -43,9 +47,10 @@ every minute.
 - `GET /api/history?id=TSLA&range=1M` returns timestamped points and requested versus
   observed coverage. The allowed ranges are `1D`, `1W`, `1M`, and `ALL`. Treasury and WTI charts
   use daily releases, and their 1D view selects the last published day. Tendies charts use actual Uniswap swap observations in WETH per token.
-  Equity, gold, and short-range crypto reference history uses sampled oracle observations.
+  Configured Alpaca stock and ETF series include OHLC bars for candlesticks. Reference history
+  for gold, Anthropic and short-range crypto uses sampled oracle observations.
   All covers the published Treasury and WTI archives and the Coin Metrics Community daily USD
-  archives for BTC, ETH, SOL and HYPE. See [source coverage and license](SOURCES.md#daily-crypto-archives).
+  archives for BTC, ETH, SOL and HYPE. See [source coverage and license](docs/SOURCES.md#daily-crypto-archives).
   Other All ranges report the available sampled coverage. Tendies can show timestamped last-known
   swaps during a provider outage.
 
@@ -55,13 +60,13 @@ Reorder the watchlist with its grips, Alt + Up/Down, or the move menu. Custom or
 stored in the browser.
 
 Run `npm test`, `npm run typecheck` and `npm run build` before deployment.
-After confirming authentication with `npx cf auth whoami`, set `OVERVIEW_HOSTNAME` to
-the intended Cloudflare custom hostname when running `npx cf deploy`.
+Use the [Cloudflare deployment command](AGENTS.md#run-and-deploy-terminal) to bind
+the same provider settings as Worker secrets.
 
 ## MCP
 
-Connect a Streamable HTTP client to `/mcp` on the Terminal host. See [Market data MCP](src/mcp/README.md) for tool coverage, read-only resources, and supported protocol versions.
+Connect a Streamable HTTP client to `/mcp` on the Terminal host. See [Market data MCP](docs/MCP.md) for tool coverage, read-only resources, and supported protocol versions.
 
 ## Filing event pilot
 
-The nine tracked SEC issuers use scheduled submissions polling and a SQLite-backed Durable Object. MCP can recover retained filing events and read the filing snapshot at an ingestion cursor. One optional NVIDIA webhook can wake a durable agent. See the [delivery contract](src/mcp/README.md#filing-event-pilot) and [Wire source review](WIRE-SOURCES.md). Market-wide replay and point-in-time price and news histories remain roadmap items.
+The nine tracked SEC issuers use scheduled submissions polling and a SQLite-backed Durable Object. MCP can recover retained filing events and read the filing snapshot at an ingestion cursor. One optional NVIDIA webhook can wake a durable agent. See the [delivery contract](docs/MCP.md#filing-event-pilot) and [Wire source review](docs/WIRE-SOURCES.md). Market-wide replay and point-in-time price and news histories remain roadmap items.

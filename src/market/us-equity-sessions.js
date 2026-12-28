@@ -9,18 +9,24 @@ const holidays = {
 const earlyCloses = { 2026: ["11-27", "12-24"], 2027: ["11-26"], 2028: ["07-03", "11-24"] };
 const day = 86_400_000;
 
-// The 15-minute buffer gives the provider time to publish late-arriving trades.
-// Return an empty pair outside verified calendar coverage.
-export function completedEquitySessions(today, easternTime) {
+export function equitySessionCloseTime(iso) {
+  const date = new Date(iso);
+  const year = date.getUTCFullYear();
+  const monthDay = iso.slice(5);
+  if (!holidays[year] || date.getUTCDay() === 0 || date.getUTCDay() === 6 ||
+      holidays[year].split(" ").includes(monthDay)) return null;
+  return earlyCloses[year].includes(monthDay) ? "13:00" : "16:00";
+}
+
+// The default buffer gives the provider time to publish late-arriving trades.
+export function completedEquitySessions(today, easternTime, bufferMinutes = 15) {
   const sessions = [];
   for (let cursor = Date.parse(today); sessions.length < 2; cursor -= day) {
-    const date = new Date(cursor);
-    const iso = date.toISOString().slice(0, 10);
-    const year = date.getUTCFullYear();
-    const monthDay = iso.slice(5);
-    if (!holidays[year]) return [];
-    if (date.getUTCDay() === 0 || date.getUTCDay() === 6 || holidays[year].split(" ").includes(monthDay)) continue;
-    const readyAt = earlyCloses[year].includes(monthDay) ? "13:15" : "16:15";
+    const iso = new Date(cursor).toISOString().slice(0, 10);
+    if (!holidays[iso.slice(0, 4)]) return [];
+    const close = equitySessionCloseTime(iso);
+    if (!close) continue;
+    const readyAt = close.slice(0, 3) + String(bufferMinutes).padStart(2, "0");
     if (iso === today && easternTime < readyAt) continue;
     sessions.push(iso);
   }

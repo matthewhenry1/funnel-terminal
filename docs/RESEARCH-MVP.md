@@ -23,6 +23,8 @@ Default get_news instrument queries returned 23 NVDA and 8 AAPL records from SEC
 
 ## Build in this order
 
+Use the [Market data implementation plan](MARKET-DATA-IMPLEMENTATION.md) for provider selection, scheduled collection, shared reads and market observations as of first receipt.
+
 1. **Measure before expanding feeds.** Run a scheduled read-only probe for NVDA, AAPL and SPY with no dashboard open. Record each response state, age, observed bounds, source, expected next update and last successful collection. Separate queued, delayed, empty, stale, disconnected and failed reads. Check feed permissions for retention and MCP delivery within the project budget.
 2. **Make history dependable.** Preload the nine equity and ETF series below, then refresh incrementally and repair gaps. Compare with the entitled source. Preserve bar close, receipt, revision, adjustment basis and session. Never substitute an oracle point for a trade. Make failures visible from both clients.
 3. **Make reporting recoverable.** Extend the existing filing replay pattern to permitted company headlines and selected official releases. Start with SEC current reports, entitled Alpaca company news, Fed policy statements and BLS CPI. Keep World and additional publishers separately scored. Preserve publisher ID, URL, version, explicit instrument links, publication, discovery and first receipt. Use discovery time only as discovery time. Treat scheduled releases and published results separately.

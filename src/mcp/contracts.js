@@ -39,12 +39,15 @@ export const quote = z.strictObject({
   referenceChange: z.strictObject({
     value: z.number(), comparison: z.string(), window: comparisonWindow.nullable(),
   }).optional(),
+  intradayChange: z.strictObject({
+    value: z.number(), comparison: z.string(), window: comparisonWindow,
+  }).optional(),
   sessionDate: z.iso.date().optional(),
   points: z.array(point), observation: observation.nullable(),
   reference: reference.nullable(), market: market.nullable(), reason: z.string().optional(),
 });
 const publisher = z.strictObject({
-  id: z.string(), name: z.string(), state: z.enum(["available", "unavailable"]), retainedAt: epoch.optional(),
+  id: z.string(), name: z.string(), state: z.enum(["available", "unavailable"]), retainedAt: epoch.optional(), hasMore: z.boolean().optional(),
   delivery: z.array(z.strictObject({
     checkedAt: epoch, httpStatus: z.number().int().nullable(), eligible: z.number().int().nonnegative().nullable(),
     accepted: z.number().int().nonnegative().nullable(),
@@ -53,7 +56,7 @@ const publisher = z.strictObject({
 const newsItem = z.strictObject({
   id: z.string(), source: z.string(), sourceUrl: z.string(), publishedAt: epoch.nullable(), observedAt: epoch.nullable(),
   publishedOn: z.iso.date().optional(), effectiveOn: z.iso.date().optional(),
-  retrievedAt: epoch.optional(), referencePeriod: z.string().optional(),
+  retrievedAt: epoch.optional(), updatedAt: epoch.optional(), feedUrl: z.url().optional(), referencePeriod: z.string().optional(),
   discoverySourceUrl: z.string().optional(),
   originalUrl: z.string().optional(),
   title: z.string(), summary: z.string().nullable(), category: z.string().nullable(), sourceCategory: z.string(),
@@ -96,11 +99,11 @@ export const history = z.strictObject({
 export const candles = z.union([
   z.strictObject({
     id: z.string(), range: historyRange, state: z.literal("unavailable"), interval: z.string().nullable(),
-    candles: z.tuple([]), reason: z.literal("ohlc_feed_not_connected"), historyTool: z.literal("get_history"),
+    candles: z.tuple([]), reason: z.enum(["ohlc_feed_not_connected", "ohlc_feed_unavailable"]), historyTool: z.literal("get_history"),
   }),
   z.strictObject({
     id: z.string(), range: historyRange, state, interval: z.string(),
-    source: z.string(), sourceUrl: z.string(), unit: z.literal("USD"), adjustedForSplits: z.boolean(),
+    source: z.string(), sourceUrl: z.string(), unit: z.enum(["USD", "USDC", "WETH"]), adjustedForSplits: z.boolean(),
     coverage: history.shape.coverage, retainedAt: epoch.optional(),
     candles: z.array(z.strictObject({ at: epoch, open: z.number(), high: z.number(), low: z.number(),
       close: z.number(), volume: z.number() })),

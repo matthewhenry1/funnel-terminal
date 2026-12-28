@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { siYcombinator } from "simple-icons";
 import { NewsSearchLinks } from "./NewsResearch.js";
 import { channelSearches, channelTopics, matchesTopic, wireTopics } from "../market/news-research.js";
-import { compareWireItems, wireChannel } from "../market/wire-channels.js";
+import { compareWireItems, featuredPublishers, wireChannel, wireItemChannel } from "../market/wire-channels.js";
 
 export type NewsItem = {
   id: string;
@@ -11,6 +11,7 @@ export type NewsItem = {
   effectiveOn?: string;
   referencePeriod?: string;
   observedAt?: number | null;
+  discoverySourceUrl?: string;
   source: string;
   title: string;
   summary?: string | null;
@@ -42,12 +43,18 @@ export function Wire({ official }: {
   const [topic, setTopic] = useState("");
   const channelTopic = channelTopics[channel] as keyof typeof wireTopics;
   const profile = topic ? wireTopics[channelTopic] : null;
-  const posts = (official?.items ?? []).filter(item => wireChannel(item.id.split(":")[0]) === channel);
+  const featured = featuredPublishers.filter(item => item.channels.includes(channel));
+  const featuredNames = new Set(featured.map(item => item.name));
+  const posts = (official?.items ?? []).filter(item => wireItemChannel(item) === channel ||
+    (featuredNames.has(publisher) && item.source === publisher));
   posts.sort(compareWireItems);
-  const sources = official?.sources?.filter(source => wireChannel(source.id) === channel);
-  const publishers = [...new Set([...posts.map(item => item.source), ...(sources ?? []).map(source => source.name)])].sort();
-  const activePublisher = publishers.includes(publisher) ? publisher : "";
-  const selectedSources = sources?.filter(source => !activePublisher || source.name === activePublisher);
+  const sources = official?.sources?.filter(source => wireChannel(source.id) === channel || source.id === "gdelt");
+  const publishers = [...new Set([...posts.map(item => item.source), ...(sources ?? [])
+    .filter(source => source.id !== "gdelt").map(source => source.name)])].filter(name => !featuredNames.has(name)).sort();
+  const activePublisher = featuredNames.has(publisher) || publishers.includes(publisher) ? publisher : "";
+  const selectedFeatured = featured.find(item => item.name === activePublisher);
+  const selectedSources = sources?.filter(source => !activePublisher || source.name === activePublisher ||
+    (source.id === "gdelt" && selectedFeatured));
   const unavailable = selectedSources?.length ? selectedSources.every(source => source.state === "unavailable") : official?.state === "unavailable";
   const retained = selectedSources?.some(source => source.retainedAt != null);
   const visiblePosts = posts.filter(item => (!activePublisher || item.source === activePublisher) && matchesTopic(item, topic)).slice(0, 30);
@@ -55,11 +62,16 @@ export function Wire({ official }: {
   return <section className="panel wire" aria-labelledby="wire-title">
     <div className="section-head">
       <h2 id="wire-title">Wire</h2>
-      {publishers.length > 1 && <>
+      {(featured.length > 0 || publishers.length > 1) && <>
         <label className="visually-hidden" htmlFor={filterId}>Filter by publisher</label>
         <select id={filterId} value={activePublisher} onChange={event => setPublisher(event.target.value)}>
           <option value="">All publishers</option>
-          {publishers.map(name => <option key={name}>{name}</option>)}
+          <optgroup label="Preferred publishers">
+            {featured.map(item => <option key={item.name}>{item.name}</option>)}
+          </optgroup>
+          {publishers.length > 0 && <optgroup label="Other sources">
+            {publishers.map(name => <option key={name}>{name}</option>)}
+          </optgroup>}
         </select>
       </>}
     </div>
@@ -83,6 +95,9 @@ export function Wire({ official }: {
       </details>
     </div>
     {retained && visiblePosts.length > 0 && <p className="wire-coverage" role="status">Some headlines are from the last available update.</p>}
+    {selectedFeatured && visiblePosts.length === 0 && <p className="wire-coverage">
+      <a href={selectedFeatured.url} target="_blank" rel="noopener noreferrer">Visit {selectedFeatured.name}</a>
+    </p>}
     <Headlines key={channel + ":" + activePublisher + ":" + topic} posts={visiblePosts}
       empty={!official ? "Loading headlines…" : unavailable ? "Headlines are temporarily unavailable." :
         topic ? "No recent matches for this topic." : "No recent headlines."}/>
@@ -150,7 +165,9 @@ function Headlines({ posts, empty }: { posts: NewsItem[]; empty: string }) {
           </details>}
           {(item.license || item.author || item.attributionNote) && <p className="wire-credit">
             {item.author}{item.license && <>{item.author && " · "}<a target="_blank" rel="noopener noreferrer" href={item.license.url}>{item.license.name}</a></>}
-            {item.attributionNote && <> · {item.attributionNote}</>}
+            {item.attributionNote && <>{(item.author || item.license) && " · "}{item.id.startsWith("gdelt:") && item.discoverySourceUrl
+              ? <a href={item.discoverySourceUrl} target="_blank" rel="noopener noreferrer">{item.attributionNote}</a>
+              : item.attributionNote}</>}
           </p>}
         </article>;
       })}

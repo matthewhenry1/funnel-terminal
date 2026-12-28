@@ -2,18 +2,18 @@ import { bindings, defineConfig, exports, triggers } from "cf/config";
 import * as entrypoint from "./src/index.js" with { type: "cf-worker" };
 
 const hostname = process.env.OVERVIEW_HOSTNAME;
-
+const workerName = process.env.OVERVIEW_WORKER_NAME ?? "funnel-terminal";
 export default defineConfig({
   worker: {
-    name: "funnel-terminal",
+    name: workerName,
     compatibilityDate: "2026-12-01",
     entrypoint,
     assets: { runWorkerFirst: ["/"] },
     env: {
       ASSETS: { type: "assets" },
-      MARKET_COLLECTOR: bindings.durableObject({ worker: "funnel-terminal", exportName: "MarketCollector" }),
-      NEWS_DISCOVERY: bindings.durableObject({ worker: "funnel-terminal", exportName: "NewsDiscoveryLog" }),
-      FILING_LOG: bindings.durableObject({ worker: "funnel-terminal", exportName: "FilingLog" }),
+      MARKET_COLLECTOR: bindings.durableObject({ worker: workerName, exportName: "MarketCollector" }),
+      NEWS_DISCOVERY: bindings.durableObject({ worker: workerName, exportName: "NewsDiscoveryLog" }),
+      FILING_LOG: bindings.durableObject({ worker: workerName, exportName: "FilingLog" }),
     },
     exports: {
       FilingLog: exports.durableObject({ storage: "sqlite" }),

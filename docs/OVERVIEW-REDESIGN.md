@@ -8,7 +8,7 @@ The first glance should land on the selected instrument, then the latest report.
 
 In the supplied dark screenshot, a bright blue row, repeated logo tiles, luminous buttons and a ruled chart all compete with the price. The biggest object on screen is a diagonal between just two fund marks. The date is small and the separate $159B tender valuation sits below a large plot. A reader could mistake two disclosures for a continuous market price.
 
-The [stylesheet](src/overview/style.css) gives both themes a colored frame, two ambient gradients and several layers of reflection and shadow. Even the sticky bar is 94% opaque behind the glass controls. That leaves little scenery for the glass to pick up. The light proposal follows a review of those styles. Verify it against a rendered baseline in the first design pass.
+The [stylesheet](../src/overview/style.css) gives both themes a colored frame, two ambient gradients and several layers of reflection and shadow. Even the sticky bar is 94% opaque behind the glass controls. That leaves little scenery for the glass to pick up. The light proposal follows a review of those styles. Verify it against a rendered baseline in the first design pass.
 
 ## Art direction
 
@@ -27,7 +27,7 @@ Use graphite and warm white with a single cool selection accent. Let the chart l
 
 Calculated contrast on the reading surface in table order from primary text through loss is 16.5, 7.5, 9.6, 10.2 and 8.0 to one in dark mode and 17.4, 6.0, 6.3, 5.7 and 5.9 to one in light mode. Recheck hover, selection and composited glass separately. In light mode keep the chart paper white, draw a graphite trace and use a fine shadow under floating controls. In dark mode use an off-white trace and a catchlight along the top edge of glass. Avoid glowing lines.
 
-**Upper left** — Set the heading in [main.tsx](src/overview/main.tsx) to lowercase **terminal** with Inter Variable at 18px, weight 620 and tracking −0.045em.
+**Upper left** — Set the heading in [main.tsx](../src/overview/main.tsx) to lowercase **terminal** with Inter Variable at 18px, weight 620 and tracking −0.045em.
 
 **Type** — Keep tabular figures. Try 34/38px at weight 560 for the value, 19/24px for the name, 14/19px for headlines, 13/18px for rows and 12/16px for metadata. Reserve semibold for identifiers and headlines. Align units on the value baseline. Use 4px spacing increments.
 

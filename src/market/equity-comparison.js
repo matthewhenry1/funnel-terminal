@@ -1,4 +1,5 @@
 export const sessionCloseComparison = "Regular-session closes";
+export const intradayComparison = "Intraday vs prior close";
 export const equityChangeUnavailable = "Regular-session change unavailable";
 
 // Reference quotes can supply prices and historical observations. Session

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { MarketCollector } from "../src/events/market-collector.js";
+import { MarketCollector, shouldRetainHistory } from "../src/events/market-collector.js";
 import { NewsDiscoveryLog } from "../src/events/news-discovery-log.js";
 import { queryMassiveCandles, queryMassiveQuotes } from "../src/market/massive-equities.js";
 import { completedEquitySessions } from "../src/market/us-equity-sessions.js";
@@ -119,4 +119,15 @@ test("equity history deduplicates pages and keeps partial data when the next pag
   assert.equal(calls, 3);
   assert.equal(series.state, "partial");
   assert.deepEqual(series.candles.map(item => item.at), [now - 4 * day, now - day]);
+});
+
+test("delayed exchange candles replace newer fallback reference points", () => {
+  const earlier = Date.parse("2026-12-28T16:00:00Z");
+  const later = earlier + 600_000;
+  const saved = { kind: "oracle", source: "Chainlink equity reference", points: [{ at: later, value: 100 }],
+    coverage: { observedTo: later } };
+  const candles = { kind: "candles", source: "Alpaca SIP (delayed)", points: [{ at: earlier, value: 99 }],
+    coverage: { observedTo: earlier } };
+  assert.equal(shouldRetainHistory(saved, candles), false);
+  assert.equal(shouldRetainHistory(candles, saved), true);
 });

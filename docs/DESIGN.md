@@ -9,7 +9,7 @@ The Overview is a market research workspace with ticker search, a macro strip, a
 
 ## Light and dark palettes
 
-Semantic tokens in the [Overview stylesheet](src/overview/style.css) set the palette. Appearance follows the system on the first visit. The header button switches to the opposite theme and remembers the user's choice.
+Semantic tokens in the [Overview stylesheet](../src/overview/style.css) set the palette. Appearance follows the system on the first visit. The header button switches to the opposite theme and remembers the user's choice.
 
 | Role | Light | Dark |
 | --- | --- | --- |

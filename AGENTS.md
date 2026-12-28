@@ -1,6 +1,6 @@
 # Project instructions
 
-Read [PLAN.md](./PLAN.md) before starting work. It defines MVP scope, delivery order and acceptance criteria. Keep implementation paused until the plan is reviewed. Update the plan when scope changes.
+Read [PLAN.md](docs/PLAN.md) before starting work. It defines MVP scope, delivery order and acceptance criteria. Keep implementation paused until the plan is reviewed. Update the plan when scope changes. Supporting references live in [docs/](docs/).
 
 **What is happening in financial markets right now, and what information might explain it?**
 
@@ -75,9 +75,11 @@ Preserve historical chain events needed for later wallet analysis. Defer wallet 
 
 ## MCP contract
 
-Follow the [event delivery contract](./PLAN.md#event-delivery). Browser updates, MCP resource subscriptions and the eight query tools must agree on the same version of each observation. Test replay, reconnects and duplicate delivery.
+Follow the [event delivery contract](docs/PLAN.md#event-delivery). Browser updates, MCP resource subscriptions and the eight query tools must agree on the same version of each observation. Test replay, reconnects and duplicate delivery.
 
 Use the same service methods for browser and MCP queries. Define structured inputs and outputs, stable identifiers, clear error behavior and source metadata. Keep these eight tools independent of AI and the frontend.
+
+MCP clients call Terminal's `/mcp` endpoint for stored observations. Worker collectors own provider credentials, polling and backfill. A cache miss can queue ingestion while the current tool call returns the coverage already stored.
 
 | Tool | Purpose |
 | --- | --- |
@@ -126,3 +128,18 @@ Defer market-wide screening, wallet intelligence, liquidation tracking, derivati
 - Use native Git operations. Inspect branch, status, remotes and diff before changes. Preserve unrelated work, stage explicit paths, check the staged diff and make focused commits. Rewrite shared history only on explicit instruction and check the remote head first.
 - Use Cloudflare `cf` exclusively with `cloudflare.config.ts`. No Wrangler. Verify the account with `cf auth whoami` before account operations. Keep credentials, local environment files and generated output out of Git.
 - Run applicable checks for each change. For UI work test desktop, mobile, keyboard interaction and both color schemes. Report local tests, GitHub publication and Cloudflare deployment separately.
+
+### Run and deploy Terminal
+
+Local development and Cloudflare run the same app, with the same provider configuration for the dashboard and MCP. Keep provider selection independent of the request hostname. For [Alpaca setup and verification](docs/PERSONAL-SETUP.md), use one ignored `.dev.vars` file. `npm run dev` reads it locally, and `cf deploy --secrets-file .dev.vars` binds its values as Worker secrets.
+
+Run the following from the repository root. Confirm that `cf auth whoami` shows the intended Cloudflare account before deploying.
+
+```sh
+npx cf auth whoami
+OVERVIEW_HOSTNAME=terminal.matthewhenry.dev \
+  OVERVIEW_WORKER_NAME=funnel-terminal \
+  npx cf deploy --secrets-file .dev.vars
+```
+
+Keep `.dev.vars` out of Git. The Alpaca entitlement must cover distribution through the hosted dashboard and MCP for as long as those feeds are served.

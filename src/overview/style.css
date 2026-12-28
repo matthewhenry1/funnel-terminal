@@ -1309,10 +1309,10 @@ tbody small { display: block; font-weight: 400; }
 .fund-records { display: flex; flex-wrap: wrap; gap: 12px 24px; margin: 0; padding: 8px 0 18px; list-style: none; }
 .fund-point time { color: var(--muted); white-space: nowrap; }
 .external-chart-slot { position: relative; background: var(--panel); }
-.listed-chart-viewport {
+.chart-viewport[data-viewport="embedded"] {
   grid-template-rows: none;
 }
-.listed-chart-viewport .external-chart-slot {
+.chart-viewport[data-viewport="embedded"] .external-chart-slot {
   height: var(--plot-height, clamp(184px, 23vw, 320px));
 }
 .chart-placeholder {
@@ -1333,6 +1333,8 @@ tbody small { display: block; font-weight: 400; }
   color-scheme: light;
   background-color: transparent;
 }
+/* Cover the widget's 1px border at fractional device-pixel offsets. */
+.external-chart[data-trim-edge="true"] { clip-path: inset(2px); }
 .external-chart[data-ready="false"] { visibility: hidden; }
 
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
