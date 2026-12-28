@@ -93,6 +93,7 @@ function quoteMetadata(quote: Quote, compact = false) {
     quoteStatus(quote), observationLabel(quote, compact),
   ].filter(Boolean).join(" · ");
 }
+const ribbonNames: Record<string, string> = { SPY: "SPY ETF", QQQ: "QQQ ETF", XAU: "Gold", WTI: "WTI", US10Y: "US 10Y" };
 const providers: Record<string, string> = liveSources;
 
 function compareChange(a: Quote, b: Quote) {
@@ -839,16 +840,17 @@ function App() {
             return <button key={item.id} aria-pressed={instrument === item.id} onClick={() => setInstrument(item.id)}
               title={[item.id, item.comparison, metadata].filter(Boolean).join(" · ")}>
               <span className="macro-label muted">
-                <span className={item.id === "US10Y" ? "macro-name-wide" : undefined}>{item.name}</span>
-                {item.id === "US10Y" && <span className="macro-name-short">US 10Y</span>}
+                <span className="macro-name-wide">{item.name}</span>
+                <span className="macro-name-short" aria-hidden="true">{ribbonNames[item.id] ?? item.id}</span>
                 <b>{item.id}</b>
               </span>
               <strong>{value(item)} {item.value !== null && item.unit !== "%" && <small>{item.unit}</small>}</strong>
               <span className="macro-meta"><Change quote={item}/>
                 <small className="macro-time-wide">{metadata}</small>
-                {observed != null && <small className="macro-time-short" title={metadata}>
-                  {item.observation?.isStale && "Last known · "}{shortDate.format(observed)}
-                </small>}
+                <small className="macro-time-short" title={metadata}>
+                  {observed == null ? (item.state === "loading" ? "Loading" : "No data")
+                    : item.observation?.isStale ? "Stale" : shortDate.format(observed)}
+                </small>
               </span>
             </button>;
           })}
