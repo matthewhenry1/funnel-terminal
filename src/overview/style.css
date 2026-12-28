@@ -589,17 +589,18 @@ details p { margin-block: 7px; color: var(--muted); font-size: 12px; }
 th, td { padding: 4px 8px; text-align: right; white-space: nowrap; }
 thead th { color: var(--muted); font-size: 11px; font-weight: 560; box-shadow: inset 0 -1px var(--border); }
 .watch-sort {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
   padding: 2px 0;
   border: 0;
   background: transparent;
   color: inherit;
   font: inherit;
 }
-.watch-sort svg { flex: none; }
-.watchlist [aria-sort] .watch-sort { color: var(--ink); }
+.watchlist [aria-sort] .watch-sort {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--muted);
+  text-underline-offset: 3px;
+}
 th:first-child { text-align: left; padding-inline-start: var(--gutter); }
 th:last-child, td:last-child { padding-inline-end: var(--gutter); }
 tbody th button {

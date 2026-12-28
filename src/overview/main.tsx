@@ -463,7 +463,15 @@ const listedSymbols: Record<string, string> = {
   AAPL: "NASDAQ:AAPL", AMZN: "NASDAQ:AMZN", GOOGL: "NASDAQ:GOOGL", META: "NASDAQ:META",
   MSFT: "NASDAQ:MSFT", NVDA: "NASDAQ:NVDA", TSLA: "NASDAQ:TSLA", ANT: "NASDAQ:ANT", NET: "NYSE:NET",
 };
-const benchmarkSymbols: Record<string, string> = { SPX: "SP:SPX", NDX: "NASDAQ:NDX" };
+type BenchmarkChart = { indexSymbol: string; proxySymbol: string; proxyTicker: string };
+const benchmarks: Partial<Record<string, BenchmarkChart>> = {
+  SPX: { indexSymbol: "SP:SPX", proxySymbol: "AMEX:SPY", proxyTicker: "SPY" },
+  NDX: { indexSymbol: "NASDAQ:NDX", proxySymbol: "NASDAQ:QQQ", proxyTicker: "QQQ" },
+};
+
+function tradingViewSymbolUrl(symbol: string) {
+  return "https://www.tradingview.com/symbols/" + symbol.replace(":", "-") + "/";
+}
 
 function TradingViewFrame({ src, dark, label }: { src: string; dark: boolean; label: string }) {
   const [ready, setReady] = useState(false);
@@ -481,14 +489,14 @@ function TradingViewFrame({ src, dark, label }: { src: string; dark: boolean; la
   </div>;
 }
 
-function ListedChart({ quote, symbol, dark }: { quote: Quote; symbol: string; dark: boolean }) {
+function ListedChart({ quote, symbol, dark, benchmark }: { quote: Quote; symbol: string; dark: boolean; benchmark?: BenchmarkChart }) {
   const [reference, setReference] = useState(false);
   const [range, setRange] = useState<ChartRange>("1W");
-  const historyLabel = quote.group === "macro" ? "Index history" :
+  const historyLabel = benchmark ? benchmark.proxyTicker + " · ETF proxy" :
     symbol.startsWith("NASDAQ:") ? "Nasdaq history" : "NYSE history";
-  const widgetUrl = "https://www.tradingview.com/symbols/" + symbol.replace(":", "-") + "/";
+  const widgetUrl = tradingViewSymbolUrl(symbol);
   const options = {
-    symbols: [[quote.name, symbol]],
+    symbols: [[benchmark?.proxyTicker ?? quote.name, symbol]],
     dateRanges: [widgetPeriods[range]],
     width: "100%", height: "100%", locale: "en", chartOnly: true, noTimeScale: false,
     isTransparent: false, hideDateRanges: true, chartType: "line",
@@ -522,7 +530,7 @@ function ListedChart({ quote, symbol, dark }: { quote: Quote; symbol: string; da
         {quote.observation?.observedAt != null ? "Close · " + date.format(quote.observation.observedAt) : "Reported close"}
       </span></div>}
       <TradingViewFrame key={range + ":" + dark} dark={dark}
-        label={quote.name + " price history on TradingView"}
+        label={(benchmark ? benchmark.proxyTicker + " ETF proxy" : quote.name) + " price history on TradingView"}
         src={"https://www.tradingview-widget.com/embed-widget/symbol-overview/?locale=en#" +
           encodeURIComponent(JSON.stringify(options))}/>
       <div className="external-chart-credit"><a href={widgetUrl}>Chart by TradingView</a></div>
@@ -627,7 +635,8 @@ function App() {
       state: source ? (live ? "unavailable" : "loading") : "unconnected", ...result };
   });
   const quote = quotes.find(item => item.id === instrument)!;
-  const chartSymbol = benchmarkSymbols[quote.id] ?? listedSymbols[quote.id];
+  const benchmark = benchmarks[quote.id];
+  const chartSymbol = benchmark?.proxySymbol ?? listedSymbols[quote.id];
   const detailQuote = quote.change === null && quote.referenceChange ? {
     ...quote, change: quote.referenceChange.value, comparison: quote.referenceChange.comparison,
   } : quote;
@@ -764,7 +773,7 @@ function App() {
         <Appearance dark={dark} onChange={setTheme}/>
       </div>
     </div></header>
-    {searchOpen && <TickerSearch instruments={quotes.filter(item => item.state !== "unconnected" || item.disclosure || benchmarkSymbols[item.id])}
+    {searchOpen && <TickerSearch instruments={quotes.filter(item => item.state !== "unconnected" || item.disclosure || benchmarks[item.id])}
       onClose={closeSearch} onSelect={id => { setSearchOpen(false); focusInstrument(id); }}/> }
     <div className={sidebarOpen ? "workspace" : "workspace watchlist-below"}>
       <nav id="terminal-navigation" className="navigation-rail" aria-label="Page navigation">
@@ -780,12 +789,12 @@ function App() {
       </nav>
       <main>
         <section aria-label="Macro markets" className="macro">
-          {quotes.filter(item => item.group === "macro" && (item.state !== "unconnected" || benchmarkSymbols[item.id])).map(item =>
+          {quotes.filter(item => item.group === "macro" && (item.state !== "unconnected" || benchmarks[item.id])).map(item =>
             <button key={item.id} aria-pressed={instrument === item.id} onClick={() => setInstrument(item.id)}
-              title={benchmarkSymbols[item.id] && item.value === null ? "Open chart · Index quote unavailable" : undefined}>
+              title={benchmarks[item.id] && item.value === null ? "Index quote unavailable · Open ETF proxy chart" : undefined}>
               <span className="macro-label muted"><span>{item.name}</span><b>{item.id}</b></span>
-              {benchmarkSymbols[item.id] && item.value === null ?
-                <small className="macro-meta">View chart</small> : <>
+              {benchmarks[item.id] && item.value === null ?
+                <small className="macro-meta">{benchmarks[item.id]?.proxyTicker} proxy</small> : <>
                 <strong>{value(item)} {item.value !== null && item.unit !== "%" && <small>{item.unit}</small>}</strong>
                 <span className="macro-meta"><Change quote={item}/>
                   <small>{quoteMetadata(item, true)}</small></span>
@@ -842,10 +851,14 @@ function App() {
                 {detailQuote.comparison && <small>{detailQuote.comparison}</small>}</span>}
             </div>}
             <p className="quote-meta">
-              {benchmarkSymbols[quote.id] && quote.value === null ? "Index quote unavailable" : quoteMetadata(quote)}
+              {benchmark && quote.value === null ? <>
+                Index quote unavailable · <a href={tradingViewSymbolUrl(benchmark.indexSymbol)}>
+                  View {quote.name} on TradingView
+                </a>
+              </> : quoteMetadata(quote)}
             </p>
             {chartSymbol && quote.source !== "Massive"
-              ? <ListedChart quote={quote} symbol={chartSymbol} dark={dark}/>
+              ? <ListedChart quote={quote} symbol={chartSymbol} dark={dark} benchmark={benchmark}/>
               : <Chart quote={quote}/>}
             {quote.id === tendies.id && <details className="token-details">
               <summary>Pool details · {tendies.chain}</summary>

@@ -147,13 +147,9 @@ export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, s
     const next = active === "descending" ? "ascending" : "descending";
     return <th scope="col" aria-sort={active}
       title={column === "change" ? "Listed stocks use completed regular-session closes. Crypto uses its stated comparison period." : undefined}>
-      <button type="button" className="watch-sort" onClick={() => selectSort(column, next)}>
+      <button type="button" className="watch-sort" title={`Sort ${label} ${next}`}
+        onClick={() => selectSort(column, next)}>
         {label}
-        <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor"
-          strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d={active === "ascending" ? "M2 6.5l3-3 3 3" :
-            active === "descending" ? "M2 3.5l3 3 3-3" : "M2.5 3.5 5 1l2.5 2.5m-5 3L5 9l2.5-2.5"}/>
-        </svg>
       </button>
     </th>;
   }
