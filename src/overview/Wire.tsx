@@ -22,7 +22,7 @@ export type OfficialWire = {
   source: string;
   state: "available" | "unavailable";
   items: NewsItem[];
-  sources?: { id: string; name: string; state: "available" | "unavailable" }[];
+  sources?: { id: string; name: string; state: "available" | "unavailable"; retainedAt?: number }[];
 };
 
 const postedAt = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "short",
@@ -98,6 +98,8 @@ export function Wire({ official, releases, onChart }: {
         }}>{label}</button>)}
     </div>
     {channel === "markets" && releases && <ReleaseCalendar releases={releases} onChart={onChart}/>}
+    {channel === "tech" && sources?.some(source => source.retainedAt != null) &&
+      <p className="wire-coverage" role="status">Showing last available Hacker News stories.</p>}
     {discoveryMessage && <p className="wire-coverage" role="status">{discoveryMessage}</p>}
     <Headlines key={channel + ":" + activePublisher} posts={visiblePosts}
       empty={!official || (channel === "world" && discovery === null) ? "Loading headlines…" :

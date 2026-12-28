@@ -2,6 +2,8 @@ import { SaxesParser } from "saxes";
 import { wireChannel } from "./wire-channels.js";
 
 const maxItems = 30;
+const hnApi = "https://hacker-news.firebaseio.com/v0";
+const hnRetention = 6 * 60 * 60_000;
 const globalVoicesLicense = { name: "CC BY 3.0", url: "https://creativecommons.org/licenses/by/3.0/" };
 const fields = new Map([
   ["published", "pubDate"], ["a10:updated", "updated"], ["title", "title"], ["link", "link"], ["description", "description"],
@@ -234,19 +236,68 @@ async function queryPublisher(publisher) {
     return parseRss(await readFeed(response, publisher.encoding), publisher);
   }));
   const available = feeds.filter(feed => feed.status === "fulfilled");
+  const items = available.flatMap(feed => feed.value);
+  if (publisher.id === "hn" && !items.length) {
+    const fallback = await queryHackerNewsApi(publisher).catch(() => null);
+    // A real but empty RSS document is still an available feed.
+    if (fallback !== null) return { id: publisher.id, name: publisher.name, state: "available", items: fallback };
+  }
   return {
     id: publisher.id, name: publisher.name, state: available.length ? "available" : "unavailable",
-    items: orderedItems(available.flatMap(feed => feed.value)).slice(0, publisher.limit ?? maxItems),
+    items: orderedItems(items).slice(0, publisher.limit ?? maxItems),
   };
 }
 
-export async function queryOfficialWire() {
+async function hnJson(path) {
+  const response = await fetch(hnApi + path, {
+    headers: { Accept: "application/json" }, signal: AbortSignal.timeout(3000),
+  });
+  return JSON.parse(await readFeed(response, "utf-8", 64 * 1024));
+}
+
+async function queryHackerNewsApi(publisher) {
+  const ids = await hnJson("/topstories.json");
+  if (!Array.isArray(ids)) throw new Error("Invalid Hacker News story list");
+  const candidates = [...new Set(ids.slice(0, 20).filter(id => Number.isSafeInteger(id) && id > 0))].slice(0, 12);
+  const stories = [];
+  let fetched = 0;
+  const now = Date.now();
+  for (let offset = 0; offset < candidates.length && stories.length < publisher.limit; offset += 4) {
+    const batch = await Promise.all(candidates.slice(offset, offset + 4).map(async id => {
+      const item = await hnJson("/item/" + id + ".json").catch(() => undefined);
+      if (item === undefined) return null;
+      fetched += 1;
+      if (item?.id !== id || item.type !== "story" || item.dead || item.deleted ||
+          typeof item.title !== "string" || !Number.isSafeInteger(item.time) || item.time <= 0 || item.time * 1000 > now) return null;
+      return itemFromEntry({
+        title: item.title, pubDate: new Date(item.time * 1000).toISOString(), categories: [],
+        comments: publisher.origin + "/item?id=" + id, link: typeof item.url === "string" ? item.url : undefined,
+      }, publisher);
+    }));
+    stories.push(...batch.filter(Boolean));
+  }
+  if (!fetched && ids.length) throw new Error("Hacker News stories unavailable");
+  return orderedItems(stories).slice(0, publisher.limit);
+}
+
+export async function queryOfficialWire(previous) {
   const results = await Promise.all(publishers.map(queryPublisher));
+  const now = Date.now();
+  const tech = results.find(result => result.id === "hn");
+  const previousHn = previous?.sources?.find(source => source.id === "hn");
+  const retainedAt = previousHn?.retainedAt ?? (previousHn?.state === "available" ? previous.retrievedAt : undefined);
+  if (tech.state === "unavailable" && retainedAt != null && now - retainedAt < hnRetention) {
+    const retained = previous.items.filter(item => item.id.startsWith("hn:"));
+    if (retained.length) {
+      tech.items = retained;
+      tech.retainedAt = retainedAt;
+    }
+  }
   return {
     source: "Publisher feeds",
     state: results.some(result => result.state === "available") ? "available" : "unavailable",
-    retrievedAt: Date.now(),
-    sources: results.map(({ id, name, state }) => ({ id, name, state })),
+    retrievedAt: now,
+    sources: results.map(({ id, name, state, retainedAt }) => ({ id, name, state, ...(retainedAt !== undefined && { retainedAt }) })),
     items: ["markets", "tech", "world"].flatMap(channel =>
       orderedItems(results.filter(result => wireChannel(result.id) === channel).flatMap(result => result.items)))
       .sort((a, b) => (b.publishedAt ?? b.observedAt ?? 0) - (a.publishedAt ?? a.observedAt ?? 0) || a.id.localeCompare(b.id)),

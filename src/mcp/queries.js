@@ -122,7 +122,7 @@ function projectWire(wire, filter = {}) {
   const relevant = publisher ? sources.filter(source => [source.id, source.name.toLowerCase()].includes(publisher.toLowerCase())) : sources;
   // Distinguish a temporarily unavailable requested publisher from an empty matching topic.
   const status = relevant.length === 0 ? wire.state :
-    relevant.every(source => source.state === "unavailable") ? "unavailable" :
+    relevant.every(source => source.state === "unavailable") ? (eligible.length ? "partial" : "unavailable") :
       relevant.some(source => source.state === "unavailable") ? "partial" : "available";
   return { source: wire.source, state: status, retrievedAt: wire.retrievedAt ?? null, sources, items: eligible };
 }

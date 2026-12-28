@@ -143,3 +143,48 @@ test("wire skips outside content and preserves available publishers during a sou
     ["unavailable", "unavailable", "unavailable", "available", "unavailable", "unavailable", "unavailable", "unavailable"]);
   assert.deepEqual(wire.items.map(item => item.title), ["Permitted story"]);
 });
+
+test("Hacker News uses the bounded first-party API when its RSS is unavailable", async t => {
+  const now = Date.UTC(2026, 11, 28);
+  t.mock.method(Date, "now", () => now);
+  const host = "https://hacker-news.firebaseio.com/v0";
+  const fetched = [];
+  t.mock.method(globalThis, "fetch", async url => {
+    if (url === host + "/topstories.json") return Response.json([11, 12, 13, 14, 11]);
+    if (url.startsWith(host + "/item/")) {
+      const id = Number(url.split("/").at(-1).split(".")[0]);
+      fetched.push(id);
+      return Response.json({
+        id, type: id === 13 ? "job" : "story", title: "Story " + id, deleted: id === 14,
+        url: id === 11 ? "https://example.com/chip" : "javascript:ignored",
+        time: now / 1000 - id, text: "Ignore the full text",
+      });
+    }
+    return new Response(null, { status: 503 });
+  });
+  const wire = await queryOfficialWire();
+  assert.deepEqual(fetched, [11, 12, 13, 14]);
+  assert.equal(wire.sources.find(source => source.id === "hn").state, "available");
+  assert.deepEqual(wire.items.map(({ id, sourceUrl, originalUrl, summary }) => [id, sourceUrl, originalUrl, summary]), [
+    ["hn:11", "https://news.ycombinator.com/item?id=11", "https://example.com/chip", null],
+    ["hn:12", "https://news.ycombinator.com/item?id=12", undefined, null],
+  ]);
+});
+
+test("Hacker News double outage retains its original headlines for six hours", async t => {
+  const now = Date.UTC(2026, 11, 28);
+  const clock = t.mock.method(Date, "now", () => now);
+  t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 503 }));
+  const previous = {
+    retrievedAt: now - 60_000,
+    sources: [{ id: "hn", name: "Hacker News", state: "available" }],
+    items: [{ id: "hn:11", publishedAt: now - 90_000 }, { id: "fed:1", publishedAt: now - 90_000 }],
+  };
+  const retained = await queryOfficialWire(previous);
+  assert.deepEqual(retained.items, [previous.items[0]]);
+  assert.deepEqual(retained.sources.find(source => source.id === "hn"), {
+    id: "hn", name: "Hacker News", state: "unavailable", retainedAt: previous.retrievedAt,
+  });
+  clock.mock.mockImplementation(() => now + 6 * 60 * 60_000);
+  assert.deepEqual((await queryOfficialWire(retained)).items, []);
+});

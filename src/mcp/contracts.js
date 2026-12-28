@@ -43,7 +43,9 @@ export const quote = z.strictObject({
   points: z.array(point), observation: observation.nullable(),
   reference: reference.nullable(), market: market.nullable(), reason: z.string().optional(),
 });
-const publisher = z.strictObject({ id: z.string(), name: z.string(), state: z.enum(["available", "unavailable"]) });
+const publisher = z.strictObject({
+  id: z.string(), name: z.string(), state: z.enum(["available", "unavailable"]), retainedAt: epoch.optional(),
+});
 const newsItem = z.strictObject({
   id: z.string(), source: z.string(), sourceUrl: z.string(), publishedAt: epoch.nullable(), observedAt: epoch.nullable(),
   discoverySourceUrl: z.string().optional(),
