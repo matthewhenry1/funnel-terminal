@@ -8,6 +8,13 @@ const day = 86_400_000;
 const hypeToken = "0x0d01dc56dcaaca66ad901c959b4011ec";
 const tendiesCirculating = 1_000_000_000;
 const positive = value => Number.isFinite(value) && value > 0;
+const solanaSource = {
+  basis: "circulating_supply", source: "Solana", sourceUrl: "https://solana.com/developers/docs/rpc/http/getsupply",
+};
+// Finalized supply at mainnet slot 487149885. The same age limit applies to this snapshot.
+const initialSolanaSupply = {
+  ...solanaSource, units: 596746314.7844105, observedAt: Date.parse("2026-12-28T21:42:57.120Z"),
+};
 
 async function json(url, options) {
   const response = await fetch(url, { ...options, signal: AbortSignal.timeout(6500) });
@@ -35,7 +42,7 @@ async function coinMetricsCaps(now) {
   return available;
 }
 
-async function solanaSupply(now) {
+async function solanaRpcSupply() {
   const result = await json("https://api.mainnet.solana.com", {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getSupply",
@@ -43,8 +50,21 @@ async function solanaSupply(now) {
   });
   const supply = result.result?.value;
   if (result.id !== 1 || !positive(supply?.circulating) || !(supply.total >= supply.circulating)) throw new Error("Missing SOL supply");
-  return { SOL: { basis: "circulating_supply", units: supply.circulating / 1e9, observedAt: now, source: "Solana",
-    sourceUrl: "https://solana.com/developers/docs/rpc/http/getsupply" } };
+  return supply.circulating / 1e9;
+}
+
+async function solanaSupply(now) {
+  const units = await solanaRpcSupply().catch(async () => {
+    // The mainnet supply endpoint can still answer when the full JSON-RPC method is unavailable.
+    const response = await fetch("https://api.mainnet-beta.solana.com/v0/circulating-supply", {
+      signal: AbortSignal.timeout(6500),
+    });
+    if (!response.ok) throw new Error("Solana supply HTTP " + response.status);
+    const value = Number(await response.text());
+    if (!positive(value)) throw new Error("Missing SOL supply");
+    return value;
+  });
+  return { SOL: { ...solanaSource, units, observedAt: now } };
 }
 
 async function hyperliquidSupply(now) {
@@ -82,12 +102,12 @@ export async function queryMarketCapInputs(previous = {}, now = Date.now()) {
   const inputs = await Promise.allSettled([
     queryFiledShares(previous, now), coinMetricsCaps(now), solanaSupply(now), hyperliquidSupply(now), tendiesSupply(now),
   ]);
-  return Object.assign({ ...filedShares, ...previous },
+  return Object.assign({ ...filedShares, SOL: initialSolanaSupply, ...previous },
     ...inputs.filter(result => result.status === "fulfilled").map(result => result.value));
 }
 
 export function marketCapForQuote(quote, inputs, now) {
-  const input = inputs?.[quote.id] ?? filedShares[quote.id];
+  const input = inputs?.[quote.id] ?? (quote.id === "SOL" ? initialSolanaSupply : filedShares[quote.id]);
   if (!input || !positive(input.observedAt) || input.observedAt > now) return null;
   const { valueUsd, observedAt, basis, source, sourceUrl, license } = input;
   if (basis === "reported") {

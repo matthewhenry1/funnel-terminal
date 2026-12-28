@@ -564,7 +564,8 @@ function Chart({ quote, external, perpetual, alpaca, onUnavailable, summary, sou
         </dd></div>
         {marketCap.units !== undefined && marketCap.unitsObservedAt !== undefined &&
           <div><dt>{marketCap.basis === "shares" ? "Reported shares outstanding" : "Circulating supply"}</dt>
-            <dd>{marketCap.units.toLocaleString("en-US", { maximumFractionDigits: 0 })} · {date.format(marketCap.unitsObservedAt)}</dd>
+            <dd>{marketCap.units.toLocaleString("en-US", { maximumFractionDigits: 0 })} · {
+              marketCap.basis === "shares" ? date.format(marketCap.unitsObservedAt) : dateStamp(marketCap.unitsObservedAt)}</dd>
           </div>}
         <div><dt>{marketCap.priceSource ? "Price used for market cap" : "Market cap date"}</dt>
           <dd>{marketCap.priceSource && <>{providerLabel(marketCap.priceSource)} · </>}

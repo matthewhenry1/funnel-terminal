@@ -22,6 +22,7 @@ export { NewsDiscoveryLog } from "./events/news-discovery-log.js";
 export { FilingLog } from "./events/filing-log.js";
 export { AlphaCollector } from "./events/alpha-collector.js";
 const instrumentUnits = new Map([...instruments, tendies].map(item => [item.id, item.unit]));
+const marketCapCollector = "market-cap-inputs-v2";
 const privateInstrumentIds = new Set(queryCompanyValuations().valuations
   .filter(record => !record.symbol).map(record => record.companyId));
 
@@ -144,7 +145,7 @@ async function marketData(request, context, env, readOnly = false) {
   const [response, discovery, capInputs] = await Promise.all([
     marketSnapshot(request, context, env, readOnly).catch(() => new Response(null, { status: 503 })),
     env.NEWS_DISCOVERY ? articleDiscovery(env, !readOnly) : null,
-    env.MARKET_COLLECTOR ? collector(env, "market-cap-inputs", "market-cap-inputs?peek=1")
+    env.MARKET_COLLECTOR ? collector(env, marketCapCollector, "market-cap-inputs?peek=1")
       .then(result => result.ok ? result.json() : null).catch(() => null) : null,
   ]);
   const markets = {
@@ -428,7 +429,7 @@ export default {
         macroQuotes: collector(env, "macro-quotes-v2", "macro-quotes?collect=1"),
         macroReleases: collector(env, "macro-releases-v2", "macro-releases?collect=1"),
         valuations: collector(env, "company-valuations", "company-valuations?collect=1"),
-        marketCaps: collector(env, "market-cap-inputs", "market-cap-inputs?collect=1"),
+        marketCaps: collector(env, marketCapCollector, "market-cap-inputs?collect=1"),
         tendies: collector(env, "tendies-trades", "tendies-candles?collect=1"),
         listedHistory: collectPilotHistory(env),
         requestedData: collectRequestedData(env),
