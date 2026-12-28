@@ -1,3 +1,4 @@
+import { tendiesFallbackRpcUrl } from "../market/tendies.js";
 import { alphaRpc, blockRequest, blockTag, decodeLaunch, parseBlock, ponsV3, quantity, robinhoodChain, robinhoodChainId } from "../onchain/robinhood-launches.js";
 import { collectPoolActivity, emptyPoolActivity, nativeEth, summarizePoolActivity } from "../onchain/robinhood-activity.js";
 
@@ -62,8 +63,8 @@ export class AlphaCollector {
     return this.pending;
   }
 
-  async rollback(points, status, now) {
-    const blocks = (await alphaRpc(points.map(point => blockRequest(point.number)))).map(parseBlock);
+  async rollback(points, status, now, rpc) {
+    const blocks = (await rpc(points.map(point => blockRequest(point.number)))).map(parseBlock);
     const common = points.find((point, index) => point.hash === blocks[index].hash && point.number === blocks[index].number);
     if (!common) throw new Error("finalized_checkpoint_diverged");
     this.storage.transactionSync(() => {
@@ -85,48 +86,15 @@ export class AlphaCollector {
   async scan() {
     const now = Date.now();
     const prior = this.status();
-    if (prior.retryAt > now) return;
+    // Retry a checkpoint written by an older collector that never tried the fallback.
+    if (prior.retryAt > now && (prior.reason !== "rpc_rate_limited" || prior.fallbackAttempted)) return;
     try {
-      const [chain, finalized] = await alphaRpc([{ method: "eth_chainId", params: [] }, blockRequest("finalized")]);
-      if (quantity(chain) !== robinhoodChainId) throw new Error("wrong_chain");
-      const tip = parseBlock(finalized);
-      if (tip.at > now + 30_000) throw new Error("invalid_finalized_time");
-      const [checkpoint] = this.checkpoints();
-      if (checkpoint && tip.number < checkpoint.number) throw new Error("rpc_head_behind");
-      if (checkpoint) {
-        const [saved] = await alphaRpc([blockRequest(checkpoint.number)]);
-        const canonical = parseBlock(saved);
-        if (canonical.number !== checkpoint.number) throw new Error("invalid_checkpoint_block");
-        if (canonical.hash !== checkpoint.hash) {
-          await this.rollback(this.checkpoints(16), prior, now);
-          return;
-        }
-      }
-      if (checkpoint?.number === tip.number) {
-        if (prior.fromBlock > verifiedV3Block && prior.fromAt > now - backfillLookback) {
-          const end = prior.fromBlock - 1;
-          const window = await this.loadWindow(Math.max(verifiedV3Block, end - maxWindow + 1), end);
-          const [boundary] = await alphaRpc([blockRequest(prior.fromBlock)]);
-          if (parseBlock(boundary).parentHash !== window.end.hash) throw new Error("discontinuous_window");
-          this.commit(window, prior, Date.now(), true);
-        } else {
-          this.save({ ...prior, checkedAt: now, reason: null, retryAt: now + schedule });
-        }
-        return;
-      }
-      const from = checkpoint ? checkpoint.number + 1 : Math.max(verifiedV3Block, tip.number - maxWindow + 1);
-      if (from > tip.number) throw new Error("rpc_head_behind");
-      let span = Math.min(maxWindow, tip.number - from + 1);
-      for (let attempt = 0; attempt < 5; attempt++) {
-        const to = from + span - 1;
-        try {
-          const window = await this.loadWindow(from, to, checkpoint);
-          this.commit(window, prior, Date.now());
-          return;
-        } catch (error) {
-          if (error.message !== "log_window_failed" || span <= 1 || attempt === 4) throw error;
-          span = Math.max(1, Math.floor(span / 2));
-        }
+      try {
+        await this.scanWithRpc(prior, now, alphaRpc);
+      } catch (error) {
+        if (!["rpc_rate_limited", "rpc_unavailable", "rpc_incomplete"].includes(error.message) &&
+            error.name !== "TimeoutError" && !(error instanceof TypeError)) throw error;
+        await this.scanWithRpc(prior, now, requests => alphaRpc(requests, fetch, tendiesFallbackRpcUrl), true);
       }
     } catch (error) {
       const allowed = ["wrong_chain", "rpc_head_behind", "log_window_failed", "rpc_rate_limited", "finalized_checkpoint_diverged",
@@ -134,12 +102,57 @@ export class AlphaCollector {
         "bad_log_block", "unverified_receipt", "unverified_launch", "rpc_incomplete", "rpc_unavailable"];
       const reason = allowed.includes(error.message) ? error.message : "rpc_coverage_gap";
       console.warn("Alpha scan incomplete", reason, error.name);
-      this.save({ ...prior, reason, checkedAt: now, retryAt: now + (reason === "rpc_rate_limited" ? 300_000 : schedule) });
+      this.save({ ...prior, reason, checkedAt: now, fallbackAttempted: true, retryAt: now + (reason === "rpc_rate_limited" ? 300_000 : schedule) });
     }
   }
 
-  async loadWindow(from, to, checkpoint) {
-    const [rawFirst, rawEnd, logs] = await alphaRpc([blockRequest(from), blockRequest(to), {
+  async scanWithRpc(prior, now, rpc, fallback = false) {
+    const [chain, finalized] = await rpc([{ method: "eth_chainId", params: [] }, blockRequest("finalized")]);
+    if (quantity(chain) !== robinhoodChainId) throw new Error("wrong_chain");
+    const tip = parseBlock(finalized);
+    if (tip.at > now + 30_000) throw new Error("invalid_finalized_time");
+    const [checkpoint] = this.checkpoints();
+    if (checkpoint && tip.number < checkpoint.number) throw new Error("rpc_head_behind");
+    if (checkpoint) {
+      const [saved] = await rpc([blockRequest(checkpoint.number)]);
+      const canonical = parseBlock(saved);
+      if (canonical.number !== checkpoint.number) throw new Error("invalid_checkpoint_block");
+      if (canonical.hash !== checkpoint.hash) {
+        if (fallback) throw new Error("finalized_checkpoint_diverged");
+        await this.rollback(this.checkpoints(16), prior, now, rpc);
+        return;
+      }
+    }
+    if (checkpoint?.number === tip.number) {
+      if (prior.fromBlock > verifiedV3Block && prior.fromAt > now - backfillLookback) {
+        const end = prior.fromBlock - 1;
+        const window = await this.loadWindow(Math.max(verifiedV3Block, end - maxWindow + 1), end, undefined, rpc);
+        const [boundary] = await rpc([blockRequest(prior.fromBlock)]);
+        if (parseBlock(boundary).parentHash !== window.end.hash) throw new Error("discontinuous_window");
+        this.commit(window, prior, Date.now(), true);
+      } else {
+        this.save({ ...prior, checkedAt: now, reason: null, retryAt: now + schedule });
+      }
+      return;
+    }
+    const from = checkpoint ? checkpoint.number + 1 : Math.max(verifiedV3Block, tip.number - maxWindow + 1);
+    if (from > tip.number) throw new Error("rpc_head_behind");
+    let span = Math.min(maxWindow, tip.number - from + 1);
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const to = from + span - 1;
+      try {
+        const window = await this.loadWindow(from, to, checkpoint, rpc);
+        this.commit(window, prior, Date.now());
+        return;
+      } catch (error) {
+        if (error.message !== "log_window_failed" || span <= 1 || attempt === 4) throw error;
+        span = Math.max(1, Math.floor(span / 2));
+      }
+    }
+  }
+
+  async loadWindow(from, to, checkpoint, rpc) {
+    const [rawFirst, rawEnd, logs] = await rpc([blockRequest(from), blockRequest(to), {
       method: "eth_getLogs", params: [{ address: ponsV3.emitter, topics: [ponsV3.topic], fromBlock: blockTag(from), toBlock: blockTag(to) }],
     }]);
     const first = parseBlock(rawFirst);
@@ -149,9 +162,9 @@ export class AlphaCollector {
     if (!Array.isArray(logs) || logs.length >= maxLogs) throw new Error("log_window_failed");
     const numbers = [...new Set(logs.map(log => quantity(log.blockNumber)))];
     if (numbers.some(number => !Number.isSafeInteger(number) || number < from || number > to)) throw new Error("bad_log_block");
-    const blocks = new Map((await alphaRpc(numbers.map(blockRequest))).map(parseBlock).map(block => [block.number, block]));
+    const blocks = new Map((await rpc(numbers.map(blockRequest))).map(parseBlock).map(block => [block.number, block]));
     const hashes = [...new Set(logs.map(log => log.transactionHash))];
-    const receipts = await alphaRpc(hashes.map(hash => ({ method: "eth_getTransactionReceipt", params: [hash] })));
+    const receipts = await rpc(hashes.map(hash => ({ method: "eth_getTransactionReceipt", params: [hash] })));
     const seen = new Set();
     const launches = [];
     for (const log of logs) {
@@ -166,7 +179,7 @@ export class AlphaCollector {
       seen.add(candidate.evidenceId);
       launches.push({ candidate, raw: { block, log, relatedLogs: receipt.logs.filter(item => item.address !== log.address || item.logIndex !== log.logIndex) } });
     }
-    const [confirm] = await alphaRpc([blockRequest(to)]);
+    const [confirm] = await rpc([blockRequest(to)]);
     if (parseBlock(confirm).hash !== end.hash) throw new Error("discontinuous_window");
     launches.sort((a, b) => a.candidate.block - b.candidate.block ||
       a.candidate.transactionIndex - b.candidate.transactionIndex || a.candidate.logIndex - b.candidate.logIndex);

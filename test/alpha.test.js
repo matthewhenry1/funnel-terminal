@@ -109,14 +109,18 @@ test("Alpha serves retained launches and replay through HTTP and MCP across dupl
   let wrongChain = false;
   let reorganized = false;
   let insufficientResponse = false;
+  let primaryRateLimited = true;
+  let fallbackCalls = 0;
   let upstream = 0;
   const normalHash = n => "0x" + n.toString(16).padStart(64, "0");
   const hash = n => n === launchBlock ? (!reorganized ? log.blockHash : normalHash(n * 2)) : normalHash(n);
   const block = n => ({ number: blockTag(n), timestamp: blockTag(at / 1000 + Math.sign(n - launchBlock)),
     hash: hash(n), parentHash: hash(n - 1) });
   t.mock.method(Date, "now", () => now);
-  t.mock.method(globalThis, "fetch", async (_url, options) => {
+  t.mock.method(globalThis, "fetch", async (url, options) => {
     upstream++;
+    if (new URL(url).hostname === "robinhood.rpc.pinax.network") fallbackCalls++;
+    else if (primaryRateLimited) return new Response(null, { status: 429 });
     const batch = JSON.parse(options.body);
     return Response.json(batch.map(({ id, method, params }) => {
       let result;
@@ -140,6 +144,8 @@ test("Alpha serves retained launches and replay through HTTP and MCP across dupl
   assert.equal(upstream, 0);
   await collector.collect();
   assert.equal((await api("launches")).coverage.throughBlock, tip);
+  assert.ok(fallbackCalls > 0);
+  primaryRateLimited = false;
 
   now += 60_000;
   tip++;
