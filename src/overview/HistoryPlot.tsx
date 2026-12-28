@@ -1,14 +1,23 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { CandlestickSeries, ColorType, createChart, LineSeries } from "lightweight-charts";
+import { AreaSeries, CandlestickSeries, ColorType, createChart } from "lightweight-charts";
 import type { IChartApi, ISeriesApi, UTCTimestamp } from "lightweight-charts";
 
 type Observation = { at: number; value: number };
 type Candle = { at: number; open: number; high: number; low: number; close: number; volume: number };
 type ChartInstance = { chart: IChartApi } & (
-  { type: "line"; series: ISeriesApi<"Line"> } | { type: "candles"; series: ISeriesApi<"Candlestick"> }
+  { type: "area"; series: ISeriesApi<"Area"> } | { type: "candles"; series: ISeriesApi<"Candlestick"> }
 );
 const wethTick = 0.000000001;
 const wethAxis = new Intl.NumberFormat("en-US", { maximumFractionDigits: 9 });
+
+function styleArea(series: ISeriesApi<"Area">, styles: CSSStyleDeclaration) {
+  const color = styles.textDecorationColor;
+  series.applyOptions({
+    lineColor: color,
+    topColor: `color-mix(in srgb, ${color} 14%, transparent)`,
+    bottomColor: "transparent",
+  });
+}
 
 export function HistoryPlot({ points, candles, daily, preview, formatPrice, unit, formatTime }: {
   points: Observation[];
@@ -26,6 +35,7 @@ export function HistoryPlot({ points, candles, daily, preview, formatPrice, unit
   const index = inspectedAt === null ? -1 : points.findIndex(point => point.at === inspectedAt);
   const selected = index < 0 ? points.length - 1 : index;
   const active = points[selected];
+  const movement = points.at(-1)!.value - points[0].value;
   const hasCandles = Boolean(candles?.length);
   const lows = candles?.length ? candles.map(bar => bar.low) : points.map(point => point.value);
   const highs = candles?.length ? candles.map(bar => bar.high) : lows;
@@ -51,7 +61,7 @@ export function HistoryPlot({ points, candles, daily, preview, formatPrice, unit
     const base = { lastValueVisible: false, priceLineVisible: false };
     const instance: ChartInstance = hasCandles ?
       { chart, type: "candles", series: chart.addSeries(CandlestickSeries, { ...base, borderVisible: false }) } :
-      { chart, type: "line", series: chart.addSeries(LineSeries, { ...base, lineWidth: 2, crosshairMarkerRadius: 3 }) };
+      { chart, type: "area", series: chart.addSeries(AreaSeries, { ...base, lineWidth: 2, crosshairMarkerRadius: 3 }) };
     api.current = instance;
     chart.subscribeCrosshairMove(event => {
       if (event.sourceEvent && typeof event.time === "number") {
@@ -68,7 +78,7 @@ export function HistoryPlot({ points, candles, daily, preview, formatPrice, unit
         timeScale: { borderColor: styles.borderTopColor },
         crosshair: { vertLine: { color: styles.outlineColor }, horzLine: { color: styles.outlineColor } },
       });
-      if (instance.type === "line") instance.series.applyOptions({ color: styles.textDecorationColor });
+      if (instance.type === "area") styleArea(instance.series, styles);
       else instance.series.applyOptions({ upColor: styles.borderLeftColor, downColor: styles.borderRightColor,
         wickUpColor: styles.borderLeftColor, wickDownColor: styles.borderRightColor });
     }
@@ -104,7 +114,8 @@ export function HistoryPlot({ points, candles, daily, preview, formatPrice, unit
     if (instance.type === "candles" && candles) {
       instance.series.setData(candles.map(({ at, open, high, low, close }) =>
         ({ time: (at / 1000) as UTCTimestamp, open, high, low, close })));
-    } else if (instance.type === "line") {
+    } else if (instance.type === "area") {
+      styleArea(instance.series, getComputedStyle(container.current!));
       instance.series.setData(points.map(point => ({ time: (point.at / 1000) as UTCTimestamp, value: point.value })));
     }
     if (!priorCount || (wasPreview.current && !preview)) chart.timeScale().fitContent();
@@ -131,10 +142,12 @@ export function HistoryPlot({ points, candles, daily, preview, formatPrice, unit
   return <>
     <div className="chart-readout">
       <span>{index < 0 ? "Latest plotted" : "Inspecting"}</span>
-      <strong>{formatPrice(active.value)}{unit}</strong>
-      <span>{formatTime(active.at)}</span>
+      <span className="chart-inspection" data-inspecting={index >= 0}>
+        <strong>{formatPrice(active.value)}{unit}</strong>
+        <span>{formatTime(active.at)}</span>
+      </span>
     </div>
-    <div ref={container} className="chart-body"/>
+    <div ref={container} className="chart-body" data-direction={movement > 0 ? "up" : movement < 0 ? "down" : undefined}/>
     <div className="chart-scrubber">
       {points.length > 1 && <input type="range" min="0" max={points.length - 1} value={selected}
         aria-label="Inspect chart observations" aria-valuetext={formatPrice(active.value) + unit + " at " + formatTime(active.at)}

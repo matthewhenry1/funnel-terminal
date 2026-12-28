@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { siYcombinator } from "simple-icons";
 import { wireChannel } from "../market/wire-channels.js";
 
 type NewsItem = {
@@ -116,8 +117,11 @@ function Headlines({ posts, empty }: { posts: NewsItem[]; empty: string }) {
   }
 
   return <div className="wire-feed">
+    <span className="visually-hidden" role="status">
+      {count > 0 && `${count} new ${count === 1 ? "headline" : "headlines"}`}
+    </span>
     {count > 0 && <div className="wire-update">
-      <button type="button" onClick={showNew}>{count} new {count === 1 ? "headline" : "headlines"} ↑</button>
+      <button type="button" onClick={showNew}>{count} new {count === 1 ? "headline" : "headlines"}</button>
     </div>}
     <div ref={region} className="official-posts" tabIndex={0} role="region" aria-label="Wire headlines">
       {posts.length === 0 && <p className="empty" role="status">{empty}</p>}
@@ -126,7 +130,13 @@ function Headlines({ posts, empty }: { posts: NewsItem[]; empty: string }) {
         const headlineUrl = item.originalUrl ?? item.sourceUrl;
         return <article key={item.id}>
           <h3>{headlineUrl ? <a href={headlineUrl}>{item.title}</a> : item.title}</h3>
-          <div className="article-meta">{item.source}
+          <div className="article-meta">
+            <span className="article-source">
+              {item.source === "Hacker News" && <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="currentColor" d={siYcombinator.path}/>
+              </svg>}
+              {item.source}
+            </span>
             {stamp != null && <> · {item.publishedAt === null && "Seen "}<time dateTime={new Date(stamp).toISOString()}>
               {postedAt.format(stamp)} UTC</time></>}
             {item.discoverySourceUrl && <> · via <a href={item.discoverySourceUrl}>GDELT</a></>}

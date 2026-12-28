@@ -133,6 +133,24 @@ function WatchlistChange({ quote }: { quote: Quote }) {
   </span>;
 }
 
+function UpdatingPrice({ amount, children }: { amount: number | null; children: ReactNode }) {
+  const element = useRef<HTMLSpanElement>(null);
+  const previous = useRef(amount);
+  useEffect(() => {
+    const before = previous.current;
+    previous.current = amount;
+    if (amount === null || before === null || before === amount ||
+        matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const color = amount > before ? "var(--up)" : "var(--down)";
+    const pulse = element.current?.animate(
+      [{ backgroundColor: `color-mix(in srgb, ${color} 18%, transparent)` }, { backgroundColor: "transparent" }],
+      { duration: 500, easing: "ease-out" },
+    );
+    return () => pulse?.cancel();
+  }, [amount]);
+  return <span className="updating-price" ref={element}>{children}</span>;
+}
+
 function ReferenceMoves({ quotes, onSelect }: { quotes: Quote[]; onSelect: (id: string) => void }) {
   const ranked = quotes.filter(quote => quote.state === "available" &&
     quote.observation?.observedAt != null && !quote.observation.isStale &&
@@ -412,7 +430,7 @@ function trendPoints(history: History | null, end: number) {
   return last.at - first.at >= 3.5 * trendDay && end - last.at <= 4 * trendDay ? points : [];
 }
 
-function Sparkline({ quote }: { quote: Quote }) {
+function Sparkline({ quote, omitEmpty = false }: { quote: Quote; omitEmpty?: boolean }) {
   const slot = useRef<HTMLSpanElement>(null);
   const [visible, setVisible] = useState(false);
   const [history, setHistory] = useState<History | null>(null);
@@ -479,11 +497,12 @@ function Sparkline({ quote }: { quote: Quote }) {
     shortDate.format(first.at) + " to " + shortDate.format(last.at)].filter(Boolean).join(" · ") :
     quote.source === publishedCloseSource ? "Only one close available. Select NET for the NYSE chart." :
       "Insufficient seven-day history";
-  return <span className="trend-slot" ref={slot} title={label}>
+  const direction = enoughHistory && last.value !== first.value ? last.value > first.value ? "up" : "down" : undefined;
+  return <span className="trend-slot" ref={slot} title={label} data-direction={direction}>
     {enoughHistory ? <svg viewBox="0 0 56 20" width="56" height="20" role="img" aria-label={label}>
       <polyline className="trace" points={points.map(point => x(point.at) + "," + y(point.value)).join(" ")}/>
       <circle cx={x(last.at)} cy={y(last.value)} r="1.2" fill="currentColor"/>
-    </svg> : <span aria-label={label}>—</span>}
+    </svg> : !omitEmpty && <span aria-label={label}>—</span>}
   </span>;
 }
 
@@ -819,7 +838,16 @@ function App() {
     {searchOpen && <TickerSearch instruments={quotes.filter(item => item.state !== "unconnected" || item.disclosure || benchmarks[item.id])}
       onClose={closeSearch} onSelect={id => { setSearchOpen(false); focusInstrument(id); }}/> }
     <div className={sidebarOpen ? "workspace" : "workspace watchlist-below"}>
-      <nav id="terminal-navigation" className="navigation-rail" aria-label="Page navigation">
+      <nav id="terminal-navigation" className="navigation-rail" aria-label="Page navigation" onClick={event => {
+        const link = event.target instanceof Element ? event.target.closest("a") : null;
+        const id = link?.getAttribute("href")?.slice(1);
+        const destination = id ? document.getElementById(id) : null;
+        if (!destination) return;
+        destination.toggleAttribute("data-pointer-jump", event.detail > 0);
+        if (event.detail > 0) {
+          destination.addEventListener("blur", () => destination.removeAttribute("data-pointer-jump"), { once: true });
+        }
+      }}>
         <a href="#instrument-name" aria-current={section === "instrument-name" ? "location" : undefined} aria-label="Chart" title="Chart">
           <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M3 15.5h14M4 12l4-4 3 2 5-5"/></svg><span>Chart</span>
         </a>
@@ -842,9 +870,10 @@ function App() {
               <span className="macro-label muted">
                 <span className="macro-name-wide">{item.name}</span>
                 <span className="macro-name-short" aria-hidden="true">{ribbonNames[item.id] ?? item.id}</span>
-                <b>{item.id}</b>
               </span>
-              <strong>{value(item)} {item.value !== null && item.unit !== "%" && <small>{item.unit}</small>}</strong>
+              <strong><UpdatingPrice amount={item.value}>{value(item)}</UpdatingPrice>
+                {item.value !== null && item.unit !== "%" && <> <small>{item.unit}</small></>}
+              </strong>
               <span className="macro-meta"><Change quote={item}/>
                 <small className="macro-time-wide">{metadata}</small>
                 <small className="macro-time-short" title={metadata}>
@@ -852,6 +881,7 @@ function App() {
                     : item.observation?.isStale ? "Stale" : shortDate.format(observed)}
                 </small>
               </span>
+              <span className="macro-trend" aria-hidden="true"><Sparkline quote={item} omitEmpty/></span>
             </button>;
           })}
         </section>
@@ -935,8 +965,10 @@ function App() {
             onSelect={(id, moveFocus) => moveFocus || !sidebarOpen ? focusInstrument(id) : setInstrument(id)}
             sortValue={(item, column) => column === "change" ? item.change :
               item.shareMark?.sharePriceUsd ?? item.disclosure?.valuationUsd ?? item.value}
-            renderPrice={item => item.shareMark ? number.format(item.shareMark.sharePriceUsd) :
-              item.disclosure ? valuationLabel(item.disclosure.valuationUsd) : value(item)}
+            renderPrice={item => <UpdatingPrice amount={item.shareMark?.sharePriceUsd ?? item.disclosure?.valuationUsd ?? item.value}>
+              {item.shareMark ? number.format(item.shareMark.sharePriceUsd) :
+                item.disclosure ? valuationLabel(item.disclosure.valuationUsd) : value(item)}
+            </UpdatingPrice>}
             renderChange={item => <WatchlistChange quote={item}/>}
             renderTrend={item => <Sparkline quote={item}/>}/>
           </div>
