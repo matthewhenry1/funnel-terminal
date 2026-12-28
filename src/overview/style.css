@@ -83,6 +83,10 @@ small { color: var(--muted); font-size: 11px; }
   letter-spacing: -.045em;
   line-height: 1.2;
 }
+.terminal-wordmark {
+  font-style: italic;
+  font-style: oblique 15deg;
+}
 .terminal-logo {
   display: block;
   flex: none;

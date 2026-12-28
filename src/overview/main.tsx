@@ -750,7 +750,7 @@ function App() {
   const tracked = quotes.filter(item => item.group !== "macro");
   return <>
     <header className="bar"><div className="bar-inner">
-      <h1><span className="terminal-logo" aria-hidden="true"/>terminal</h1>
+      <h1><span className="terminal-logo" aria-hidden="true"/><span className="terminal-wordmark">terminal</span></h1>
       <button type="button" className="search-trigger" id="open-search" aria-haspopup="dialog"
         aria-keyshortcuts="Meta+K Control+K" aria-label="Find a ticker" onClick={() => setSearchOpen(true)}>
         <SearchIcon/><span>Find a ticker</span><kbd>{shortcut}K</kbd>
