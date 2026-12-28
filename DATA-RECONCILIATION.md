@@ -35,6 +35,26 @@ done
 curl -fsS "$BASE/api/news-discovery" | jq '{state,source,sources,retrievedAt,count:(.items|length)}'
 ```
 
+## Production verification after deployment
+
+28 Dec 2026, around 02:48 UTC. The scheduled snapshot advanced, and six concurrent reads returned the same collection timestamp. MCP get_quotes agreed with HTTP on source, value, change and observation time across all eleven instruments below. MCP get_history matched the NET fallback. World returned eight EU Council releases. AP and Reuters discovery each returned unavailable with zero links. Hacker News was unavailable in this sample.
+
+All timestamps are UTC. The earlier baseline above records the available pre-deployment evidence. Individual weekly counts are sampling results and may change between reads.
+
+| Instrument | Quote source | Observed | Change basis and window | 1W count | First → last | Status |
+| --- | --- | --- | --- | ---: | --- | --- |
+| AAPL | Chainlink reference | 27 Dec 17:56 | Unavailable, session closes needed | 11 | 21 Dec 14:30 → 27 Dec 17:56 | Available |
+| MSFT | Chainlink reference | 27 Dec 17:51 | Unavailable, session closes needed | 15 | 21 Dec 14:40 → 27 Dec 17:51 | Available |
+| NVDA | Chainlink reference | 27 Dec 17:41 | Unavailable, session closes needed | 19 | 21 Dec 14:06 → 27 Dec 17:41 | Available |
+| AMZN | Chainlink reference | 27 Dec 17:17 | Unavailable, session closes needed | 13 | 21 Dec 14:00 → 27 Dec 17:17 | Available |
+| GOOGL | Chainlink reference | 27 Dec 17:52 | Unavailable, session closes needed | 16 | 21 Dec 15:58 → 27 Dec 17:52 | Available |
+| META | Chainlink reference | 27 Dec 17:17 | Unavailable, session closes needed | 19 | 21 Dec 14:35 → 27 Dec 17:17 | Available |
+| TSLA | Chainlink reference | 27 Dec 15:58 | Unavailable, session closes needed | 18 | 21 Dec 15:08 → 27 Dec 15:58 | Available |
+| ANT | Chainlink reference | 28 Dec 02:20 | Unavailable, session closes needed | 27 | 21 Dec 12:04 → 28 Dec 02:20 | Available |
+| NET | Published close | 24 Dec 18:00 | Unavailable, session closes needed | 1 | 24 Dec 18:00 → 24 Dec 18:00 | Stale quote, partial history |
+| SPY | Chainlink reference | 27 Dec 14:39 | Oracle move, 24 Dec 14:38 → 25 Dec 14:38 | 10 | 21 Dec 15:10 → 27 Dec 14:39 | Available |
+| QQQ | Chainlink reference | 27 Dec 15:06 | Oracle move, 24 Dec 15:05 → 25 Dec 15:06 | 13 | 21 Dec 16:44 → 27 Dec 15:06 | Available |
+
 ## Equity verification checklist
 
 **Dependency.** The existing Massive adapter needs an authorized MASSIVE_API_KEY covering the tracked stocks, split-adjusted bars, browser display and API/MCP delivery. Confirm coverage and rights with the owner before enabling it. Never print a secret or include it in a fixture. Without access, finish the fixture and fallback tests and report live verification as blocked. Do not buy data or change production bindings as part of this ticket.
