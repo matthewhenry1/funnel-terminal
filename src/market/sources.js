@@ -4,17 +4,15 @@ import { withSessionComparison } from "./equity-comparison.js";
 import { tendies } from "./instruments.js";
 import { wtiQuote, wtiSource } from "./macro.js";
 import { queryOfficialWire } from "./wire.js";
-import { queryTendiesPool, tendiesPoolAddress } from "./tendies.js";
+import { queryTendiesPool, tendiesPoolSource } from "./tendies.js";
 import { equityReferenceIds, equityReferenceSource, queryAnthropicReference, queryEquityReferences } from "./equities.js";
 import { cryptoIds, cryptoSource, queryCryptoQuotes } from "./crypto.js";
 
 const treasurySource = "U.S. Treasury";
-const dexSource = "DEX Screener";
 const treasurySourceUrl = "https://home.treasury.gov/treasury-daily-interest-rate-xml-feed";
 const treasuryArchiveUrl = "https://home.treasury.gov/system/files/276/yield-curve-rates-1990-2024.csv";
 const treasuryArchiveLastYear = 2024;
 const treasuryAnnualLimit = 8;
-const dexSourceUrl = "https://docs.dexscreener.com/api/reference";
 const day = 86_400_000;
 
 async function read(url, format, timeout = 5000) {
@@ -100,50 +98,11 @@ async function treasuryQuote() {
   };
 }
 
-export function selectTendiesPool(pools) {
-  return pools.filter(pool => pool.chainId === "robinhood" &&
-    pool.baseToken?.address?.toLowerCase() === tendies.contract.toLowerCase() &&
-    parseNumber(pool.priceUsd) > 0 && parseNumber(pool.liquidity?.usd) > 0)
-    .sort((a, b) => Number(b.liquidity.usd) - Number(a.liquidity.usd))[0];
-}
-
-async function dexTendiesQuote() {
-  const forTrackedPair = pools => selectTendiesPool((pools ?? []).filter(
-    item => item.pairAddress?.toLowerCase() === tendiesPoolAddress.toLowerCase(),
-  ));
-  const pairResponse = await read("https://api.dexscreener.com/latest/dex/pairs/robinhood/" + tendiesPoolAddress,
-    "json", 2300).catch(() => null);
-  const pool = forTrackedPair(pairResponse?.pairs) ?? forTrackedPair(
-    await read("https://api.dexscreener.com/token-pairs/v1/robinhood/" + tendies.contract, "json", 1800),
-  );
-  if (!pool) return { id: tendies.id, state: "no-market", source: dexSource, sourceUrl: dexSourceUrl };
-  return {
-    id: tendies.id, state: "available", source: dexSource, sourceUrl: dexSourceUrl,
-    value: parseNumber(pool.priceUsd), change: parseNumber(pool.priceChange?.h24),
-    changeUnit: "%", comparison: "Rolling 24 hours", points: [],
-    observation: { source: dexSource, observedAt: null, retrievedAt: Date.now(),
-      freshness: "snapshot", isStale: false },
-    market: { pool: pool.pairAddress, pair: pool.baseToken.symbol + " / " + pool.quoteToken.symbol,
-      liquidity: parseNumber(pool.liquidity?.usd), volume24h: parseNumber(pool.volume?.h24) },
-  };
-}
-
-async function tendiesQuote() {
-  const dex = await dexTendiesQuote().catch(() => null);
-  if (dex?.state === "available") return dex;
-  try {
-    return await queryTendiesPool();
-  } catch (error) {
-    if (dex) return dex;
-    throw error;
-  }
-}
-
 const quoteSources = [
   { id: "ANT", source: equityReferenceSource, load: queryAnthropicReference },
   { id: "US10Y", source: treasurySource, sourceUrl: treasurySourceUrl, load: treasuryQuote },
   { id: "WTI", source: wtiSource, sourceUrl: "https://fred.stlouisfed.org/series/DCOILWTICO", load: wtiQuote },
-  { id: tendies.id, source: dexSource, sourceUrl: dexSourceUrl, load: tendiesQuote },
+  { id: tendies.id, source: tendiesPoolSource, load: queryTendiesPool },
 ];
 
 async function loadQuote({ load, ...metadata }) {

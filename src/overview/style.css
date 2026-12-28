@@ -342,6 +342,7 @@ main {
 .macro strong { color: var(--ink); font-size: 18px; line-height: 1.3; font-weight: 600; }
 .macro strong small { font-weight: 500; }
 .macro-meta { font-size: 11px; }
+.macro-name-short, .macro-time-short { display: none; }
 .dashboard {
   display: grid;
   grid-template-columns: minmax(0, 2.3fr) minmax(294px, 1fr);
@@ -584,6 +585,7 @@ details p { margin-block: 7px; color: var(--muted); font-size: 12px; }
 .watchlist .section-head { flex-wrap: wrap; column-gap: 6px; row-gap: 2px; }
 .watch-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
 .watch-controls > select { margin-left: 0; }
+.watch-controls .watch-order { inline-size: 9.5em; }
 .watchlist table { width: 100%; border-collapse: collapse; }
 .watchlist thead { background: var(--panel); }
 th, td { padding: 4px 8px; text-align: right; white-space: nowrap; }
@@ -744,12 +746,31 @@ tbody small { display: block; font-weight: 400; }
   tbody th button > span:last-child, tbody th small { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .watchlist th:nth-child(3), .watchlist td:nth-child(3) { padding-inline-end: var(--gutter); }
   tbody td { font-size: 11px; }
-  .macro { grid-auto-columns: minmax(111px, 1fr); }
-  .macro button { padding-inline: 8px; }
+}
+@media (max-width: 600px) {
+  .macro {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    overflow: visible;
+  }
+  .macro button {
+    grid-column: span 2;
+    min-width: 0;
+    min-height: 60px;
+    align-content: start;
+    gap: 2px;
+    padding: 6px 7px;
+  }
+  .macro button:nth-child(-n + 2) { grid-column: span 3; border-bottom: 1px solid var(--border); }
+  .macro button:nth-child(2) { border-right: 0; }
+  .macro-label { font-size: 11px; }
   .macro-label b { display: none; }
-  .macro strong { font-size: 16px; }
+  .macro strong { font-size: 14px; white-space: nowrap; }
+  .macro strong small { font-size: 9px; }
   .macro-meta { flex-wrap: wrap; gap: 0 4px; }
   .macro-meta small { font-size: 10px; white-space: normal; }
+  .macro-name-wide, .macro-time-wide:has(+ .macro-time-short) { display: none; }
+  .macro-name-short, .macro-time-short { display: inline; }
 }
 
 .wire h3 { font-size: 14px; line-height: 19px; font-weight: 590; }
@@ -882,7 +903,9 @@ tbody small { display: block; font-weight: 400; }
 
 .external-chart-credit a { color: var(--muted); text-underline-offset: .18em; font-size: 11px; }
 .private-history { margin-top: 20px; border-top: 1px solid var(--border); }
-.private-history-head { display: flex; align-items: center; justify-content: space-between; padding-block: 4px; }
+.private-history-head { display: flex; align-items: center; justify-content: space-between; gap: 4px 10px; flex-wrap: wrap; padding-block: 4px; }
+.private-history-controls { display: flex; align-items: center; gap: 6px; margin-inline-start: auto; }
+.private-history-controls select { max-width: 180px; color: var(--muted); font-size: 12px; }
 .private-history-head h3, .private-valuation h3 { font-size: 13px; font-weight: 580; }
 .fund-chart {
   max-width: 640px;
@@ -953,13 +976,10 @@ tbody small { display: block; font-weight: 400; }
 }
 .external-chart {
   display: block;
-  width: calc(100% + 2px);
-  height: calc(100% + 2px);
-  margin: -1px;
+  width: 100%;
+  height: 100%;
   border: 0;
   background-color: var(--panel);
-  /* Crop the widget's one-pixel frame, keeping its chart and branding intact. */
-  clip-path: inset(1px);
 }
 .external-chart[data-ready="false"] { visibility: hidden; }
 .external-chart-credit { padding-top: 4px; }

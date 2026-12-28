@@ -42,7 +42,11 @@ test("company valuations keep issuer disclosures and dated fund marks distinct",
   const openAi = await (await request("/api/company-valuations?company=openai")).json();
   assert.equal(openAi.sharePrices[0].sharePriceUsd, 992.06);
   assert.equal(openAi.sharePrices[0].asOf, "2026-12-24");
-  assert.deepEqual(openAi.sharePriceHistory.map(mark => mark.sharePriceUsd), [678.11, 979.93, 992.06]);
+  assert.deepEqual(openAi.sharePriceHistory.filter(mark => mark.shareClass === "Series C preferred")
+    .map(mark => mark.sharePriceUsd), [687.69, 678.11, 979.93, 992.06]);
+  assert.equal(openAi.sharePriceHistory[0].asOf, "2024-07-31");
+  assert.equal(openAi.sharePriceHistory[0].priceUnit, "unit");
+  assert.equal(openAi.sharePriceHistory.filter(mark => mark.asOf === "2026-04-30").length, 3);
   assert.deepEqual(await (await request("/api/company-valuations?company=unknown")).json(),
     { valuations: [], sharePrices: [], sharePriceHistory: [] });
 });

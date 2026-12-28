@@ -13,7 +13,7 @@ export const time = epoch;
 
 export const instrumentSchema = z.strictObject({
   id: z.string(), name: z.string(), group, unit: z.string(),
-  chain: z.string().optional(), contract: z.string().optional(), connected: z.boolean(),
+  chain: z.string().optional(), contract: z.string().optional(), tracksBenchmark: z.string().optional(), connected: z.boolean(),
 });
 
 export const point = z.strictObject({ at: epoch, value: z.number() });
@@ -64,6 +64,7 @@ export const history = z.strictObject({
   id: z.string(), range: historyRange, kind: z.enum(["daily", "oracle", "swap", "candles"]).nullable(), state,
   unit: z.string().nullable(), source: z.string().nullable(), sourceUrl: z.string().optional(),
   points: z.array(point), retainedAt: epoch.optional(), emptyReason: z.string().optional(),
+  license: z.strictObject({ name: z.string(), url: z.string() }).optional(),
   coverage: z.strictObject({
     requestedFrom: epoch.nullable(), requestedTo: epoch,
     observedFrom: epoch.nullable(), observedTo: epoch.nullable(), samplingFrom: epoch.nullable().optional(),

@@ -43,9 +43,11 @@ every minute.
 - `GET /api/history?id=TSLA&range=1M` returns timestamped points and requested versus
   observed coverage. The allowed ranges are `1D`, `1W`, `1M`, and `ALL`. Treasury and WTI charts
   use daily releases, and their 1D view selects the last published day. Tendies charts use actual Uniswap swap observations in WETH per token.
-  Equity, gold, and major crypto history uses sampled oracle observations. All covers
-  the published Treasury and WTI archives. Other All ranges report the available sampled
-  coverage. Tendies can show timestamped last-known swaps during a provider outage.
+  Equity, gold, and short-range crypto reference history uses sampled oracle observations.
+  All covers the published Treasury and WTI archives and the Coin Metrics Community daily USD
+  archives for BTC, ETH, SOL and HYPE. See [source coverage and license](SOURCES.md#daily-crypto-archives).
+  Other All ranges report the available sampled coverage. Tendies can show timestamped last-known
+  swaps during a provider outage.
 
 Use Command or Ctrl + K to open ticker search. Arrow keys select a result, Enter opens
 the instrument and Escape closes search. Command or Ctrl + B expands or collapses the left navigation.

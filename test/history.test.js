@@ -78,6 +78,39 @@ test("All oracle history includes the first valid round of the active phase and 
   assert.ok([...queried].every(round => round > phaseStart && round < latestRound));
 });
 
+test("Bitcoin All uses the daily archive with its earliest and latest prices and retained extrema", async t => {
+  const first = Date.UTC(2010, 6, 18);
+  const day = 24 * hour;
+  const last = Date.UTC(2026, 11, 27);
+  const data = Array.from({ length: 1 + (last - first) / day }, (_, index) => ({
+    asset: "btc",
+    time: new Date(first + index * day).toISOString(),
+    PriceUSD: index === 0 ? "0.08584" : index === 5012 ? "123456.78" : String(1000 + index),
+  }));
+  t.mock.method(globalThis, "fetch", async url => {
+    assert.equal(url.hostname, "community-api.coinmetrics.io");
+    assert.equal(url.searchParams.get("assets"), "btc");
+    assert.equal(url.searchParams.get("frequency"), "1d");
+    return Response.json({ data });
+  });
+  const result = await queryMarketHistory("BTC", "ALL", undefined, now);
+  assert.equal(result.state, "available");
+  assert.equal(result.kind, "daily");
+  assert.equal(result.license.name, "CC BY-NC 4.0");
+  assert.deepEqual(result.points.at(0), { at: first, value: 0.08584 });
+  assert.equal(result.coverage.observedTo, last);
+  assert.ok(result.points.some(point => point.value === 123456.78));
+  assert.ok(result.points.length <= 560);
+});
+
+test("Crypto All stays unavailable when the archive is down instead of showing an oracle phase", async t => {
+  const fetch = t.mock.method(globalThis, "fetch", async () => new Response("", { status: 503 }));
+  const result = await queryMarketHistory("BTC", "ALL", { ...quote(), id: "BTC" }, now);
+  assert.equal(result.state, "unavailable");
+  assert.deepEqual(result.points, []);
+  assert.equal(fetch.mock.callCount(), 1);
+});
+
 test("Treasury All reconciles the published archive's two-digit dates with annual releases", async t => {
   const urls = [];
   t.mock.method(globalThis, "fetch", async url => {

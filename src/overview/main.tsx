@@ -37,6 +37,7 @@ type Quote = {
   disclosure?: typeof privateCompanies[number]["disclosure"];
   shareMark?: typeof privatePricing.sharePrices[number];
   id: string; name: string; group: string; unit: string;
+  tracksBenchmark?: string;
   value: number | null; change: number | null; changeUnit: string; comparison: string;
   comparisonWindow?: { from: number; to: number } | null;
   referenceChange?: { value: number; comparison: string; window: { from: number; to: number } | null };
@@ -160,6 +161,7 @@ type History = {
   unit: string;
   source: string | null;
   sourceUrl?: string;
+  license?: { name: string; url: string };
   retainedAt?: number;
   emptyReason?: "feed" | "range";
   points: Quote["points"];
@@ -170,10 +172,12 @@ type History = {
 };
 
 const dailyHistory = new Set(["US10Y", "WTI"]);
+const cryptoArchive = new Set(["BTC", "ETH", "SOL", "HYPE"]);
 const recentWindow = { "1D": 1, "1W": 7, "1M": 31, ALL: Infinity };
 
 function historyKey(id: string, range: ChartRange) {
-  return `terminal-history-v1:${id}:${range}`;
+  const version = range === "ALL" && cryptoArchive.has(id) ? "v2" : "v1";
+  return `terminal-history-${version}:${id}:${range}`;
 }
 
 function savedHistory(id: string, range: ChartRange | null, unit: string): History | null {
@@ -193,7 +197,8 @@ function savedHistory(id: string, range: ChartRange | null, unit: string): Histo
 function recentHistoryPreview(quote: Quote, range: ChartRange, unit: string, isTendies: boolean) {
   const cutoff = Date.now() - recentWindow[range] * 86_400_000;
   const recent = isTendies ? [] : quote.points.filter(point => point.at >= cutoff);
-  return chartRanges.filter(candidate => recentWindow[candidate] > recentWindow[range])
+  return chartRanges.filter(candidate => recentWindow[candidate] > recentWindow[range] &&
+    !(candidate === "ALL" && cryptoArchive.has(quote.id)))
     .reduce((best, candidate) => {
       const points = savedHistory(quote.id, candidate, unit)?.points.filter(point => point.at >= cutoff) ?? [];
       return points.length > best.length ? points : best;
@@ -312,19 +317,22 @@ function Chart({ quote, showListedHistory }: { quote: Quote; showListedHistory?:
   }
 
   const current = history !== "error" && history?.id === quote.id && history.range === range ? history : null;
-  const previewPoints = range && (history === null || history === "error")
+  const archivedRange = range === "ALL" && cryptoArchive.has(quote.id);
+  const previewPoints = range && !archivedRange && (history === null || history === "error")
     ? recentHistoryPreview(quote, range, unit, isTendies) : [];
   const preview = previewPoints.length > 0;
   const points = !range ? quote.points : preview ? previewPoints : current?.points ?? [];
   const coverage = current?.coverage;
+  const archiveLoaded = archivedRange && current?.kind === "daily";
+  const showDailyDates = daily || archiveLoaded;
   const chartUnit = current?.unit ?? (range ? unit : quote.unit);
   const compactPrice = quote.id === tendies.id;
-  const formatPrice = useCallback((amount: number) => chartUnit === "WETH" || compactPrice
+  const formatPrice = useCallback((amount: number) => chartUnit === "WETH" || compactPrice || (archiveLoaded && amount > 0 && amount < 1)
     ? tokenPrice.format(amount) : chartUnit === "%" ? number.format(amount) + "%" : number.format(amount),
-  [chartUnit, compactPrice]);
+  [chartUnit, compactPrice, archiveLoaded]);
   const loading = range !== null && (history === null || refreshing);
   const unavailable = history === "error" || current?.emptyReason === "feed";
-  const statusMessage = isTendies ? "TENDIES / WETH" : daily ? "Daily observations" : null;
+  const statusMessage = isTendies ? "TENDIES / WETH" : archiveLoaded ? "Daily USD reference prices" : daily ? "Daily observations" : null;
   const rangeLabel = range === "ALL" ? "full" : range;
   const activity = refreshing ? (waiting && points.length ? "Refreshing…" : `Loading ${rangeLabel} history…`) : null;
   const partialMessage = preview ? "Recent preview" :
@@ -336,6 +344,7 @@ function Chart({ quote, showListedHistory }: { quote: Quote; showListedHistory?:
   const basis = current?.kind === "candles" ? "Split-adjusted trade bars. May include extended-hours trading." :
     current?.kind === "swap" ? "Pool price after sampled swaps, in WETH per TENDIES." :
     current?.kind === "oracle" ? "Sampled reference-price updates from the active Chainlink feed phase." :
+      archiveLoaded ? "Coin Metrics PriceUSD. Sampled daily reference prices retain highs and lows." :
       current?.kind === "daily" && range === "ALL" ? "Published daily observations sampled to retain highs and lows." :
         current?.kind === "daily" ? "Published daily observations." : null;
 
@@ -352,6 +361,9 @@ function Chart({ quote, showListedHistory }: { quote: Quote; showListedHistory?:
           {quote.comparison && <div><dt>Comparison</dt><dd>{quote.comparison}</dd></div>}
           {current?.source && <div><dt>History provider</dt><dd>{current.sourceUrl
             ? <a href={current.sourceUrl} target="_blank" rel="noreferrer">{current.source}</a> : current.source}</dd></div>}
+          {current?.license && <div><dt>History license</dt><dd>
+            <a href={current.license.url} target="_blank" rel="noreferrer">{current.license.name}</a>
+          </dd></div>}
           {basis && <div><dt>History basis</dt><dd>{basis}</dd></div>}
           {coverage?.observedFrom != null && coverage.observedTo != null && <div><dt>History dates</dt><dd>
             {date.format(coverage.observedFrom)}{coverage.observedTo !== coverage.observedFrom && " – " + date.format(coverage.observedTo)}
@@ -367,11 +379,11 @@ function Chart({ quote, showListedHistory }: { quote: Quote; showListedHistory?:
     <div className={points.length === 1 ? "chart-single" : "chart-viewport"} key={range ?? "recent"}>
       {points.length === 1 ? <div className="chart-readout">
         <strong>{formatPrice(points[0].value)}{chartUnit === "%" ? "" : " " + chartUnit}</strong>
-        <span>{daily ? date.format(points[0].at) : dateStamp(points[0].at)}</span>
+        <span>{showDailyDates ? date.format(points[0].at) : dateStamp(points[0].at)}</span>
       </div> : points.length > 1 ? <HistoryPlot points={points} candles={current?.candles} preview={preview}
-        daily={daily || current?.interval === "1d" || current?.interval === "1mo"}
+        daily={showDailyDates || current?.interval === "1d" || current?.interval === "1mo"}
         unit={chartUnit === "%" ? "" : " " + chartUnit} formatPrice={formatPrice}
-        formatTime={daily ? date.format : dateStamp}/> :
+        formatTime={showDailyDates ? date.format : dateStamp}/> :
         <div className={loading ? "empty chart-empty chart-loading" : "empty chart-empty"} role="status">
           <span>{loading ? activity ?? "Loading history…" : unavailable ? "History is temporarily unavailable." :
             range ? "No observations in this range." : quote.state === "loading" ? "Retrieving observations…" :
@@ -462,6 +474,7 @@ const widgetPeriods = { "1D": "1d|1", "1W": "1w|15", "1M": "1m|30", ALL: "all|1M
 const listedSymbols: Record<string, string> = {
   AAPL: "NASDAQ:AAPL", AMZN: "NASDAQ:AMZN", GOOGL: "NASDAQ:GOOGL", META: "NASDAQ:META",
   MSFT: "NASDAQ:MSFT", NVDA: "NASDAQ:NVDA", TSLA: "NASDAQ:TSLA", ANT: "NASDAQ:ANT", NET: "NYSE:NET",
+  SPY: "AMEX:SPY", QQQ: "NASDAQ:QQQ",
 };
 type BenchmarkChart = { indexSymbol: string; proxySymbol: string; proxyTicker: string };
 const benchmarks: Partial<Record<string, BenchmarkChart>> = {
@@ -493,13 +506,13 @@ function ListedChart({ quote, symbol, dark, benchmark }: { quote: Quote; symbol:
   const [reference, setReference] = useState(false);
   const [range, setRange] = useState<ChartRange>("1W");
   const historyLabel = benchmark ? benchmark.proxyTicker + " · ETF proxy" :
-    symbol.startsWith("NASDAQ:") ? "Nasdaq history" : "NYSE history";
+    quote.tracksBenchmark ? "ETF history" : symbol.startsWith("NASDAQ:") ? "Nasdaq history" : "NYSE history";
   const widgetUrl = tradingViewSymbolUrl(symbol);
   const options = {
     symbols: [[benchmark?.proxyTicker ?? quote.name, symbol]],
     dateRanges: [widgetPeriods[range]],
     width: "100%", height: "100%", locale: "en", chartOnly: true, noTimeScale: false,
-    isTransparent: false, hideDateRanges: true, chartType: "line",
+    isTransparent: true, hideDateRanges: true, chartType: "line",
     colorTheme: dark ? "dark" : "light",
     backgroundColor: dark ? "#141516" : "#ffffff",
     lineColor: dark ? "#e4e3de" : "#303234",
@@ -538,9 +551,13 @@ function ListedChart({ quote, symbol, dark, benchmark }: { quote: Quote; symbol:
   </div>;
 }
 
-function PrivateHistory({ marks }: { marks: typeof privatePricing.sharePriceHistory }) {
+function PrivateHistory({ history, defaultClass }: { history: typeof privatePricing.sharePriceHistory; defaultClass: string }) {
+  const [shareClass, setShareClass] = useState(defaultClass);
+  const classes = [...new Set([defaultClass, ...history.map(mark => mark.shareClass)])];
+  const marks = history.filter(mark => mark.shareClass === shareClass);
   const first = marks[0];
   if (!first) return <p className="instrument-no-feed">No comparable fund marks available.</p>;
+  const priceUnit = "priceUnit" in first ? first.priceUnit : "share";
   const start = Date.parse(first.asOf);
   const duration = Date.parse(marks.at(-1)!.asOf) - start;
   const prices = marks.map(mark => mark.sharePriceUsd);
@@ -562,11 +579,18 @@ function PrivateHistory({ marks }: { marks: typeof privatePricing.sharePriceHist
   return <section className="private-history" aria-labelledby="fund-history">
     <div className="private-history-head">
       <h3 id="fund-history">Reported fund marks</h3>
-      <ChartSource>
-        {marks.map(mark => <div key={mark.asOf}>
-          <dt>{date.format(new Date(mark.asOf))}</dt><dd><a href={mark.sourceUrl}>{mark.source}</a></dd>
-        </div>)}
-      </ChartSource>
+      <div className="private-history-controls">
+        {classes.length > 1 && <select value={shareClass} aria-label="Fund mark share class"
+          onChange={event => setShareClass(event.target.value)}>
+          {classes.map(option => <option key={option}>{option}</option>)}
+        </select>}
+        <ChartSource>
+          <div><dt>Unit</dt><dd>USD per {priceUnit}</dd></div>
+          {marks.map(mark => <div key={mark.asOf}>
+            <dt>{date.format(new Date(mark.asOf))}</dt><dd><a href={mark.sourceUrl}>{mark.source}</a></dd>
+          </div>)}
+        </ChartSource>
+      </div>
     </div>
     {marks.length > 1 && <div className="fund-chart" aria-hidden="true">
       <div className="fund-plot">
@@ -584,13 +608,15 @@ function PrivateHistory({ marks }: { marks: typeof privatePricing.sharePriceHist
           style={{ left: position + "%", top: pricePosition(mark.sharePriceUsd) + "%" }}>
           {labelPoints && <strong>{number.format(mark.sharePriceUsd)}</strong>}
         </div>)}
-        {labelPoints && observations.map(({ mark, position }) =>
+        {observations.filter((_, index) => labelPoints || index === 0 || index === observations.length - 1)
+          .map(({ mark, position }) =>
           <span key={mark.asOf} className="fund-date" style={{ left: position + "%" }}>
             {date.format(new Date(mark.asOf))}
           </span>)}
       </div>
     </div>}
-    <ul className={marks.length > 1 && labelPoints ? "visually-hidden fund-records" : "fund-records"} aria-label="Fund marks in USD per share">
+    <ul className={marks.length > 1 && labelPoints ? "visually-hidden fund-records" : "fund-records"}
+      aria-label={"Fund marks in USD per " + priceUnit}>
       {marks.map(mark => <li key={mark.asOf} className="fund-point">
         <strong>{number.format(mark.sharePriceUsd)}</strong>{" "}
         <time dateTime={mark.asOf}>{date.format(new Date(mark.asOf))}</time>
@@ -614,7 +640,7 @@ function Appearance({ dark, onChange }: { dark: boolean; onChange: (value: "ligh
 }
 
 function App() {
-  const [instrument, setInstrument] = useState("US10Y");
+  const [instrument, setInstrument] = useState("SPY");
   const [officialWire, setOfficialWire] = useState<OfficialWire | null>(null);
   const [theme, setTheme] = useState<"system" | "light" | "dark">(() => {
     const saved = document.documentElement.dataset.theme;
@@ -636,6 +662,7 @@ function App() {
   });
   const quote = quotes.find(item => item.id === instrument)!;
   const benchmark = benchmarks[quote.id];
+  const trackedBenchmark = quote.tracksBenchmark && benchmarks[quote.tracksBenchmark];
   const chartSymbol = benchmark?.proxySymbol ?? listedSymbols[quote.id];
   const detailQuote = quote.change === null && quote.referenceChange ? {
     ...quote, change: quote.referenceChange.value, comparison: quote.referenceChange.comparison,
@@ -789,17 +816,27 @@ function App() {
       </nav>
       <main>
         <section aria-label="Macro markets" className="macro">
-          {quotes.filter(item => item.group === "macro" && (item.state !== "unconnected" || benchmarks[item.id])).map(item =>
-            <button key={item.id} aria-pressed={instrument === item.id} onClick={() => setInstrument(item.id)}
-              title={benchmarks[item.id] && item.value === null ? "Index quote unavailable · Open ETF proxy chart" : undefined}>
-              <span className="macro-label muted"><span>{item.name}</span><b>{item.id}</b></span>
-              {benchmarks[item.id] && item.value === null ?
-                <small className="macro-meta">{benchmarks[item.id]?.proxyTicker} proxy</small> : <>
-                <strong>{value(item)} {item.value !== null && item.unit !== "%" && <small>{item.unit}</small>}</strong>
-                <span className="macro-meta"><Change quote={item}/>
-                  <small>{quoteMetadata(item, true)}</small></span>
-              </>}
-            </button>)}
+          {quotes.filter(item => item.group === "macro" && item.state !== "unconnected").map(item => {
+            const observed = item.tracksBenchmark && item.comparisonWindow
+              ? item.comparisonWindow.to : item.observation?.observedAt;
+            const metadata = item.tracksBenchmark && observed != null
+              ? shortDate.format(observed) : quoteMetadata(item, true);
+            return <button key={item.id} aria-pressed={instrument === item.id} onClick={() => setInstrument(item.id)}
+              title={[item.id, item.comparison, metadata].filter(Boolean).join(" · ")}>
+              <span className="macro-label muted">
+                <span className={item.id === "US10Y" ? "macro-name-wide" : undefined}>{item.name}</span>
+                {item.id === "US10Y" && <span className="macro-name-short">US 10Y</span>}
+                <b>{item.id}</b>
+              </span>
+              <strong>{value(item)} {item.value !== null && item.unit !== "%" && <small>{item.unit}</small>}</strong>
+              <span className="macro-meta"><Change quote={item}/>
+                <small className="macro-time-wide">{metadata}</small>
+                {observed != null && <small className="macro-time-short" title={metadata}>
+                  {item.observation?.isStale && "Last known · "}{shortDate.format(observed)}
+                </small>}
+              </span>
+            </button>;
+          })}
         </section>
         <div className="dashboard">
           <div className="market-stack">
@@ -827,9 +864,8 @@ function App() {
                 <div className="quote"><strong>{number.format(shareMark.sharePriceUsd)}</strong><span>USD per share</span></div>
                 <p className="quote-meta">{shareMark.shareClass} · Fund mark · <time dateTime={shareMark.asOf}>
                   {date.format(new Date(shareMark.asOf))}</time></p>
-                <PrivateHistory marks={pricing.sharePriceHistory.filter(mark =>
-                  mark.companyId === quote.id && mark.shareClass === shareMark.shareClass &&
-                  mark.basis === shareMark.basis && mark.source === shareMark.source)}/>
+                <PrivateHistory defaultClass={shareMark.shareClass} history={pricing.sharePriceHistory.filter(mark =>
+                  mark.companyId === quote.id && mark.basis === shareMark.basis)}/>
               </>}
               <div className={shareMark ? "private-valuation" : "private-valuation primary-valuation"}>
                 <strong>{valuationLabel(disclosure.valuationUsd)}</strong>
@@ -856,6 +892,9 @@ function App() {
                   View {quote.name} on TradingView
                 </a>
               </> : quoteMetadata(quote)}
+              {trackedBenchmark && <> · <a href={tradingViewSymbolUrl(trackedBenchmark.indexSymbol)}>
+                View {quote.tracksBenchmark === "SPX" ? "S&P 500" : "Nasdaq-100"} index
+              </a></>}
             </p>
             {chartSymbol && quote.source !== "Massive"
               ? <ListedChart quote={quote} symbol={chartSymbol} dark={dark} benchmark={benchmark}/>
@@ -864,9 +903,9 @@ function App() {
               <summary>Pool details · {tendies.chain}</summary>
               <dl className="token-stats">
                 <div><dt>Pool</dt><dd>{quote.market?.pair ?? "—"}</dd></div>
-                <div><dt>{quote.source === "DEX Screener" ? "Pool liquidity" : "Pool value (est.)"}</dt>
+                <div><dt>Pool value (est.)</dt>
                   <dd>{quote.market?.liquidity == null ? "—" : usd.format(quote.market.liquidity)}</dd></div>
-                <div><dt>{quote.source === "DEX Screener" ? "24h volume" : "24h volume (est.)"}</dt>
+                <div><dt>24h volume (est.)</dt>
                   <dd>{quote.market?.volume24h == null ? "—" : usd.format(quote.market.volume24h)}</dd></div>
                 <div className="contract-detail"><dt>Contract</dt><dd><code>{tendies.contract}</code></dd></div>
               </dl>

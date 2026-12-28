@@ -40,7 +40,10 @@ export function HistoryPlot({ points, candles, daily, preview, formatPrice, unit
       },
       handleScroll: { mouseWheel: false, vertTouchDrag: false },
       handleScale: { mouseWheel: false, pinch: true },
-      timeScale: { timeVisible: !daily, secondsVisible: !daily, lockVisibleTimeRangeOnResize: true },
+      timeScale: {
+        timeVisible: !daily, secondsVisible: !daily, minBarSpacing: daily ? 0.25 : 0.5,
+        lockVisibleTimeRangeOnResize: true,
+      },
       rightPriceScale: { scaleMargins: { top: 0.15, bottom: 0.15 } },
     });
     const base = { lastValueVisible: false, priceLineVisible: false };

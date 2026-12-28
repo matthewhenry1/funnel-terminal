@@ -8,13 +8,15 @@ export const tendies = {
 };
 
 export const liveSources = {
+  SPY: "Chainlink equity reference",
+  QQQ: "Chainlink equity reference",
   US10Y: "U.S. Treasury",
   WTI: "U.S. Energy Information Administration via FRED",
   BTC: "Chainlink · HyperEVM",
   ETH: "Chainlink · HyperEVM",
   SOL: "Chainlink · HyperEVM",
   HYPE: "Chainlink · HyperEVM",
-  TENDIES: "DEX Screener",
+  TENDIES: "Uniswap v3 · Robinhood Chain",
   XAU: "Chainlink spot gold reference",
   AAPL: "Chainlink equity reference",
   AMZN: "Chainlink equity reference",
@@ -30,6 +32,8 @@ export const liveSources = {
 export const instruments = [
   { id: "SPX", name: "S&P 500", group: "macro", unit: "pts" },
   { id: "NDX", name: "Nasdaq-100", group: "macro", unit: "pts" },
+  { id: "SPY", name: "S&P 500 ETF", group: "macro", unit: "USD", tracksBenchmark: "SPX" },
+  { id: "QQQ", name: "Nasdaq-100 ETF", group: "macro", unit: "USD", tracksBenchmark: "NDX" },
   { id: "DJI", name: "Dow Jones", group: "macro", unit: "pts" },
   { id: "XAU", name: "Gold · spot", group: "macro", unit: "USD/oz" },
   { id: "WTI", name: "WTI crude", group: "macro", unit: "USD/bbl" },

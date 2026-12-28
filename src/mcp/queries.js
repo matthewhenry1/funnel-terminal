@@ -1,5 +1,7 @@
 import { publishedCloseSource } from "../market/published-equity-close.js";
 import { massiveSource } from "../market/massive-equities.js";
+import { cryptoArchiveIds, cryptoArchiveSource } from "../market/crypto-archive.js";
+import { tendiesPoolSource } from "../market/tendies.js";
 import { discoveryPublisherId, discoverySourceUrl } from "../market/news-discovery.js";
 import { hasCompanyNews } from "../market/company-news.js";
 import { wireChannel } from "../market/wire-channels.js";
@@ -19,7 +21,6 @@ const governmentRateSources = {
   US10Y: ["U.S. Treasury"],
   WTI: ["U.S. Energy Information Administration via FRED", "U.S. Energy Information Administration via DataHub"],
 };
-const poolSource = "Uniswap v3 · Robinhood Chain";
 const wireOrigins = new Map([
   ["fed", "https://www.federalreserve.gov"],
   ["bea", "https://www.bea.gov"],
@@ -59,7 +60,7 @@ function missingQuote(id, reason, source = null) {
 
 function permittedQuote(candidate) {
   if (candidate.id === tendies.id) {
-    return candidate.source === poolSource && candidate.reference?.chainId === 4663;
+    return candidate.source === tendiesPoolSource && candidate.reference?.chainId === 4663;
   }
   if (candidate.id === "NET" && candidate.source === publishedCloseSource) return true;
   if (candidate.source === massiveSource) return byId.get(candidate.id)?.group === "equity";
@@ -71,7 +72,7 @@ function projectQuote(id, candidate, reason = "source_unavailable", equityProvid
   const instrument = findInstrument(id, equityProviderEnabled);
   if (!instrument.connected) return missingQuote(id, "source_not_connected");
   if (!candidate || candidate.state !== "available") {
-    return missingQuote(id, reason, liveSources[id] === "DEX Screener" ? poolSource : liveSources[id]);
+    return missingQuote(id, reason, liveSources[id]);
   }
   if (!permittedQuote(candidate)) return missingQuote(id, "source_not_available_for_programmatic_delivery");
   return {
@@ -143,7 +144,6 @@ export function createQueries(services) {
   const instrumentFor = id => findInstrument(id, services.equityProviderEnabled);
   const instrumentsWithCoverage = catalogs.map(item => instrumentFor(item.id));
   let snapshot;
-  let chainQuote;
   const readMarket = () => snapshot ??= Promise.resolve().then(services.marketData).then(data => {
     if (data?.simulated !== false || !Array.isArray(data.quotes) || !Array.isArray(data.wire?.items)) {
       throw new Error("Live market snapshot unavailable");
@@ -156,15 +156,8 @@ export function createQueries(services) {
     requested.forEach(id => instrumentFor(id));
     if (requested.every(id => !instrumentFor(id).connected)) return requested.map(id => missingQuote(id, "source_not_connected"));
     const data = await readMarket();
-    return Promise.all(requested.map(async id => {
-      let candidate = data.quotes.find(item => item.id === id);
-      if (id === tendies.id && (!candidate || !permittedQuote(candidate))) {
-        if (!services.queryTendiesPool) return missingQuote(id, "onchain_quote_unavailable", poolSource);
-        chainQuote ??= Promise.resolve().then(services.queryTendiesPool).catch(() => null);
-        candidate = await chainQuote;
-      }
-      return projectQuote(id, candidate, id === tendies.id ? "onchain_quote_unavailable" : "source_unavailable", services.equityProviderEnabled);
-    }));
+    return requested.map(id => projectQuote(id, data.quotes.find(item => item.id === id),
+      id === tendies.id ? "onchain_quote_unavailable" : "source_unavailable", services.equityProviderEnabled));
   };
 
   const readWire = async filter => {
@@ -215,8 +208,9 @@ export function createQueries(services) {
       const series = await services.marketHistory(id, range);
       const permitted = series.state === "unavailable" ||
         (series.kind === "candles" && series.source === massiveSource && instrument.group === "equity") || (
-        id === tendies.id ? series.source === poolSource && series.kind === "swap" :
+        id === tendies.id ? series.source === tendiesPoolSource && series.kind === "swap" :
           series.kind === "daily" ? (id === "NET" && series.source === publishedCloseSource) ||
+              (range === "ALL" && cryptoArchiveIds.includes(id) && series.source === cryptoArchiveSource) ||
               governmentRateSources[id]?.includes(series.source) :
             series.kind === "oracle" && series.source?.startsWith("Chainlink")
       );
@@ -226,8 +220,8 @@ export function createQueries(services) {
         emptyReason: "source_not_available_for_programmatic_delivery",
       };
       const { id: resultId, range: resultRange, kind, state, unit, source, sourceUrl,
-        points, retainedAt, emptyReason, coverage } = series;
-      return { id: resultId, range: resultRange, kind, state, unit, source, sourceUrl, points, retainedAt, emptyReason, coverage };
+        points, retainedAt, emptyReason, coverage, license } = series;
+      return { id: resultId, range: resultRange, kind, state, unit, source, sourceUrl, points, retainedAt, emptyReason, coverage, license };
     },
     candles: async ({ id, range, interval }) => {
       const instrument = instrumentFor(id);

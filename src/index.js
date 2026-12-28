@@ -5,7 +5,6 @@ import { queryOverview } from "./overview/fixtures.js";
 import { queryMarketData } from "./market/sources.js";
 import { historyRanges, queryMarketHistory } from "./market/history.js";
 import { liveSources } from "./market/instruments.js";
-import { queryTendiesPool } from "./market/tendies.js";
 import { handleMcpRequest } from "./mcp/server.js";
 import { queryFreshCompanyValuations } from "./market/company-valuations.js";
 export { FilingLog } from "./events/filing-log.js";
@@ -20,7 +19,7 @@ async function filingLog(env, path, body) {
 }
 
 function marketDataKey(request, env) {
-  return new Request(new URL("/api/market-data?schema=17&equities=" + massiveEnabled(env), request.url));
+  return new Request(new URL("/api/market-data?schema=19&equities=" + massiveEnabled(env), request.url));
 }
 
 async function marketData(request, context, env) {
@@ -50,7 +49,7 @@ async function marketHistory(request, context, params, env) {
   }
 
   const cache = globalThis.caches?.default;
-  const key = new Request(new URL(`/api/history?id=${id}&range=${range}&schema=6&equities=${providerEquity}`, request.url));
+  const key = new Request(new URL(`/api/history?id=${id}&range=${range}&schema=7&equities=${providerEquity}`, request.url));
   const cached = await cache?.match(key).catch(() => undefined);
   const saved = cached ? await cached.json() : null;
 
@@ -130,7 +129,7 @@ async function companyValuations(request, context, companyId) {
   if (filter && !["anthropic", "openai", "stripe"].includes(filter)) {
     return Response.json({ valuations: [], sharePrices: [], sharePriceHistory: [] });
   }
-  const key = new Request(new URL("/api/company-valuations?schema=3&company=" + filter, request.url));
+  const key = new Request(new URL("/api/company-valuations?schema=4&company=" + filter, request.url));
   const cache = globalThis.caches?.default;
   const saved = await cache?.match(key).catch(() => undefined);
   if (saved) return saved;
@@ -155,7 +154,6 @@ export default {
         marketData: async () => (await marketData(request, context, env)).json(),
         marketHistory: async (id, range) => (await marketHistory(request, context,
           new URLSearchParams({ id, range }), env)).json(),
-        queryTendiesPool,
         companyValuations: async id => (await companyValuations(request, context, id)).json(),
         equityProviderEnabled: massiveEnabled(env),
         equityCandles: (id, range, interval) => queryMassiveCandles(id, range, env.MASSIVE_API_KEY, Date.now(), interval)

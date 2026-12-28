@@ -2,6 +2,7 @@ import { queryTendiesHistory } from "./tendies-history.js";
 import { instruments, liveSources, tendies } from "./instruments.js";
 import { queryWtiHistory } from "./macro.js";
 import { queryHistoryAnchor, queryTreasuryHistory } from "./sources.js";
+import { cryptoArchiveIds, cryptoArchiveLicense, cryptoArchiveSource, queryCryptoArchive } from "./crypto-archive.js";
 
 const day = 86_400_000;
 
@@ -131,6 +132,13 @@ export async function queryMarketHistory(id, range, quote, now = Date.now()) {
   }
   const instrument = instruments.find(item => item.id === id);
   const unit = instrument?.unit ?? null;
+  if (range === "ALL" && cryptoArchiveIds.includes(id)) {
+    const archive = await queryCryptoArchive(id, now).catch(() => null);
+    return historyResult({
+      id, range, unit, source: cryptoArchiveSource, sourceUrl: "https://github.com/coinmetrics/data",
+      license: cryptoArchiveLicense,
+    }, "daily", sampleDailyPoints(archive?.points ?? []), coverage, archive?.complete === true);
+  }
   if (requestedFrom === null && (id === "US10Y" || id === "WTI")) {
     const daily = await (id === "US10Y" ? queryTreasuryHistory(now) : queryWtiHistory(now)).catch(() => null);
     if (daily?.points.length) {

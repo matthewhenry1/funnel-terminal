@@ -12,7 +12,7 @@ const sample = (round, price, secondsOld) => {
 };
 
 test("BNB references cover all exact stocks and gold, preserving actual rounds and units", async t => {
-  assert.deepEqual(equityReferenceIds, ["AAPL", "AMZN", "GOOGL", "META", "MSFT", "NVDA", "TSLA", "XAU"]);
+  assert.deepEqual(equityReferenceIds, ["SPY", "QQQ", "AAPL", "AMZN", "GOOGL", "META", "MSFT", "NVDA", "TSLA", "XAU"]);
   t.mock.method(Date, "now", () => now);
   t.mock.method(globalThis, "fetch", async (url, options) => {
     const requests = JSON.parse(options.body);
@@ -34,6 +34,11 @@ test("BNB references cover all exact stocks and gold, preserving actual rounds a
   assert.equal(byId.AAPL.observation.observedAt, now - 1000);
   assert.equal(byId.AAPL.reference.chainId, 56);
   assert.deepEqual(byId.AAPL.points.map(point => point.value), [150, 152, 160, 200]);
+  for (const id of ["SPY", "QQQ"]) {
+    assert.equal(byId[id].unit, "USD");
+    assert.equal(byId[id].change, 25);
+    assert.equal(byId[id].comparison, "Last oracle price move");
+  }
   assert.equal(byId.XAU.source, goldReferenceSource);
   assert.equal(byId.XAU.unit, "USD/oz");
   assert.equal(byId.XAU.observation.isStale, true);

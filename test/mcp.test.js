@@ -39,7 +39,12 @@ function fixture() {
     quotes: [
       quote("NVDA"), quote("MSFT", "available", 200),
       quote("AAPL", "available", 150, at + 1000), quote("AMZN", "unavailable"),
-      { ...quote("TENDIES"), source: "DEX Screener", market: { pool, pair: "TENDIES / WETH", liquidity: 9999, volume24h: 9999 } },
+      {
+        ...quote("TENDIES", "available", 0.003), source: "Uniswap v3 · Robinhood Chain",
+        observation: { ...quote("TENDIES").observation, source: "Uniswap v3 · Robinhood Chain", freshness: "snapshot" },
+        reference: { chainId: 4663, blockNumber: 123 },
+        market: { pool, pair: "TENDIES / WETH", liquidity: null, volume24h: null },
+      },
     ],
     wire: { source: "Publisher feeds", state: "available", retrievedAt: at + 100,
       sources: [{ id: "fed", name: fed.source, state: "available" }, { id: "gv", name: voices.source, state: "available" },
@@ -56,12 +61,6 @@ function fixture() {
   const services = {
     marketData: async () => structuredClone(data),
     marketHistory: async () => history,
-    queryTendiesPool: async () => ({
-      ...quote("TENDIES", "available", 0.003), source: "Uniswap v3 · Robinhood Chain",
-      observation: { ...quote("TENDIES").observation, source: "Uniswap v3 · Robinhood Chain", freshness: "snapshot" },
-      reference: { chainId: 4663, blockNumber: 123 },
-      market: { pool, pair: "TENDIES / WETH", liquidity: null, volume24h: null },
-    }),
   };
   return { data, history, services };
 }
@@ -121,7 +120,9 @@ test("reads defend against rights gaps, missing values, and incomparable market 
   assert.equal(quotes.quotes[2].state, "unavailable");
 
   const { structuredContent: search } = await client.callTool({name:"search_instruments", arguments:{query:"nasdaq"}});
-  assert.deepEqual(search.instruments.map(item => [item.id, item.connected]), [["NDX", false]]);
+  assert.deepEqual(search.instruments.map(item => [item.id, item.connected, item.tracksBenchmark]), [
+    ["NDX", false, undefined], ["QQQ", true, "NDX"],
+  ]);
   const { structuredContent: series } = await client.callTool({ name: "get_history", arguments: { id: "NVDA", range: "1W" } });
   assert.deepEqual(series, history);
   const { structuredContent: candles } = await client.callTool({ name: "get_candles", arguments: { id: "NVDA", range: "1W" } });

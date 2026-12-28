@@ -1,6 +1,8 @@
 // Chainlink BNB Chain directory. These are RefPrice feeds for the underlying assets.
 // https://reference-data-directory.vercel.app/feeds-bsc-mainnet.json
 const contracts = {
+  SPY: "0xb24D1DeE5F9a3f761D286B56d2bC44CE1D02DF7e",
+  QQQ: "0x9A41B56b2c24683E2f23BdE15c14BC7c4a58c3c4",
   AAPL: "0xb7Ed5bE7977d61E83534230f3256C021e0fae0B6",
   AMZN: "0x51d08ca89d3e8c12535BA8AEd33cDf2557ab5b2a",
   GOOGL: "0xeDA73F8acb669274B15A977Cb0cdA57a84F18c2a",

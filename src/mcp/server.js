@@ -58,8 +58,9 @@ function buildServer(services, era) {
     companyId: z.string(), shareClass: z.string(), shares: z.number().positive(),
     positionValueUsd: z.number().positive(), asOf: z.iso.date(), basis: z.literal("fund_fair_value"),
     sharePriceUsd: z.number().positive(), source: z.string(), sourceUrl: z.url(),
+    priceUnit: z.enum(["share", "unit"]).optional(),
   });
-  register("get_company_valuations", "Dated issuer funding or tender valuations and historical fund fair-value marks for specific share classes.",
+  register("get_company_valuations", "Dated issuer funding or tender valuations and historical fund fair-value marks by share class or ownership unit.",
     z.strictObject({ companyId: z.enum(["anthropic", "openai", "stripe"]).optional() }),
     z.strictObject({ valuations: z.array(z.strictObject({
       id: z.string(), companyId: z.string(), company: z.string(), symbol: z.string().optional(),
