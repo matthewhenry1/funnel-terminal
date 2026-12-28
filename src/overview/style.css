@@ -791,7 +791,7 @@ tbody small { display: block; font-weight: 400; }
   .macro-time-wide { display: none; }
   .macro-time-short { display: inline; grid-area: date; justify-self: end; }
   .dashboard {
-    --left: clamp(58px, var(--watchlist-width, clamp(248px, 21.5vw, 352px)), min(27vw, 460px));
+    --left: clamp(58px, var(--watchlist-width, clamp(264px, 21.5vw, 352px)), min(27vw, 460px));
     --right: clamp(260px, var(--wire-width, min(24vw, 372px)), min(30vw, 520px));
     --left-gap: var(--surface-gap);
     --right-gap: var(--surface-gap);
@@ -867,22 +867,9 @@ tbody small { display: block; font-weight: 400; }
   .watchlist th.trend { width: 17%; }
   .trend svg { width: 44px; }
 }
-@container (width < 264px) {
-  .watchlist tr > :nth-child(3) { display: none; }
-  .watchlist th:first-child { width: 56%; }
-  .watchlist th:nth-child(2) { width: 44%; }
-}
-@container (width < 248px) {
-  .watchlist .watch-controls { display: none; }
-  .watchlist .watch-instrument .watch-grip { width: 16px; }
-}
-@container (width < 200px) {
-  .watchlist thead, .watchlist td { display: none; }
-  .watchlist tbody th:first-child { width: 100%; padding: 3px 8px; }
-  .watchlist .watch-select { min-height: 36px; width: 100%; }
-}
 @container (width < 128px) {
   .watchlist .section-head { min-height: 0; padding: 0; }
+  .watchlist .watch-controls, .watchlist thead, .watchlist td { display: none; }
   .watchlist #watch-title, .watchlist .watch-select > span:last-child {
     position: absolute;
     width: 1px;
@@ -890,8 +877,8 @@ tbody small { display: block; font-weight: 400; }
     overflow: hidden;
     clip-path: inset(50%);
   }
-  .watchlist tbody th:first-child { padding-inline: 4px; }
-  .watchlist .watch-select { justify-content: center; }
+  .watchlist tbody th:first-child { width: 100%; padding: 3px 4px; }
+  .watchlist .watch-select { min-height: 36px; width: 100%; justify-content: center; }
   .watchlist .asset-mark { width: 26px; height: 26px; }
   .watchlist .asset-mark svg { width: 20px; height: 20px; }
   .watchlist .asset-mark img { width: 24px; height: 24px; }
