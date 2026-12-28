@@ -1139,14 +1139,14 @@ function App() {
       <main>
         <section aria-label="Macro markets" className="macro">
           {ribbonIds.map(id => quotes.find(item => item.id === id)!).map(item => {
-            const observed = item.tracksBenchmark && item.comparisonWindow
-              ? item.comparisonWindow.to : item.observation?.observedAt;
+            const reading = displayedChange(item);
+            const observed = item.observation?.observedAt ?? reading.comparisonWindow?.to;
             const metadata = item.tracksBenchmark && observed != null
               ? shortDate.format(observed) : quoteMetadata(item, true);
             const active = instrument === item.id || (item.id === "US10Y" && treasuryIds.includes(instrument)) ||
               (item.id === "WTI" && instrument === "BRENT");
             return <button key={item.id} aria-pressed={active} onClick={() => setInstrument(item.id)}
-              title={[item.id, item.comparison, metadata].filter(Boolean).join(" · ")}>
+              title={[item.id, reading.comparison, metadata].filter(Boolean).join(" · ")}>
               <span className="macro-label muted">
                 <span className="macro-name-wide">{item.name}</span>
                 <span className="macro-name-short" aria-hidden="true">{ribbonNames[item.id] ?? item.id}</span>
@@ -1154,7 +1154,7 @@ function App() {
               <strong><UpdatingPrice amount={item.value}>{value(item)}</UpdatingPrice>
                 {item.value !== null && item.unit !== "%" && <> <small>{item.unit}</small></>}
               </strong>
-              <span className="macro-meta"><Change quote={displayedChange(item)}/>
+              <span className="macro-meta"><Change quote={reading}/>
                 <small className="macro-time-wide">{metadata}</small>
                 <small className="macro-time-short" title={metadata}>
                   {observed == null ? (item.state === "loading" ? "Loading" : "No data")
