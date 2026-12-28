@@ -89,6 +89,8 @@ test("official MCP client discovers typed read-only tools and reads a shared mar
   assert.equal(resultValuation.structuredContent.valuations[0].sharePriceUsd, null);
   assert.equal(resultValuation.structuredContent.sharePrices[0].sharePriceUsd, 67.03);
   assert.equal(resultValuation.structuredContent.sharePrices[0].asOf, "2026-10-31");
+  assert.deepEqual(resultValuation.structuredContent.valuationHistory.map(point => point.valuationUsd),
+    [95e9, 50e9, 65e9, 91.5e9, 159e9]);
 
   const result = await client.callTool({ name: "get_market_overview", arguments: { trackedIds: ["nvda", "AAPL"] } });
   assert.equal(result.isError, undefined);

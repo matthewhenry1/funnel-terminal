@@ -54,9 +54,9 @@ export function HistoryPlot({ points, candles, daily, preview, formatPrice, unit
       handleScale: { mouseWheel: false, pinch: true },
       timeScale: {
         borderVisible: false, timeVisible: !daily, secondsVisible: !daily, minBarSpacing: daily ? 0.25 : 0.5,
-        lockVisibleTimeRangeOnResize: true,
+        lockVisibleTimeRangeOnResize: true, fixLeftEdge: true, fixRightEdge: true,
       },
-      rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.15, bottom: 0.15 } },
+      rightPriceScale: { borderVisible: false, entireTextOnly: true, scaleMargins: { top: 0.15, bottom: 0.15 } },
     });
     const base = { lastValueVisible: false, priceLineVisible: false };
     const instance: ChartInstance = hasCandles ?

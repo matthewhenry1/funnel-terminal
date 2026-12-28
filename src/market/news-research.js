@@ -32,6 +32,7 @@ const companies = {
   MSFT: { search: 'Microsoft OR MSFT OR "Microsoft Azure"', match: /\b(?:Microsoft|MSFT)\b/i },
   NET: { search: '"Cloudflare" OR "Cloudflare NET"', match: /\bCloudflare\b/i },
   NVDA: { search: 'NVIDIA OR NVDA', match: /\b(?:NVIDIA|NVDA)\b/i },
+  SPCX: { search: 'SpaceX OR SPCX', match: /\b(?:SpaceX|SPCX)\b/i },
   TSLA: { search: 'Tesla OR TSLA', match: /\bTSLA\b|\bTesla\b(?!\s+(?:coil|road|unit))/i },
   openai: { search: 'OpenAI OR ChatGPT', match: /\b(?:OpenAI|ChatGPT)\b/i },
   stripe: { search: '"Stripe payments" OR "Stripe fintech"', match: /\bStripe\b.*\b(?:payments?|fintech|valuation|funding|startup|tender)\b/i },

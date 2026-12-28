@@ -60,6 +60,7 @@ export const instruments = [
   { id: "TSLA", name: "Tesla", group: "equity", unit: "USD" },
   { id: "ANT", name: "Anthropic", group: "equity", unit: "USD" },
   { id: "NET", name: "Cloudflare", group: "equity", unit: "USD" },
+  { id: "SPCX", name: "SpaceX", group: "equity", unit: "USD" },
   { id: "BTC", name: "Bitcoin", group: "crypto", unit: "USD" },
   { id: "ETH", name: "Ethereum", group: "crypto", unit: "USD" },
   { id: "SOL", name: "Solana", group: "crypto", unit: "USD" },

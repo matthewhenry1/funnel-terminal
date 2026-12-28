@@ -50,6 +50,8 @@ The sticky toolbar and market ribbon share the page background. Keep the inset s
 
 Allow additional supported equities through the watchlist. Keep movers scoped to tracked instruments and token rankings scoped to the chain. State comparison windows. Show yields in percent and yield changes in basis points. Keep daily observations distinct from intraday quotes and actual benchmarks distinct from ETF proxies. Exclude incomparable units from rankings.
 
+Track SpaceX as Nasdaq-listed SPCX. The watchlist and instrument search expose it alongside other listed companies. Use the labeled TradingView chart when the Massive equity entitlement is absent. OpenAI and Stripe open to whole-company valuation charts with dated and sourced transactions. Keep per-share fund marks in a separate disclosure. Gold opens to OANDA spot history in TradingView and offers the Chainlink reference series as a separate view.
+
 ## Shared data model
 
 Start with six domain primitives. Derive view models, rankings and chart summaries from them.
@@ -87,7 +89,7 @@ One scheduled collector refreshes the shared market snapshot. Existing readers g
 | `search_instruments` | Supported symbols and names, including proxy identity |
 | `get_quotes` | One or many instrument IDs with units and freshness |
 | `get_history` | Source-backed observations across 1D, 1W, 1M and All |
-| `get_company_valuations` | Dated issuer funding and tender valuations, plus current and historical fund fair-value marks by share class |
+| `get_company_valuations` | Dated whole-company valuation history with source and transaction basis, latest issuer disclosures, and fund fair-value marks by share class |
 | `get_candles` | Instrument, time range and interval with venue, observed coverage, units and partial-bar status |
 | `get_movers` | Tracked gainers and losers over a defined window |
 | `get_news` | Chronological records filtered by publisher, time or explicit source-provided categories and instrument IDs |

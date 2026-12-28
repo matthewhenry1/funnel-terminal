@@ -31,7 +31,7 @@ test("root serves the Overview asset", async () => {
 });
 
 test("company valuations keep issuer disclosures and dated fund marks distinct", async t => {
-  const { valuations, sharePrices } = await (await request("/api/company-valuations?company=stripe")).json();
+  const { valuations, valuationHistory, sharePrices } = await (await request("/api/company-valuations?company=stripe")).json();
   assert.equal(valuations.length, 1);
   assert.equal(valuations[0].valuationUsd, 159_000_000_000);
   assert.equal(valuations[0].publishedOn, "2026-02-24");
@@ -40,6 +40,8 @@ test("company valuations keep issuer disclosures and dated fund marks distinct",
   assert.equal(sharePrices[0].sharePriceUsd, 67.03);
   assert.equal(sharePrices[0].shareClass, "Common stock");
   assert.equal(sharePrices[0].basis, "fund_fair_value");
+  assert.deepEqual(valuationHistory.map(point => point.valuationUsd), [95e9, 50e9, 65e9, 91.5e9, 159e9]);
+  assert.equal(valuationHistory.at(-1).publishedOn, valuations[0].publishedOn);
 
   t.mock.method(globalThis, "fetch", async () => new Response(
     '12/24/2026,ARKK,OPENAI GROUP PBC SERIES C,,PPOPENAIC,"254,476","$252,456,045.85",4.43%',
@@ -52,8 +54,11 @@ test("company valuations keep issuer disclosures and dated fund marks distinct",
   assert.equal(openAi.sharePriceHistory[0].asOf, "2024-07-31");
   assert.equal(openAi.sharePriceHistory[0].priceUnit, "unit");
   assert.equal(openAi.sharePriceHistory.filter(mark => mark.asOf === "2026-04-30").length, 3);
+  assert.equal(openAi.valuationHistory.at(-1).basis, "reported_funding");
+  assert.equal(openAi.valuationHistory.at(-1).valuationUsd, 1.25e12);
+  assert.equal(openAi.valuations[0].valuationUsd, 852e9);
   assert.deepEqual(await (await request("/api/company-valuations?company=unknown")).json(),
-    { valuations: [], sharePrices: [], sharePriceHistory: [] });
+    { valuations: [], valuationHistory: [], sharePrices: [], sharePriceHistory: [] });
 });
 
 test("Overview snapshots match the shared query through deterministic replay", async () => {

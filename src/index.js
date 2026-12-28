@@ -7,7 +7,7 @@ import { queryMarketData } from "./market/sources.js";
 import { historyRanges } from "./market/history.js";
 import { liveSources } from "./market/instruments.js";
 import { handleMcpRequest } from "./mcp/server.js";
-import { queryFreshCompanyValuations } from "./market/company-valuations.js";
+import { queryCompanyValuationHistory, queryCompanyValuations, queryFreshCompanyValuations } from "./market/company-valuations.js";
 import { collectHistory, shouldRetainHistory } from "./events/market-collector.js";
 export { MarketCollector } from "./events/market-collector.js";
 export { NewsDiscoveryLog } from "./events/news-discovery-log.js";
@@ -170,16 +170,20 @@ async function discoveryNews(env, collect = false) {
 async function companyValuations(request, context, companyId, env) {
   const filter = companyId ?? "";
   if (filter && !["anthropic", "openai", "stripe"].includes(filter)) {
-    return Response.json({ valuations: [], sharePrices: [], sharePriceHistory: [] });
+    return Response.json({ valuations: [], valuationHistory: [], sharePrices: [], sharePriceHistory: [] });
   }
   if (env?.MARKET_COLLECTOR) {
-    const response = await collector(env, "company-valuations", "company-valuations");
-    if (!filter || !response.ok) return response;
-    const data = await response.json();
-    return Response.json(Object.fromEntries(Object.entries(data)
-      .map(([key, items]) => [key, items.filter(item => item.companyId === filter)])));
+    const response = await collector(env, "company-valuations", "company-valuations").catch(() => null);
+    if (!response?.ok) return Response.json(queryCompanyValuations(companyId));
+    const { valuations, sharePrices, sharePriceHistory } = await response.json();
+    return Response.json({
+      valuations: filter ? valuations.filter(item => item.companyId === filter) : valuations,
+      sharePrices: filter ? sharePrices.filter(item => item.companyId === filter) : sharePrices,
+      sharePriceHistory: filter ? sharePriceHistory.filter(item => item.companyId === filter) : sharePriceHistory,
+      valuationHistory: queryCompanyValuationHistory(companyId),
+    });
   }
-  const key = new Request(new URL("/api/company-valuations?schema=4&company=" + filter, request.url));
+  const key = new Request(new URL("/api/company-valuations?schema=5&company=" + filter, request.url));
   const cache = globalThis.caches?.default;
   const saved = await cache?.match(key).catch(() => undefined);
   if (saved) return saved;

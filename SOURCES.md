@@ -88,3 +88,16 @@ The live upstream check covered all 19 connected instruments and all 19 seven-da
 Use numerical quote/history provenance, coverage dates and observation timestamps to validate each provider. Treat an embedded chart as display-only unless the underlying series is separately authorized. An empty window during a scheduled closure and an unavailable upstream feed should remain distinct. Preserve sparse observations without padding or forward-filling, and group comparisons only when their window and unit agree.
 
 Production verification also found that the full BNB history batch could lose comparison rounds and the public quote route could inherit a four-hour cache TTL. Comparison calls now use small batches with retry through the alternate RPC. The public quote route prevents browser and CDN storage. Browser and MCP readers share a separate Worker snapshot with a checked expiry.
+
+### Full-range chart coverage checked 28 December 2026 UTC
+
+| Instruments | Earliest published observations returned by All |
+| --- | --- |
+| Treasury yields and spreads | 2 January 1990, from the U.S. Treasury. The All view samples published daily observations. |
+| WTI and Brent | 2 January 1986 and 20 May 1987 respectively, from the EIA via FRED or DataHub. |
+| Gold | The native Chainlink reference returned 38 irregular samples from 12 August 2024 through the check date. Browser All displays the longer OANDA XAU/USD TradingView chart, with 1940 through 2026 visible during verification. The Chainlink reference remains the basis for the quote and programmatic history. [Chainlink phase history](https://docs.chain.link/data-feeds/historical-data) · [OANDA XAU/USD](https://www.tradingview.com/symbols/XAUUSD/?exchange=OANDA) |
+| BTC, ETH, SOL and HYPE | Daily Coin Metrics reference prices from 2010, 2015, 2020 and 2024 respectively. |
+| SPY, QQQ and listed equities | Browser exchange history uses TradingView without a Massive entitlement. The native Chainlink reference commonly starts in 2024. ANT started in December 2026. NET returned one dated close. SPCX starts with its Nasdaq listing and requires the Massive entitlement for programmatic prices. [Nasdaq listing](https://www.nasdaq.com/newsroom/spacex-ipo-rocket-company-launches-historic-ipo) |
+| SPX, NDX, DJI, DXY and VIX | No connected programmatic series. SPX and NDX provide separately labeled ETF charts and link to the index. |
+| Tendies | 20 sampled verified swaps in WETH since 22 August 2026. The estimated USD quote is a separate observation. |
+| OpenAI and Stripe | Whole-company points start in February 2024 and March 2021 respectively. The browser and MCP expose the same publication dates, source links and transaction basis. Fund marks remain separate by share class. |

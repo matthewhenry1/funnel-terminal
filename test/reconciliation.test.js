@@ -96,7 +96,8 @@ test("equity comparisons do not fall back to an older pair when the latest bar i
     return Response.json({ status: "OK", results: [{ t: t - 86_400_000, c: 100 }, { t, c: 100 }] });
   });
   const quotes = await queryMassiveQuotes("test", now);
-  assert.equal(quotes.length, 9);
+  assert.equal(quotes.length, 10);
+  assert.ok(quotes.some(item => item.id === "SPCX"));
   assert.ok(quotes.every(item => item.change === null && item.sessionDate === "2026-12-23"));
 });
 

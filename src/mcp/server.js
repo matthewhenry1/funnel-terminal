@@ -60,13 +60,17 @@ function buildServer(services, era) {
     sharePriceUsd: z.number().positive(), source: z.string(), sourceUrl: z.url(),
     priceUnit: z.enum(["share", "unit"]).optional(),
   });
-  register("get_company_valuations", "Dated issuer funding or tender valuations and historical fund fair-value marks by share class or ownership unit.",
+  register("get_company_valuations", "Dated company valuations with publication source and transaction basis, and separate fund fair-value marks by share class or ownership unit.",
     z.strictObject({ companyId: z.enum(["anthropic", "openai", "stripe"]).optional() }),
     z.strictObject({ valuations: z.array(z.strictObject({
       id: z.string(), companyId: z.string(), company: z.string(), symbol: z.string().optional(),
       publishedOn: z.iso.date(), basis: z.enum(["funding_post_money", "employee_tender_implied"]),
       valuationUsd: z.number().positive(), sharePriceUsd: z.null(), sourceUrl: z.url(),
       pricingSources: z.array(z.strictObject({ name: z.string(), url: z.url() })),
+    })), valuationHistory: z.array(z.strictObject({
+      id: z.string(), companyId: z.string(), publishedOn: z.iso.date(), valuationUsd: z.number().positive(),
+      basis: z.enum(["funding", "funding_post_money", "employee_tender_implied", "reported_secondary", "reported_funding"]),
+      source: z.string(), sourceUrl: z.url(),
     })), sharePrices: z.array(sharePrice), sharePriceHistory: z.array(sharePrice) }),
     ({ companyId }) => (services.companyValuations ?? queryCompanyValuations)(companyId));
   register("get_market_overview", "Latest macro quotes, tracked instruments, official U.S. economic releases and permitted publisher wire records. Pass trackedIds to use your own watchlist.",

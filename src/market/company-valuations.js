@@ -115,6 +115,28 @@ const issuerValuations = [
   },
 ];
 
+/** @type {[companyId: string, publishedOn: string, valuationUsd: number, basis: string, source: string, sourceUrl: string][]} */
+const historicalValuations = [
+  ["openai", "2024-02-17", 86e9, "reported_secondary", "Bloomberg", "https://news.bloomberglaw.com/antitrust/openai-deal-lets-employees-sell-shares-at-86-billion-valuation"],
+  ["openai", "2024-10-02", 157e9, "funding_post_money", "OpenAI", "https://openai.com/index/scale-the-benefits-of-ai/"],
+  ["openai", "2025-03-31", 300e9, "funding_post_money", "OpenAI", "https://openai.com/index/march-funding-updates/"],
+  ["openai", "2025-10-02", 500e9, "reported_secondary", "Reuters", "https://www.marketscreener.com/news/openai-hits-500-billion-valuation-after-share-sale-source-says-ce7d5bded98bf725"],
+  ["openai", "2026-11-06", 1.25e12, "reported_funding", "Reuters citing Bloomberg", "https://www.investing.com/news/stock-market-news/openai-secures-11-billion-funding-at-125-trillion-valuation-bloomberg-news-reports-5009182"],
+  ["stripe", "2021-03-14", 95e9, "funding", "Stripe", "https://stripe.com/newsroom/news/stripe-series-h"],
+  ["stripe", "2023-03-15", 50e9, "funding", "Stripe", "https://stripe.com/newsroom/news/stripe-series-i-employee-liquidity"],
+  ["stripe", "2024-02-28", 65e9, "employee_tender_implied", "Stripe", "https://stripe.com/newsroom/news/employee-liquidity-feb-2024"],
+  ["stripe", "2025-02-27", 91.5e9, "employee_tender_implied", "Law360 citing Stripe", "https://www.law360.com/fintech/articles/2303708/stripe-says-it-s-valued-at-91-5b-through-tender-offer"],
+];
+
+export function queryCompanyValuationHistory(companyId) {
+  const disclosures = issuerValuations.map(({ id, companyId, publishedOn, basis, valuationUsd, company, sourceUrl }) =>
+    ({ id, companyId, publishedOn, basis, valuationUsd, source: company, sourceUrl }));
+  return [...disclosures, ...historicalValuations.map(([companyId, publishedOn, valuationUsd, basis, source, sourceUrl]) =>
+    ({ id: `${companyId}-${publishedOn}`, companyId, publishedOn, valuationUsd, basis, source, sourceUrl }))]
+    .filter(item => !companyId || item.companyId === companyId)
+    .sort((a, b) => a.publishedOn.localeCompare(b.publishedOn));
+}
+
 export function queryCompanyValuations(companyId, openAi = openAiHolding) {
   const marks = [...priorHoldings, openAiHolding, openAi, stripeHolding]
     .filter(holding => !companyId || holding.companyId === companyId)
@@ -128,6 +150,7 @@ export function queryCompanyValuations(companyId, openAi = openAiHolding) {
   return {
     valuations: issuerValuations.filter(item => !companyId || item.companyId === companyId)
       .map(item => ({ ...item, pricingSources: priceSources[item.companyId] ?? [] })),
+    valuationHistory: queryCompanyValuationHistory(companyId),
     sharePrices: [openAiHolding, stripeHolding].flatMap(holding => history.findLast(mark =>
       mark.companyId === holding.companyId && mark.shareClass === holding.shareClass && mark.source === holding.source) ?? []),
     sharePriceHistory: history,
