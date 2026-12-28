@@ -11,7 +11,7 @@ The goal is continuous coverage across listed equities, tokenized exposure, cryp
 3. The agent checks the exact security or token, market status, data age and cost for the intended size. Missing evidence must be visible enough to support abstaining.
 4. Any trade happens in a separately authorized execution system. Terminal remains read-only and holds no trading keys.
 
-**Today** the [production MCP endpoint](https://terminal.matthewhenry.dev/mcp) serves read-only research tools and short-lived change notifications. The browser is a client of the same underlying services. Durable delivery, comprehensive company reporting, order books and cross-chain stock coverage are still open.
+**Today** the [production MCP endpoint](https://terminal.matthewhenry.dev/mcp) serves read-only research tools and short-lived change notifications. The browser is a client of the same underlying services. Durable replay starts with SEC filings for NVIDIA and Apple. Comprehensive company reporting, order books and cross-chain stock coverage are still open.
 
 Start with the [agent readiness review](AGENT-READINESS.md) for verified gaps and the first end-to-end test. See [SOURCES.md](SOURCES.md) for feed decisions, [PLAN.md](PLAN.md) for MVP scope, [DESIGN.md](DESIGN.md) for presentation and [AGENTS.md](AGENTS.md) for engineering conventions.
 

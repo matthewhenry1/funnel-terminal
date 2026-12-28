@@ -3,11 +3,13 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import worker from "../src/index.js";
 import { filingsUri } from "../src/events/filing-contract.js";
 import { FilingLog } from "../src/events/filing-log.js";
+import { snapshotEventBus } from "../src/mcp/events.js";
 
 function durableState(database) {
   return { storage: {
@@ -144,4 +146,27 @@ test("scheduled SEC collection survives restart and MCP replays filings and amen
   assert.equal(expired.state, "cursor_expired");
   assert.equal(expired.earliestCursor, next.head);
   assert.equal(expired.events.length, 0);
+});
+
+test("filing notifications follow cursor changes even during a market data outage", { timeout: 2000 }, async () => {
+  let head = 0;
+  let reads = 0;
+  const events = snapshotEventBus({
+    marketData: () => { throw new Error("Market source offline"); },
+    filingLog: () => {
+      reads++;
+      return { head, earliestCursor: 0, coverage: [{ instrumentId: "NVDA", state: "available", lastAttemptAt: reads }] };
+    },
+  }, { pollMs: 5, lifetimeMs: 1000 });
+  const received = [];
+  const stop = events.subscribe(event => received.push(event));
+  try {
+    while (reads < 2) await delay(5);
+    assert.deepEqual(received, []);
+    head++;
+    while (reads < 4) await delay(5);
+    assert.deepEqual(received, [{ kind: "resource_updated", uri: filingsUri }]);
+  } finally {
+    stop();
+  }
 });
