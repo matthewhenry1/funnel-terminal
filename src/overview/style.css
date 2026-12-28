@@ -498,10 +498,19 @@ main {
 .quote-change > span { font-weight: 570; }
 .quote-meta { margin-top: 5px; color: var(--muted); font-size: 12px; line-height: 16px; }
 .quote-meta a { color: inherit; text-underline-offset: .18em; }
+.quote-cap { white-space: nowrap; }
+.quote-cap strong { color: var(--ink); font-weight: 600; }
 .market-options { flex: none; align-self: center; max-width: 100%; }
 
 .missing-comparison { color: var(--muted); text-decoration: none; }
-.watchlist-move-date { display: block; color: var(--muted); font-size: 0.75em; font-weight: 400; }
+.watchlist-move-date {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  font-size: 0.75em;
+  font-weight: 400;
+}
 .chart { margin-top: 17px; color: var(--chart-ink); }
 .chart-toolbar {
   display: grid;
@@ -974,6 +983,9 @@ tbody small { display: block; font-weight: 400; }
   .watchlist th:nth-child(2) { width: 26%; }
   .watchlist th.trend { width: 17%; }
   .trend svg { width: 44px; }
+}
+@container (324px <= width < 400px) {
+  .watchlist-move-kind { display: none; }
 }
 @container (width < 264px) {
   .watchlist tr > :nth-child(3) { display: none; }

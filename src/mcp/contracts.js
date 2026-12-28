@@ -31,6 +31,13 @@ const market = z.strictObject({
   pool: z.string(), pair: z.string(), liquidity: numberOrNull, volume24h: numberOrNull,
 });
 const comparisonWindow = z.strictObject({ from: epoch, to: epoch });
+const marketCap = z.strictObject({
+  valueUsd: z.number().positive(), basis: z.enum(["shares", "circulating_supply", "reported"]),
+  observedAt: epoch, source: z.string(), sourceUrl: z.url(),
+  units: z.number().positive().optional(), unitsObservedAt: epoch.optional(),
+  priceSource: z.string().optional(),
+  license: z.strictObject({ name: z.string(), url: z.url() }).optional(),
+});
 export const quote = z.strictObject({
   id: z.string(), state: z.enum(["available", "unavailable", "no-market"]),
   source: z.string().nullable(), sourceUrl: z.string().nullable(), unit: z.string(),
@@ -44,7 +51,7 @@ export const quote = z.strictObject({
   }).optional(),
   sessionDate: z.iso.date().optional(),
   points: z.array(point), observation: observation.nullable(),
-  reference: reference.nullable(), market: market.nullable(), reason: z.string().optional(),
+  reference: reference.nullable(), market: market.nullable(), marketCap: marketCap.optional(), reason: z.string().optional(),
 });
 const publisher = z.strictObject({
   id: z.string(), name: z.string(), state: z.enum(["available", "unavailable"]), retainedAt: epoch.optional(), hasMore: z.boolean().optional(),

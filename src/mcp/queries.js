@@ -73,7 +73,8 @@ function projectQuote(id, candidate, reason = "source_unavailable", equityProvid
   const instrument = findInstrument(id, equityProviderEnabled, alpacaConfigured);
   if (!instrument.connected) return missingQuote(id, "source_not_connected");
   if (!candidate || candidate.state !== "available") {
-    return missingQuote(id, reason, liveSources[id]);
+    return { ...missingQuote(id, reason, liveSources[id]),
+      ...(candidate?.marketCap?.basis === "reported" && { marketCap: candidate.marketCap }) };
   }
   if (!permittedQuote(candidate, alpacaConfigured)) return missingQuote(id, "source_not_available_for_programmatic_delivery");
   return {
@@ -85,6 +86,7 @@ function projectQuote(id, candidate, reason = "source_unavailable", equityProvid
     ...(candidate.referenceChange && { referenceChange: candidate.referenceChange }),
     ...(candidate.intradayChange && { intradayChange: candidate.intradayChange }),
     ...(candidate.sessionDate && { sessionDate: candidate.sessionDate }),
+    ...(candidate.marketCap && { marketCap: candidate.marketCap }),
     observation: candidate.observation, reference: candidate.reference ?? null, market: candidate.market ?? null,
   };
 }

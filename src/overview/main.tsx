@@ -49,6 +49,12 @@ function valuationLabel(amount: number) {
   return compactUsd.format(amount);
 }
 
+type MarketCap = {
+  valueUsd: number; basis: "shares" | "circulating_supply" | "reported"; observedAt: number;
+  source: string; sourceUrl: string; units?: number; unitsObservedAt?: number; priceSource?: string;
+  license?: { name: string; url: string };
+};
+
 type Quote = {
   disclosure?: typeof privateCompanies[number]["disclosure"];
   shareMark?: typeof privatePricing.sharePrices[number];
@@ -65,10 +71,11 @@ type Quote = {
   source?: string;
   sourceUrl?: string;
   market?: Market;
+  marketCap?: MarketCap;
 };
 type LiveQuote = Pick<Quote, "id" | "state" | "source"> & Partial<Pick<Quote,
   "value" | "change" | "changeUnit" | "comparison" | "comparisonWindow" | "referenceChange" | "intradayChange" | "sessionDate" |
-  "points" | "observation" | "market" | "sourceUrl">>;
+  "points" | "observation" | "market" | "marketCap" | "sourceUrl">>;
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const tokenPrice = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 6 });
 const number = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -189,7 +196,8 @@ function WatchlistChange({ quote }: { quote: Quote }) {
   return <span title={tooltip}>
     <Change quote={quote}/>
     {dated && <small className="watchlist-move-date">
-      {kind && kind + " · "}{shortDate.format(quote.sessionDate ? Date.parse(quote.sessionDate) : end)}
+      {kind && <span className="watchlist-move-kind">{kind} · </span>}
+      {shortDate.format(quote.sessionDate ? Date.parse(quote.sessionDate) : end)}
     </small>}
     {tooltip && <span className="visually-hidden"> · {tooltip}</span>}
   </span>;
@@ -356,9 +364,10 @@ function PerpetualSourceDetails({ market }: { market: PerpetualContext }) {
   </>;
 }
 
-function Chart({ quote, external, perpetual, alpaca, onUnavailable, summary, sourceSelector, context, seriesLabel }: {
+function Chart({ quote, external, perpetual, alpaca, onUnavailable, summary, sourceSelector, context, seriesLabel, marketCap }: {
   quote: Quote; external?: { href: string; label: string; always?: boolean }; perpetual?: string; alpaca?: boolean;
-  onUnavailable?: (id: string) => void; summary: MarketReadingProps; sourceSelector?: ReactNode; context?: ReactNode; seriesLabel?: string;
+  onUnavailable?: (id: string) => void; summary: MarketReadingProps; sourceSelector?: ReactNode; context?: ReactNode;
+  seriesLabel?: string; marketCap?: MarketCap;
 }) {
   const isTendies = quote.id === tendies.id;
   const daily = dailyHistory.has(quote.id);
@@ -533,8 +542,12 @@ function Chart({ quote, external, perpetual, alpaca, onUnavailable, summary, sou
     source: ["Hyperliquid perpetual", perpetual, current?.retainedAt || refreshFailed ? "Last known" : null]
       .filter(Boolean).join(" · "),
   } : summary;
+  const capLabel = perpetual ? "Underlying market cap" : marketCap?.basis === "reported" ? "Market cap" : "Est. market cap";
   return <>
-    <MarketReading {...reading} controls={sourceSelector}/>
+    <MarketReading {...reading} controls={sourceSelector} source={marketCap ? <>
+      {reading.source && <>{reading.source} · </>}
+      <span className="quote-cap">{capLabel} <strong>{valuationLabel(marketCap.valueUsd)}</strong></span>
+    </> : reading.source}/>
     {context}
     <ChartPanel compact={single}
     status={[statusMessage, requestStatus, partialMessage === requestStatus ? null : partialMessage,
@@ -545,6 +558,20 @@ function Chart({ quote, external, perpetual, alpaca, onUnavailable, summary, sou
     styleControl={candles && { value: chartStyle, onChange: setChartStyle }}
     sourceDetails={<>
       {!perpetual && <QuoteSourceDetails quote={quote}/>}
+      {marketCap && <>
+        <div><dt>Market cap source</dt><dd><a href={marketCap.sourceUrl}>{marketCap.source}</a>
+          {marketCap.license && <> · <a href={marketCap.license.url}>{marketCap.license.name}</a></>}
+        </dd></div>
+        {marketCap.units !== undefined && marketCap.unitsObservedAt !== undefined &&
+          <div><dt>{marketCap.basis === "shares" ? "Reported shares outstanding" : "Circulating supply"}</dt>
+            <dd>{marketCap.units.toLocaleString("en-US", { maximumFractionDigits: 0 })} · {date.format(marketCap.unitsObservedAt)}</dd>
+          </div>}
+        <div><dt>{marketCap.priceSource ? "Price used for market cap" : "Market cap date"}</dt>
+          <dd>{marketCap.priceSource && <>{providerLabel(marketCap.priceSource)} · </>}
+            {marketCap.priceSource ? dateStamp(marketCap.observedAt) : date.format(marketCap.observedAt)}</dd></div>
+        {marketCap.basis === "shares" && <div><dt>Market cap calculation</dt>
+          <dd>Listed share price applied to all reported shares.</dd></div>}
+      </>}
       {current?.source && <div><dt>History provider</dt><dd>{current.sourceUrl
         ? <a href={current.sourceUrl} target="_blank" rel="noreferrer">{providerLabel(current.source)}</a> : providerLabel(current.source)}</dd></div>}
       {current?.license && <div><dt>History license</dt><dd>
@@ -1197,6 +1224,7 @@ function App() {
             </div> : <>
             <Chart key={(showPerp ? venuePerpetual?.coin : seriesQuote.id) + ":" + hasAlpacaHistory} quote={seriesQuote}
               summary={summary} sourceSelector={sourceSelector} context={chartContext} external={showPerp ? undefined : external}
+              marketCap={quote.marketCap}
               perpetual={showPerp ? venuePerpetual?.coin : undefined}
               alpaca={alpacaHistoryIds.includes(seriesQuote.id) || isAlpacaHistory(seriesQuote.source)}
               seriesLabel={benchmark ? benchmark.proxyTicker + " ETF proxy" : undefined}

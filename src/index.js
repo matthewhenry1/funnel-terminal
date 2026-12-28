@@ -4,6 +4,7 @@ import { filingWire, hasCompanyNews, queryCompanyNews } from "./market/company-n
 import { compareWireItems } from "./market/wire-channels.js";
 import { queryOverview } from "./overview/fixtures.js";
 import { queryMarketData } from "./market/sources.js";
+import { marketCapForQuote } from "./market/market-cap.js";
 import { perpetualRanges, queryPerpetual } from "./market/hyperliquid-perpetuals.js";
 import { defaultTradeTicker, perpetualMarket, perpetualTickers, stockTokenPair } from "./market/venue-markets.js";
 import { loadStockTokenQuote, tradeRequest } from "./trade/robinhood-stock-token.js";
@@ -140,9 +141,11 @@ async function articleDiscovery(env, collect = false, seed = false) {
 }
 
 async function marketData(request, context, env, readOnly = false) {
-  const [response, discovery] = await Promise.all([
+  const [response, discovery, capInputs] = await Promise.all([
     marketSnapshot(request, context, env, readOnly).catch(() => new Response(null, { status: 503 })),
     env.NEWS_DISCOVERY ? articleDiscovery(env, !readOnly) : null,
+    env.MARKET_COLLECTOR ? collector(env, "market-cap-inputs", "market-cap-inputs?peek=1")
+      .then(result => result.ok ? result.json() : null).catch(() => null) : null,
   ]);
   const markets = {
     spotHistoryIds: ["BTC", "ETH", "SOL", "HYPE"].filter(id => spotProvider(env, id)),
@@ -157,8 +160,13 @@ async function marketData(request, context, env, readOnly = false) {
   const data = await response.json();
   const stored = data.wire?.items?.length ? null : await storedMarketWire(env);
   const official = stored?.items.length ? stored : data.wire ?? stored ?? emptyWire();
+  const now = Date.now();
   return Response.json({ ...data, ...markets, alpacaNewsEnabled: alpacaNewsEnabled(env), krakenSpot: spotProvider(env, "BTC") === "kraken",
-    quotes: data.quotes.map(quote => quote.unit != null ? quote : { ...quote, unit: instrumentUnits.get(quote.id) }),
+    quotes: data.quotes.map(quote => {
+      const reading = quote.unit != null ? quote : { ...quote, unit: instrumentUnits.get(quote.id) };
+      const marketCap = marketCapForQuote(reading, capInputs, now);
+      return marketCap ? { ...reading, marketCap } : reading;
+    }),
     wire: discovery ? mergeWire(official, discovery) : official });
 }
 
@@ -420,6 +428,7 @@ export default {
         macroQuotes: collector(env, "macro-quotes-v2", "macro-quotes?collect=1"),
         macroReleases: collector(env, "macro-releases-v2", "macro-releases?collect=1"),
         valuations: collector(env, "company-valuations", "company-valuations?collect=1"),
+        marketCaps: collector(env, "market-cap-inputs", "market-cap-inputs?collect=1"),
         tendies: collector(env, "tendies-trades", "tendies-candles?collect=1"),
         listedHistory: collectPilotHistory(env),
         requestedData: collectRequestedData(env),

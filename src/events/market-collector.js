@@ -3,6 +3,7 @@ import { queryMarketData, queryMacroQuotes } from "../market/sources.js";
 import { queryMacroReleases } from "../market/macro-releases.js";
 import { pollWirePublisher, scheduledPublishers, storedWire } from "../market/wire.js";
 import { queryFreshCompanyValuations } from "../market/company-valuations.js";
+import { queryMarketCapInputs } from "../market/market-cap.js";
 import { massiveEnabled, massiveEquityIds, queryMassiveCandles } from "../market/massive-equities.js";
 import { queryMarketHistory } from "../market/history.js";
 import { dailyMacroIds, liveSources } from "../market/instruments.js";
@@ -291,6 +292,8 @@ export class MarketCollector {
         if (!response.ok) throw new Error("Official wire snapshot unavailable");
         return response.json();
       }),
+    } : pathname === "/market-cap-inputs" ? {
+      ttl: () => 6 * 3_600_000, load: previous => queryMarketCapInputs(previous),
     } : {
       ttl: () => 3600_000, load: () => queryFreshCompanyValuations(),
     };
