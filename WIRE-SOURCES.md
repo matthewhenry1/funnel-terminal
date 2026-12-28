@@ -18,4 +18,8 @@ Each scheduled publisher fetch uses conditional headers where supported. HTTP 42
 
 Publisher health includes the last HTTP status and eligible and accepted item counts for each scheduled feed. A successful response can be empty, and a headline that fails ownership verification is excluded. Health checks alone do not emit Wire change notifications.
 
+## Production verification
+
+The December 28 UTC rollout verified browser and MCP parity for SEC filings, Treasury refunding, ECB, Eurostat, EIA inventories, DOJ, FTC and Federal Register records. Collection succeeded for all nine SEC issuers. TreasuryDirect auction requests returned HTTP 525 from Cloudflare across the tested hostnames. The Fiscal Data auction endpoint had no December records during the check. RFE/RL’s RSS delivered candidates, and the production checks accepted zero articles after first-party ownership verification. Keep these sources’ coverage gaps visible. The arXiv endpoint served a valid empty feed during the spot check.
+
 Validate timestamped records by tracking the gap between first retrieval and publication. Keep initial backfill out of ongoing latency statistics. Compare fresh results across known earnings reports, interest-rate decisions, geopolitical developments and petroleum releases. Production uptime and latency percentiles require a longer observation window than endpoint spot checks.
