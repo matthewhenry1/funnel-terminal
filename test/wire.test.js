@@ -285,10 +285,13 @@ test("regional publisher accepts verified original reporting and excludes outsid
   const root = publisher.origin;
   const link = id => root + "/a/article/" + id + ".html";
   t.mock.method(globalThis, "fetch", async url => {
-    if (publisher.feeds.includes(url)) return new Response(rss(["10", "11"].map(id =>
+    if (publisher.feeds.includes(url)) return new Response(rss(["10", "11", "12"].map(id =>
       `<item><title>Headline ${id}</title><link>${link(id)}</link><guid>${link(id)}</guid>
        <pubDate>Sun, 27 Dec 2026 20:00:00 GMT</pubDate></item>`).join("")));
-    const original = url === link("10");
+    if (url === link("10")) return new Response(null, { status: 301, headers: { Location: "/a/updated/10.html" } });
+    if (url === link("12")) return new Response(null, { status: 301, headers: { Location: "https://example.com/a/article/12.html" } });
+    assert.ok(url.startsWith(root + "/a/"));
+    const original = url === root + "/a/updated/10.html";
     return new Response('<script type="application/ld+json">' + JSON.stringify({ url, author: {
       url: root + "/author/example/abc", name: original ? "RFE/RL's Balkan Service" : "Reuters",
     } }) + "</script>");

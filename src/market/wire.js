@@ -305,10 +305,22 @@ async function verifyRegionalStories(items, previous, now) {
       return { ...item, author: prior.author, license: prior.license, attributionNote: prior.attributionNote,
         verifiedAt: prior.verifiedAt };
     }
-    const response = await fetch(item.sourceUrl, {
-      headers: { Accept: "text/html", "User-Agent": userAgent }, redirect: "error", signal: AbortSignal.timeout(8000),
-    });
-    const html = await readFeed(response, "utf-8", 512 * 1024);
+    const original = new URL(item.sourceUrl);
+    const articleId = original.pathname.split("/").at(-1);
+    const sameArticle = url => url?.origin === original.origin && !url.username && !url.password &&
+      /^\/(?:a|amp)\//.test(url.pathname) && url.pathname.split("/").at(-1) === articleId;
+    const options = {
+      headers: { Accept: "text/html", "User-Agent": userAgent }, redirect: "manual", signal: AbortSignal.timeout(8000),
+    };
+    let response = await fetch(original.href, options);
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers.get("Location");
+      const canonical = location && URL.parse(location, original);
+      await response.body?.cancel();
+      if (!sameArticle(canonical) || canonical.href === original.href) return null;
+      response = await fetch(canonical.href, options);
+    }
+    const html = await readFeed(response, "utf-8", 1024 * 1024);
     const article = [...html.matchAll(/<script\b[^>]*\btype\s*=\s*(?:"application\/ld\+json"|'application\/ld\+json'|application\/ld\+json(?=\s|>))[^>]*>([\s\S]*?)<\/script>/gi)]
       .flatMap(([, raw]) => {
         try {
@@ -319,9 +331,8 @@ async function verifyRegionalStories(items, previous, now) {
         }
       }).find(node => {
         const canonical = node?.url ?? node?.mainEntityOfPage?.["@id"] ?? node?.mainEntityOfPage;
-        const original = new URL(item.sourceUrl);
         const resolved = typeof canonical === "string" && URL.parse(canonical, original);
-        return node?.author && resolved?.origin === original.origin && resolved.pathname === original.pathname;
+        return node?.author && sameArticle(resolved);
       });
     if (!article) return null;
     const authors = Array.isArray(article.author) ? article.author : [article.author];
@@ -338,7 +349,7 @@ async function verifyRegionalStories(items, previous, now) {
       attributionNote: "RFE/RL original reporting. Publisher terms prohibit reuse for AI training." };
   }));
   if (checks.length && checks.every(check => check.status === "rejected")) {
-    throw new Error("RFE/RL article verification unavailable");
+    throw new Error("RFE/RL article verification: " + (checks[0].reason instanceof Error ? checks[0].reason.message : "request failed"));
   }
   return checks.flatMap(check => check.status === "fulfilled" && check.value ? [check.value] : []);
 }
@@ -414,8 +425,8 @@ export function storedWire(states, now = Date.now()) {
         checkedAt: record.checkedAt, httpStatus: record.httpStatus ?? null,
         eligible: record.received ?? null, accepted: record.failures ? null : record.items.length,
       })),
-      checkedAt, ...(checkedAt !== null && usable.some(record => record.failures) &&
-        { retainedAt: Math.min(...usable.filter(record => record.failures).map(record => record.successAt)) }),
+      checkedAt, ...(usable.some(record => record.failures && record.items.length) &&
+        { retainedAt: Math.min(...usable.filter(record => record.failures && record.items.length).map(record => record.successAt)) }),
     };
   });
   const checks = results.map(result => result.checkedAt).filter(Number.isFinite);

@@ -161,7 +161,7 @@ export const additionalPublishers = [
   {
     id: "rfe", name: "Radio Free Europe/Radio Liberty", origin: "https://www.rferl.org", category: "Geopolitics",
     feeds: ["https://www.rferl.org/api/zbqiml-vomx-tpeqkmy", "https://www.rferl.org/api/zkvtmvl-vomx-tpejqgmt",
-      "https://www.rferl.org/api/zrqtmol-vomx-tpeoukmo"],
+      "https://www.rferl.org/api/zbgvmtl-vomx-tpeq_kmr"],
     path: /^\/a\/[a-z0-9-]+\/\d+\.html$/i, interval: 15, limit: 6, headlinesOnly: true, verifyOwnership: true,
     rights: (entry, link) => URL.parse(entry.guid ?? "")?.href === link.href &&
       !entry.hasSourceUrl && !entry.source ? { itemId: link.pathname.split("/").at(-1).replace(/\.html$/, "") } : null,
