@@ -94,7 +94,7 @@ function quoteMetadata(quote: Quote, compact = false) {
     quoteStatus(quote), observationLabel(quote, compact),
   ].filter(Boolean).join(" · ");
 }
-const ribbonNames: Record<string, string> = { SPY: "SPY ETF", QQQ: "QQQ ETF", XAU: "Gold", WTI: "WTI", US10Y: "US 10Y" };
+const ribbonNames: Record<string, string> = { XAU: "Gold", WTI: "WTI", US10Y: "US 10Y" };
 const providers: Record<string, string> = liveSources;
 
 function compareChange(a: Quote, b: Quote) {
