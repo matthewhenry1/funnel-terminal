@@ -74,7 +74,7 @@ function buildServer(services, era) {
     z.strictObject({ query: z.string().max(120).optional(), group: schemas.group.optional(),
       connectedOnly: z.boolean().optional(), limit: schemas.limit.optional() }),
     z.strictObject({ instruments: z.array(schemas.instrumentSchema) }), query.search);
-  register("get_quotes", "Latest read-only observations, explicit coverage gaps, source and timestamps for these instrument IDs.",
+  register("get_quotes", "Latest observations with sources and timestamps. Listed-stock change uses completed regular sessions when available. Fallback moves are labeled separately.",
     z.strictObject({ ids: schemas.instrumentIds }), z.strictObject({ quotes: z.array(schemas.quote) }),
     ({ ids }) => query.quotes(ids));
   register("get_history", "Timestamped daily, oracle or swap observations with actual coverage. ALL is bounded by the source and can be partial.",

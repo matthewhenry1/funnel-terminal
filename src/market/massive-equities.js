@@ -1,4 +1,5 @@
 import { instruments } from "./instruments.js";
+import { sessionCloseComparison } from "./equity-comparison.js";
 
 export const massiveSource = "Massive";
 export const massiveEquityIds = instruments.filter(item => item.group === "equity").map(item => item.id);
@@ -33,54 +34,64 @@ function positive(value) {
   return Number.isFinite(value) && value > 0;
 }
 
+function tradingDate(at) {
+  // The provider's overnight session starting at 21:00 ET belongs to the next trade date.
+  return sessionDate.format(at + (sessionClock.format(at) >= "21:00" ? 6 * 3_600_000 : 0));
+}
+
 export async function queryMassiveQuotes(key, now = Date.now()) {
-  const data = await read("/v2/snapshot/locale/us/markets/stocks/tickers", key, { tickers: massiveEquityIds.join(",") })
-    .catch(() => ({}));
-  const tradingDate = at => sessionDate.format(at + (sessionClock.format(at) >= "21:00" ? 6 * 3_600_000 : 0));
-  const snapshots = (data.tickers ?? []).flatMap(row => {
-    const tradeAt = Math.floor((row.lastTrade?.t ?? 0) / 1_000_000);
-    const lastTrade = positive(row.lastTrade?.p) && tradeAt > 0 && tradeAt <= now;
-    const value = lastTrade ? row.lastTrade.p : row.min?.c;
-    const observedAt = lastTrade ? tradeAt : row.min?.t;
-    if (!massiveEquityIds.includes(row.ticker) || !positive(value) ||
-        !Number.isSafeInteger(observedAt) || observedAt <= 0 || observedAt > now ||
-        tradingDate(observedAt) !== tradingDate(now)) return [];
-    const previous = row.prevDay?.c;
+  const from = sessionDate.format(now - 8 * day);
+  const to = sessionDate.format(sessionClock.format(now) >= "20:15" ? now : now - day);
+  const [snapshot, dailySeries] = await Promise.all([
+    read("/v2/snapshot/locale/us/markets/stocks/tickers", key, { tickers: massiveEquityIds.join(",") }).catch(() => ({})),
+    Promise.all(massiveEquityIds.map(async id => {
+      const data = await read(`/v2/aggs/ticker/${id}/range/1/day/${from}/${to}`, key, { adjusted: "true", sort: "asc" })
+        .catch(() => null);
+      const bars = new Map();
+      for (const bar of data?.results ?? []) {
+        if (!positive(bar.c) || !Number.isSafeInteger(bar.t) || bar.t <= 0 || bar.t > now) continue;
+        const date = tradingDate(bar.t);
+        if (date >= from && date <= to) bars.set(date, { at: bar.t, value: bar.c });
+      }
+      return bars;
+    })),
+  ]);
+  const sessions = [...new Set(dailySeries.flatMap(series => [...series.keys()]))].sort().slice(-2);
+  const completedSession = sessions.at(-1);
+  const previousSession = sessions.at(-2);
+  const rows = new Map((snapshot.tickers ?? []).map(row => [row.ticker, row]));
+  return massiveEquityIds.flatMap((id, index) => {
+    const row = rows.get(id);
+    const tradeAt = Math.floor((row?.lastTrade?.t ?? 0) / 1_000_000);
+    const lastTrade = positive(row?.lastTrade?.p) && tradeAt > 0 && tradeAt <= now;
+    const snapshotValue = lastTrade ? row.lastTrade.p : row?.min?.c;
+    const snapshotAt = lastTrade ? tradeAt : row?.min?.t;
+    const current = positive(snapshotValue) && Number.isSafeInteger(snapshotAt) && snapshotAt > 0 && snapshotAt <= now &&
+      tradingDate(snapshotAt) === tradingDate(now);
+
+    const bars = dailySeries[index];
+    const dates = [...bars.keys()].sort();
+    const latestDate = dates.at(-1);
+    const latestBar = bars.get(latestDate);
+    const previous = bars.get(previousSession);
+    const completed = bars.get(completedSession);
+    const value = current ? snapshotValue : latestBar?.value;
+    const observedAt = current ? snapshotAt : latestBar?.at;
+    if (value === undefined || observedAt === undefined) return [];
+
+    const comparisonWindow = previous && completed ? { from: previous.at, to: completed.at } : null;
     return [{
-      id: row.ticker, source: massiveSource, sourceUrl, state: "available", unit: "USD",
-      value, change: positive(previous) ? (value / previous - 1) * 100 : null, changeUnit: "%",
-      comparison: "Previous session close", points: [{ at: observedAt, value }],
+      id, source: massiveSource, sourceUrl, state: "available", unit: "USD", value,
+      change: comparisonWindow ? (completed.value / previous.value - 1) * 100 : null,
+      changeUnit: "%", comparison: sessionCloseComparison, comparisonWindow,
+      sessionDate: current ? (comparisonWindow ? completedSession : undefined) : latestDate,
+      points: current ? [{ at: observedAt, value }] : dates.map(date => bars.get(date)),
       observation: { source: massiveSource, observedAt, retrievedAt: now,
-        freshness: data.status === "DELAYED" ? "delayed" : "snapshot", isStale: now - observedAt > day },
+        freshness: current ? (snapshot.status === "DELAYED" ? "delayed" : "snapshot") : "daily",
+        isStale: now - observedAt > (current ? day : 5 * day),
+      },
     }];
   });
-  const received = new Set(snapshots.map(quote => quote.id));
-  const to = sessionDate.format(sessionClock.format(now) >= "20:15" ? now : now - day);
-  const from = sessionDate.format(now - 8 * day);
-  const recentCloses = await Promise.all(massiveEquityIds.filter(id => !received.has(id)).map(async id => {
-    const daily = await read(`/v2/aggs/ticker/${id}/range/1/day/${from}/${to}`, key, { adjusted: "true", sort: "asc" })
-      .catch(() => null);
-    const bars = new Map();
-    for (const bar of daily?.results ?? []) {
-      if (positive(bar.c) && Number.isSafeInteger(bar.t) && bar.t > 0 && bar.t <= now &&
-          tradingDate(bar.t) >= from && tradingDate(bar.t) <= to) bars.set(tradingDate(bar.t), bar);
-    }
-    const points = [...bars.values()].sort((a, b) => a.t - b.t).map(bar => ({ at: bar.t, value: bar.c }));
-    const latest = points.at(-1);
-    if (!latest) return null;
-    const previous = points.at(-2);
-    return {
-      id, source: massiveSource, sourceUrl, state: "available", unit: "USD", value: latest.value,
-      change: previous ? (latest.value / previous.value - 1) * 100 : null,
-      changeUnit: "%", comparison: "Regular-session bar closes",
-      comparisonWindow: previous ? { from: previous.at, to: latest.at } : null,
-      sessionDate: tradingDate(latest.at),
-      points, observation: {
-        source: massiveSource, observedAt: latest.at, retrievedAt: now, freshness: "daily", isStale: now - latest.at > 5 * day,
-      },
-    };
-  }));
-  return [...snapshots, ...recentCloses.filter(Boolean)];
 }
 
 export async function queryMassiveCandles(id, range, key, now = Date.now(), requestedInterval) {

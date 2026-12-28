@@ -20,7 +20,7 @@ async function filingLog(env, path, body) {
 }
 
 function marketDataKey(request, env) {
-  return new Request(new URL("/api/market-data?schema=16&equities=" + massiveEnabled(env), request.url));
+  return new Request(new URL("/api/market-data?schema=17&equities=" + massiveEnabled(env), request.url));
 }
 
 async function marketData(request, context, env) {

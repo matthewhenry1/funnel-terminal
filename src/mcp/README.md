@@ -23,6 +23,8 @@ Subscribe and then read a resource. After reconnecting, open a new subscription 
 
 References: [MCP HTTP SDK](https://ts.sdk.modelcontextprotocol.io/v2/serving/web-standard), [resource change notifications](https://ts.sdk.modelcontextprotocol.io/v2/servers/notifications).
 
+For listed stocks, `change` compares the same two completed regular sessions when both are available from the entitled feed. Fallback moves carry their original basis in `referenceChange`.
+
 ## Filing event pilot
 
 One scheduled Worker invocation per minute fetches SEC submissions for NVDA and AAPL. It commits 8-K and 8-K/A accession metadata and per-issuer checkpoints to SQLite. The log retains events for 90 days from collection and backfills up to 90 days of publication history from the SEC recent submissions window. A failed request leaves the last successful checkpoint and retained evidence intact. Coverage reports pending or unavailable collection, the last successful poll, and any detected gap where the SEC window started after the previous successful poll.

@@ -1,5 +1,6 @@
 import { cloudflarePublishedClose } from "./published-equity-close.js";
 import { massiveEquityIds, massiveSource, queryMassiveQuotes } from "./massive-equities.js";
+import { withSessionComparison } from "./equity-comparison.js";
 import { tendies } from "./instruments.js";
 import { wtiQuote, wtiSource } from "./macro.js";
 import { queryOfficialWire } from "./wire.js";
@@ -189,5 +190,7 @@ export async function queryMarketData(equityKey) {
     equityQuotesFor(equityKey),
     queryOfficialWire(),
   ]);
-  return { simulated: false, quotes: [...individualQuotes, ...cryptoQuotes, ...equityQuotes], wire };
+  const quotes = [...individualQuotes, ...cryptoQuotes, ...equityQuotes].map(quote =>
+    massiveEquityIds.includes(quote.id) ? withSessionComparison(quote) : quote);
+  return { simulated: false, quotes, wire };
 }

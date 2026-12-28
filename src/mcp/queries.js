@@ -80,6 +80,7 @@ function projectQuote(id, candidate, reason = "source_unavailable", equityProvid
     value: candidate.value, change: candidate.change ?? null, changeUnit: candidate.changeUnit ?? null,
     comparison: candidate.comparison ?? null, points: candidate.points ?? [],
     ...(candidate.comparisonWindow !== undefined && { comparisonWindow: candidate.comparisonWindow }),
+    ...(candidate.referenceChange && { referenceChange: candidate.referenceChange }),
     ...(candidate.sessionDate && { sessionDate: candidate.sessionDate }),
     observation: candidate.observation, reference: candidate.reference ?? null, market: candidate.market ?? null,
   };

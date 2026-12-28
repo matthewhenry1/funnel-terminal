@@ -143,14 +143,14 @@ export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, c
           <option value="crypto">Crypto</option>
           <option value="private">Private</option>
         </select>
-        <label>Sort <select aria-label="Sort" value={sort} onChange={event => {
+        <select aria-label="Sort" value={sort} onChange={event => {
           finishDrag();
           setMoveMenu(null);
           setSort(event.target.value as Sort);
           scrollArea.current?.scrollTo(0, 0);
         }}>
-          <option value="manual">Custom</option><option value="symbol">Symbol</option><option value="change">Change</option>
-        </select></label>
+          <option value="manual">Custom order</option><option value="symbol">Symbol</option><option value="change">Change</option>
+        </select>
       </div>
     </div>
     <p id="watchlist-reorder-help" className="visually-hidden">Drag to reorder, press Alt and an arrow key, or open move options.</p>
@@ -158,7 +158,8 @@ export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, c
     <div className="watchlist-scroll" ref={scrollArea}>
     <table><thead><tr>
       <th scope="col">Instrument</th><th scope="col">Value (USD)</th>
-      <th scope="col" aria-sort={sort === "change" ? "descending" : undefined} title="Comparison periods vary by instrument">Change</th>
+      <th scope="col" aria-sort={sort === "change" ? "descending" : undefined}
+        title="Listed stocks use completed regular-session closes. Crypto uses its stated comparison period.">Change</th>
       <th scope="col" className="trend">7D trend</th>
     </tr></thead>
       <tbody ref={body}>{rows.map((item, index) => <tr key={item.id} data-instrument={item.id}

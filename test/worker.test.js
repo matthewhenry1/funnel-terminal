@@ -201,7 +201,7 @@ test("news discovery preserves headline and seen time without inventing a public
 });
 
 test("licensed equities surface NET with provider close comparisons and split-adjusted bars", async t => {
-  const now = Date.UTC(2026, 11, 27, 22);
+  const now = Date.UTC(2026, 11, 28, 2, 30);
   const barAt = Date.UTC(2026, 11, 24, 18);
   t.mock.method(Date, "now", () => now);
   const env = { MASSIVE_API_KEY: "test-only" };
@@ -212,16 +212,21 @@ test("licensed equities surface NET with provider close comparisons and split-ad
     assert.equal(url.searchParams.has("apiKey"), false);
     if (url.pathname.includes("/snapshot/")) {
       assert.match(url.searchParams.get("tickers"), /\bNET\b/);
-    assert.ok(url.searchParams.get("tickers").split(",").includes("ANT"));
+      assert.ok(url.searchParams.get("tickers").split(",").includes("ANT"));
       return Response.json({ status: "DELAYED", tickers: [
         { ticker: "NET", min: { t: barAt, c: 220 }, prevDay: { c: 200 } },
+        { ticker: "ANT", min: { t: now - 60_000, c: 35 }, prevDay: { c: 29 } },
+        { ticker: "MSFT", min: { t: now - 60_000, c: 102 }, prevDay: { c: 100 } },
       ] });
     }
     if (url.pathname.includes("/range/1/day/")) {
-      if (!url.pathname.includes("/NET/")) return Response.json({ status: "OK", results: [] });
-      return Response.json({ status: "OK", results: [
-        { t: barAt - 86_400_000, c: 200 }, { t: barAt, c: 220 },
-      ] });
+      const closes = {
+        NET: [{ t: barAt - 86_400_000, c: 200 }, { t: barAt, c: 220 }],
+        ANT: [{ t: barAt - 86_400_000, c: 25 }, { t: barAt, c: 30 }, { t: now - 60_000, c: 36 }],
+        MSFT: [{ t: barAt - 2 * 86_400_000, c: 100 }, { t: barAt, c: 103 }],
+      };
+      const id = url.pathname.split("/")[4];
+      return Response.json({ status: "OK", results: closes[id] ?? [] });
     }
     assert.match(url.pathname, /\/v2\/aggs\/ticker\/NET\/range\/5\/minute\//);
     assert.equal(url.searchParams.get("adjusted"), "true");
@@ -236,11 +241,31 @@ test("licensed equities surface NET with provider close comparisons and split-ad
   assert.equal(net.value, 220);
   assert.equal(net.source, "Massive");
   assert.equal(net.observation.freshness, "daily");
-  assert.equal(net.comparison, "Regular-session bar closes");
+  assert.equal(net.comparison, "Regular-session closes");
   assert.ok(Math.abs(net.change - 10) < 1e-10);
+  const ant = market.quotes.find(quote => quote.id === "ANT");
+  assert.equal(ant.value, 35);
+  assert.equal(ant.observation.observedAt, now - 60_000);
+  assert.equal(ant.sessionDate, "2026-12-24");
+  assert.deepEqual(ant.comparisonWindow, net.comparisonWindow);
+  assert.ok(Math.abs(ant.change - 20) < 1e-10);
+  const msft = market.quotes.find(quote => quote.id === "MSFT");
+  assert.equal(msft.value, 102);
+  assert.equal(msft.change, null);
   const history = await (await request("/api/history?id=NET&range=1D")).json();
   assert.equal(history.kind, "candles");
   assert.deepEqual(history.points, [{ at: barAt, value: 220 }]);
   assert.deepEqual(history.candles, [{ at: barAt, open: 210, high: 225, low: 209, close: 220, volume: 450 }]);
   assert.equal(history.adjustedForSplits, true);
+});
+
+test("listed-stock fallbacks publish provenance without presenting their moves as session returns", async t => {
+  t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 503 }));
+  const market = await (await request("/api/market-data")).json();
+  const net = market.quotes.find(quote => quote.id === "NET");
+  assert.equal(net.value, 396.92);
+  assert.equal(net.change, null);
+  assert.equal(net.comparison, "Regular-session closes");
+  assert.equal(net.referenceChange.comparison, "Reported regular-session close");
+  assert.ok(Math.abs(net.referenceChange.value - 0.39203783797456815) < 1e-10);
 });

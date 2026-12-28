@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { cloudflarePublishedClose, publishedCloseSource } from "../market/published-equity-close.js";
+import { equityChangeUnavailable, sessionCloseComparison, withSessionComparison } from "../market/equity-comparison.js";
 import { queryCompanyValuations } from "../market/company-valuations.js";
 import { instruments, liveSources, tendies } from "../market/instruments.js";
 import { SearchIcon, TickerSearch } from "./TickerSearch.js";
@@ -38,6 +39,7 @@ type Quote = {
   id: string; name: string; group: string; unit: string;
   value: number | null; change: number | null; changeUnit: string; comparison: string;
   comparisonWindow?: { from: number; to: number } | null;
+  referenceChange?: { value: number; comparison: string; window: { from: number; to: number } | null };
   sessionDate?: string;
   points: { at: number; value: number }[];
   observation: { source: string; observedAt: number | null; freshness: string; isStale: boolean; retrievedAt?: number | null } | null;
@@ -47,7 +49,7 @@ type Quote = {
   market?: Market;
 };
 type LiveQuote = Pick<Quote, "id" | "state" | "source"> & Partial<Pick<Quote,
-  "value" | "change" | "changeUnit" | "comparison" | "comparisonWindow" | "sessionDate" |
+  "value" | "change" | "changeUnit" | "comparison" | "comparisonWindow" | "referenceChange" | "sessionDate" |
   "points" | "observation" | "market" | "sourceUrl">>;
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const tokenPrice = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 6 });
@@ -74,7 +76,8 @@ function observationLabel(quote: Quote, compact = false) {
   if (!observed) return null;
   const formatDate = compact ? shortDate.format : date.format;
   if (observed.observedAt !== null) {
-    const day = formatDate(quote.sessionDate ? Date.parse(quote.sessionDate) : observed.observedAt);
+    const day = formatDate(observed.freshness === "daily" && quote.sessionDate ?
+      Date.parse(quote.sessionDate) : observed.observedAt);
     if (observed.freshness === "daily") return compact ? day : "As of " + day;
     return (compact ? "" : "Observed ") + day + " · " + time(observed.observedAt) + " UTC";
   }
@@ -101,7 +104,7 @@ function Change({ quote }: { quote: Quote }) {
   if (change === null) {
     const reason = quote.disclosure
       ? "No trading-session change for a private valuation"
-      : "Comparison observation unavailable";
+      : quote.group === "equity" ? equityChangeUnavailable : "Comparison observation unavailable";
     return <abbr className="missing-comparison" title={reason} aria-label={reason}>—</abbr>;
   }
   if (change === 0) return <span className="muted">{changeUnit === "bp" ? "0 bp" : "0.00%"}</span>;
@@ -114,9 +117,9 @@ function Change({ quote }: { quote: Quote }) {
 function WatchlistChange({ quote }: { quote: Quote }) {
   if (quote.change === null) return <Change quote={quote}/>;
   const end = quote.comparisonWindow?.to ?? quote.observation?.observedAt;
-  const dated = end != null && (quote.observation?.isStale || Date.now() - end > 86_400_000);
-  const kind = quote.source === "Chainlink equity reference" ? "Ref" :
-    quote.observation?.freshness === "daily" ? "Close" : null;
+  const isSessionClose = quote.comparison === sessionCloseComparison;
+  const dated = end != null && (isSessionClose || quote.observation?.isStale || Date.now() - end > 86_400_000);
+  const kind = isSessionClose ? "Close" : null;
   const tooltip = [quote.comparison, end != null ? dateStamp(end) : null,
     quote.sessionDate && "Session " + quote.sessionDate, quote.source].filter(Boolean).join(" · ");
   return <span title={tooltip}>
@@ -615,13 +618,16 @@ function App() {
   const [pricing, setPricing] = useState(privatePricing);
   const [live, setLive] = useState<LiveQuote[] | null>(null);
   const quotes = [...instruments, tendies, ...privateCompanies].map<Quote>(item => {
-    const result = live?.find(entry => entry.id === item.id) ?? (item.id === "NET" ? cloudflarePublishedClose() : undefined);
+    const result = live?.find(entry => entry.id === item.id) ?? (item.id === "NET" ? withSessionComparison(cloudflarePublishedClose()) : undefined);
     const source = result?.source ?? providers[item.id];
     return { ...item, shareMark: pricing.sharePrices.find(mark => mark.companyId === item.id), value: null, change: null, changeUnit: item.unit === "%" ? "bp" : "%",
       comparison: "", observation: null, points: [], source,
       state: source ? (live ? "unavailable" : "loading") : "unconnected", ...result };
   });
   const quote = quotes.find(item => item.id === instrument)!;
+  const detailQuote = quote.change === null && quote.referenceChange ? {
+    ...quote, change: quote.referenceChange.value, comparison: quote.referenceChange.comparison,
+  } : quote;
   const disclosure = quote.disclosure;
   const shareMark = quote.shareMark;
 
@@ -652,7 +658,7 @@ function App() {
             if (entry.state === "unavailable" && last?.observation) {
               return { ...last, observation: { ...last.observation, isStale: true } };
             }
-            if (entry.change === null && last?.change != null && entry.observation &&
+            if (entry.comparison !== sessionCloseComparison && entry.change === null && last?.change != null && entry.observation &&
                 last.observation?.observedAt === entry.observation.observedAt && last.value === entry.value &&
                 last.source === entry.source && last.comparison === entry.comparison) {
               return { ...entry, change: last.change, comparisonWindow: last.comparisonWindow, points: last.points };
@@ -825,12 +831,11 @@ function App() {
               Price and chart feed unavailable.
             </p> : <>
             <div className="quote"><strong>{value(quote)}</strong>{quote.unit !== "%" && <span>{quote.unit}</span>}
-              {quote.value !== null && <span className="quote-change"><Change quote={quote}/>
-                {quote.change !== null && quote.comparison && <small>{quote.comparison}</small>}</span>}
+              {quote.value !== null && detailQuote.change !== null && <span className="quote-change"><Change quote={detailQuote}/>
+                {detailQuote.comparison && <small>{detailQuote.comparison}</small>}</span>}
             </div>
             <p className="quote-meta">
               {quoteMetadata(quote)}
-              {quote.value !== null && quote.change === null && " · Comparison unavailable"}
             </p>
             {listedSymbols[quote.id] && quote.source !== "Massive"
               ? <ListedChart quote={quote} symbol={listedSymbols[quote.id]} dark={dark}/>

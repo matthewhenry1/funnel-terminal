@@ -15,6 +15,7 @@ export function TickerSearch({ instruments, onSelect, onClose }: {
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const list = useRef<HTMLUListElement>(null);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const term = query.trim().toLowerCase();
@@ -23,11 +24,30 @@ export function TickerSearch({ instruments, onSelect, onClose }: {
   const selected = results[active];
 
   useEffect(() => {
-    dialog.current?.showModal();
+    const modal = dialog.current;
+    if (!modal) return;
+    const viewport = window.visualViewport;
+    const size = () => {
+      modal.style.setProperty("--search-viewport-height", viewport ? viewport.height + "px" : "100dvh");
+      modal.style.setProperty("--search-viewport-top", (viewport?.offsetTop ?? 0) + "px");
+    };
+    size();
+    modal.showModal();
+    viewport?.addEventListener("resize", size);
+    viewport?.addEventListener("scroll", size);
+    return () => {
+      viewport?.removeEventListener("resize", size);
+      viewport?.removeEventListener("scroll", size);
+    };
   }, []);
 
   useEffect(() => {
-    if (selected) document.getElementById("search-result-" + selected.id)?.scrollIntoView({ block: "nearest" });
+    const row = selected && document.getElementById("search-result-" + selected.id);
+    if (!row || !list.current) return;
+    const bounds = list.current.getBoundingClientRect();
+    const option = row.getBoundingClientRect();
+    if (option.bottom > bounds.bottom) list.current.scrollTop += option.bottom - bounds.bottom;
+    else if (option.top < bounds.top) list.current.scrollTop += option.top - bounds.top;
   }, [selected?.id]);
 
   function choose(id: string) {
@@ -55,9 +75,13 @@ export function TickerSearch({ instruments, onSelect, onClose }: {
               choose(selected.id);
             }
           }}/>
-        <button type="button" onClick={onClose} aria-label="Close ticker search"><kbd>Esc</kbd></button>
+        <button type="button" onClick={onClose} aria-label="Close ticker search">
+          <kbd>Esc</kbd>
+          <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5"
+            strokeLinecap="round" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg>
+        </button>
       </div>
-      <ul id="ticker-results" role="listbox" aria-label="Instruments">
+      <ul id="ticker-results" ref={list} role="listbox" aria-label="Instruments">
         {results.map((item, index) => <li key={item.id} role="option" aria-selected={index === active}
           id={"search-result-" + item.id} onMouseMove={() => setActive(index)}
           onMouseDown={event => event.preventDefault()} onClick={() => choose(item.id)}>

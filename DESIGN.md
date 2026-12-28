@@ -36,7 +36,7 @@ Check composited surfaces at 4.5:1 for small text and 3:1 for meaningful graphic
 
 On wider desktops, Movers shows the largest gain and loss among tracked non-stale percentage changes measured against each instrument’s previous oracle update. Each ticker opens its chart.
 
-The watchlist's seven-day charts use weekly history from the same endpoint as the instrument detail. Keep the horizontal scale fixed, leave gaps at the ends of the observed interval and show a dash when there is insufficient coverage. The tooltip identifies the source, unit and observed dates.
+The watchlist lists the selected type and sort order directly in the two dropdowns. Listed-stock Change uses completed regular-session closes and shows a dash if those closes are unavailable. The watchlist's seven-day charts use weekly history from the same endpoint as the instrument detail. Keep the horizontal scale fixed, leave gaps at the ends of the observed interval and show a dash when there is insufficient coverage. The tooltip identifies the source, unit and observed dates.
 
 The MVP desktop layout puts the market strip directly below the header, with Watchlist on the left, the selected instrument in the center, and Wire on the right. Keep the three columns visible within the desktop viewport. Let each panel scroll when its content exceeds the available height. Give the chart room to grow on taller displays while keeping the market strip to one row.
 

@@ -81,11 +81,10 @@ export function Wire({ official }: { official: OfficialWire | null }) {
           setChannel(id);
         }}>{label}</button>)}
     </div>
-    {channel === "world" && (!discovery || discovery === "unavailable") && <p className="wire-discovery-status" role="status">
-      {discovery === "unavailable" ? "AP and Reuters discovery is temporarily unavailable." : "Checking AP and Reuters headlines…"}
-    </p>}
     <Headlines key={channel + ":" + activePublisher} posts={visiblePosts}
-      empty={!official ? "Loading headlines…" : unavailable ? "Headlines are temporarily unavailable." : "No recent headlines."}/>
+      empty={!official || (channel === "world" && discovery === null) ? "Loading headlines…" :
+        unavailable && (channel !== "world" || discovery === "unavailable") ?
+          "Headlines are temporarily unavailable." : "No recent headlines."}/>
   </section>;
 }
 
