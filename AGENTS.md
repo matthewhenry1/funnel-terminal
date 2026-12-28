@@ -1,6 +1,8 @@
 # Project instructions
 
-Read [PLAN.md](docs/PLAN.md) before starting work. It defines MVP scope, delivery order and acceptance criteria. Keep implementation paused until the plan is reviewed. Update the plan when scope changes. Supporting references live in [docs/](docs/).
+Read [PLAN.md](docs/PLAN.md) before starting work. It defines MVP scope, delivery order and acceptance criteria. Update the plan when scope changes. Supporting references live in [docs/](docs/).
+
+We are rapid prototyping. Run the same application and expose the same prototype features locally and on the hosted domain. Do not hide prototype features behind build-mode checks, production-only flags or a separate hosted approval step. Label simulated data and behavior in the interface. When deployment is requested, run the applicable checks, deploy to the configured Cloudflare Worker and verify the hosted result.
 
 **What is happening in financial markets right now, and what information might explain it?**
 
@@ -30,7 +32,7 @@ Combine Bloomberg’s information density with Apple’s restraint. Draw from Ap
 3. **Alpha** covers Robinhood Chain only and incorporates Discover. Provide Accumulating, New, Trending and Wallets views. Use the [Alpha plan](ALPHA-PLAN.md) for index coverage, wallet qualification, candidate rules and evaluation.
 4. **Wire** continuously presents headlines chronologically. Filter by Global, Markets, Geopolitics or Crypto. Link each headline to its original publication and related instruments to Markets. No generated summaries.
 
-Keep other research interactions contextual. The Trade tab is a separate post-MVP workspace. Its first walkthrough is local paper trading for one Robinhood Chain stock-token pair. Follow the review gates in the [Trade plan](docs/TRADE-PLAN.md).
+Keep other research interactions contextual. Trade is a prototype workspace. Its first walkthrough uses simulated trading for one Robinhood Chain stock-token pair with a browser-local ledger. See the [Trade plan](docs/TRADE-PLAN.md).
 
 ## Market universe
 

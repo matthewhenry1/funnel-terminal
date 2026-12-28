@@ -25,7 +25,7 @@ const short = (id: string) => id.slice(0, 8) + "…" + id.slice(-4);
 export function Alpha() {
   const [tab, setTab] = useState<Tab>("New");
   const [liveTab, setLiveTab] = useState<"Activity" | "New">("Activity");
-  const demo = import.meta.env.DEV && new URLSearchParams(window.location.search).get("alphaPreview") === "1";
+  const demo = new URLSearchParams(window.location.search).get("alphaPreview") === "1";
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [page, setPage] = useState<string | null>(null);

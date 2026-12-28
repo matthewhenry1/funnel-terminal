@@ -2,7 +2,7 @@
 
 **First release** — Add a **Trade** tab beside Markets and Alpha for a paper buy and sell of one Robinhood Stock Token on Robinhood Chain. The first candidate is the issuer-listed NVIDIA token against USDG on chain `4663`. Use a deterministic fixture for the first walkthrough, then verify both contracts and measure real routes at the same size. The walkthrough uses 100 USDG as a test amount and labels it in USDG. Solana is v2. [Robinhood network configuration](https://docs.robinhood.com/chain/connecting/) · [Token contracts](https://docs.robinhood.com/chain/contracts/)
 
-Trade is a post-MVP destination for the operator. Use a separate execution service for browser and agent calls. Terminal’s existing `/mcp` serves research. The first browser walkthrough runs locally with simulated balances and trades. Treat hosted paper access and every live capability as separate release decisions.
+Trade is a post-MVP destination for the operator. Use a separate execution service for browser and agent calls when the shared paper service is ready. Terminal’s existing `/mcp` serves research. The hosted prototype and development build run the walkthrough with simulated balances and trades stored in each browser. Treat a hosted account ledger and every live capability as separate release decisions.
 
 ## Trade tab
 
@@ -29,7 +29,7 @@ The first walkthrough is **preview 100 USDG → place paper buy → preview sale
 
 Review the Trade walkthrough before connecting providers. For step 2, record 0x’s RWA access approval, rate limits and exact pair coverage. Its indicative price endpoint supplies paper observations. A later live pilot requires a firm quote for the specific taker. Track whether a paper fill used a synthetic fixture or a captured observation. Record assumptions and fees once, including when the route already reflects a fee. [0x RWA guide](https://docs.0x.org/rwa/rwa/guides/quickstart) · [0x supported chains](https://docs.0x.org/docs/introduction/supported-chains) · [Robinhood asset metadata](https://docs.robinhood.com/chain/stock-token-apis/)
 
-The development build exposes the first paper walkthrough. Its regular fixture buys 0.70091936 NVDA with 100 USDG, then sells the full position for 99.073231 USDG. The final simulated cash balance is 999.073231 USDG and both network fees are accounted for in the ETH balance. Use the fixture controls to test an expired preview or a missing exit. The production bundle excludes the fixture workspace.
+The paper walkthrough is available on the hosted Terminal and in development. Its regular fixture buys 0.70091936 NVDA with 100 USDG, then sells the full position for 99.073231 USDG. The final simulated cash balance is 999.073231 USDG and both network fees are accounted for in the ETH balance. Use the fixture controls to test an expired preview or a missing exit.
 
 ## Reconcile the first full lifecycle
 
