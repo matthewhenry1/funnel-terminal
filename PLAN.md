@@ -35,7 +35,7 @@ Design one coherent market session using clearly marked synthetic data. Show the
 
 Use Apple Stocks, Apple Weather, macOS Control Center and Linear as references. Keep Bloomberg-like density with restrained typography, tabular figures, monochrome backgrounds, minimal borders and thin chart lines. Reserve Liquid Glass for navigation and overlays. Use signs alongside restrained red and green. Avoid oversized cards and excessive gradients. The proposed frontend is React, TypeScript and Vite with Kumo primitives where useful.
 
-The Overview uses subtle glass on the market ribbon, navigation and overlays, with shallow gutters between opaque data surfaces. Keep all five ribbon markets visible on phones. The watchlist uses neutral selections and sparklines so signed price changes carry the directional color. Retain source, unit and freshness labels. Use brief transitions and honor reduced-motion and reduced-transparency preferences.
+The Overview uses glass on the toolbar, ribbon, selected controls and overlays, translucent side panels and an opaque chart. On desktop, drag either divider or use arrow keys to resize, and activate it to collapse or restore its panel. Remember widths and visibility locally. Keep all five ribbon markets visible on phones. The watchlist uses neutral selections and sparklines so signed price changes carry the directional color. Retain source, unit and freshness labels. Use brief transitions and honor reduced-motion and reduced-transparency preferences.
 
 ## Coverage
 

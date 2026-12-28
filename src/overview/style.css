@@ -1,30 +1,31 @@
 :root {
   color-scheme: light dark;
-  --bg: light-dark(#efefed, #0f0f0f);
-  --section: light-dark(#f8f8f7, #191919);
-  --panel: light-dark(#ffffff, #151515);
-  --ink: light-dark(#191a1c, #f4f3ef);
-  --muted: light-dark(#5e5e5c, #aaa9a6);
-  --border: light-dark(#e0e0dc, #2a2a29);
-  --soft: light-dark(#eeeeeb, #232322);
-  --selected: light-dark(#e9e9e6, #292928);
-  --glass: light-dark(rgb(248 248 246 / .80), rgb(25 25 24 / .82));
-  --glass-strong: light-dark(rgb(251 251 249 / .93), rgb(28 28 27 / .94));
-  --glass-solid: light-dark(#f6f6f4, #1c1c1b);
-  --glass-ring: light-dark(#19191921, #f4f3ef22);
-  --rim: light-dark(#fffffff0, #f4f3ef0d);
-  --glass-sheen: linear-gradient(180deg, light-dark(#ffffff60, #ffffff06), transparent 36px);
-  --glass-shadow: 0 0 0 1px var(--glass-ring), inset 0 1px var(--rim),
-    0 8px 24px -12px light-dark(#28304766, #000d);
-  --surface-shadow: 0 0 0 1px light-dark(#1c1c1c12, #ffffff0d);
-  --surface-gap: 7px;
-  --surface-radius: 11px;
+  --bg: light-dark(#e6e9ef, #040507);
+  --section: light-dark(#f7f9fc, #191b1f);
+  --panel: light-dark(#fff, #0b0c0e);
+  --ink: light-dark(#14161a, #f6f7fa);
+  --muted: light-dark(#565c65, #adb2ba);
+  --border: light-dark(#171d281b, #ecf3ff1a);
+  --soft: light-dark(#e9edf3, #24272c);
+  --selected: light-dark(#fff, #32353a);
+  --glass: light-dark(#ffffff99, #191b20a8);
+  --glass-strong: light-dark(#fafbfee8, #1d1f23ed);
+  --glass-solid: light-dark(#f6f8fb, #1b1d21);
+  --glass-ring: light-dark(#141e301a, #ffffff21);
+  --rim: light-dark(white, #ffffff32);
+  --glass-sheen: linear-gradient(170deg, light-dark(#ffffffb0, #ffffff11), transparent 48%, light-dark(#ffffff38, #ffffff04));
+  --lens: inset 0 1px var(--rim), inset 0 0 0 1px light-dark(#ffffffaa, #ffffff12),
+    inset 0 -1px 2px light-dark(#1623390d, #ffffff08), 0 2px 5px #0002;
+  --glass-shadow: var(--lens), 0 6px 20px -8px light-dark(#25355230, #0009);
+  --surface-shadow: inset 0 1px light-dark(#fffd, #ffffff12), inset 0 0 0 1px light-dark(#1324410c, #ffffff09);
+  --surface-gap: 9px;
+  --surface-radius: 15px;
   --accent: light-dark(#245bc2, #9bbcff);
   --accent-soft: light-dark(#f0f2f7, #252932);
   --up: light-dark(#08754e, #63d6a1);
   --down: light-dark(#b73338, #ff8985);
-  --chart-grid: light-dark(#eeeeeb, #252525);
-  --chart-ink: light-dark(#303234, #e4e3de);
+  --chart-grid: light-dark(#edf0f4, #202226);
+  --chart-ink: light-dark(#303234, #e7e9ed);
   --frame-inset: clamp(8px, 1.2vw, 20px);
   --gutter: clamp(14px, 2vw, 28px);
   font: 13px/1.45 "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -62,22 +63,24 @@ small { color: var(--muted); font-size: 11px; }
 
 .bar {
   position: sticky;
-  top: 0;
+  top: 6px;
   z-index: 4;
   background: var(--glass-solid);
-  border-bottom: 1px solid var(--border);
-  box-shadow: inset 0 1px var(--rim), 0 4px 16px -12px light-dark(#0006, #000a);
+  margin: 8px auto 0;
+  width: min(calc(100% - 2 * var(--frame-inset)), calc(1880px - 2 * var(--frame-inset)));
+  border-radius: 24px;
+  box-shadow: var(--glass-shadow);
 }
 .bar-inner {
   max-width: 1880px;
   margin-inline: auto;
-  padding-inline: var(--frame-inset);
+  padding-inline: 17px 9px;
   display: grid;
   grid-template-columns: 1fr minmax(180px, 300px) 1fr;
   align-items: center;
   gap: 20px;
   min-height: 56px;
-  padding-block: 5px;
+  padding-block: 2px;
 }
 .bar h1 {
   justify-self: start;
@@ -161,9 +164,9 @@ small { color: var(--muted); font-size: 11px; }
   width: 100%;
   height: 36px;
   border: 1px solid var(--glass-ring);
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--panel) 72%, transparent);
-  box-shadow: inset 0 1px 3px light-dark(#0000000c, #0005);
+  border-radius: 20px;
+  background: light-dark(#ffffff88, #0004);
+  box-shadow: inset 0 1px 4px #0002, 0 1px light-dark(#fffa, #ffffff0f);
   padding: 0 7px 0 12px;
   color: var(--ink);
   text-align: left;
@@ -343,7 +346,7 @@ main {
   min-height: 68px;
   padding: 5px clamp(8px, 1.2vw, 18px);
   border: 0;
-  border-radius: 8px;
+  border-radius: 11px;
   background: transparent;
   text-align: left;
 }
@@ -358,9 +361,9 @@ main {
 .macro button[aria-pressed="true"] + button::before { visibility: hidden; }
 .macro button:focus-visible { outline-offset: -3px; }
 .macro button[aria-pressed="true"], .navigation-rail a[aria-current] {
-  background: var(--selected);
+  background: var(--glass-sheen), var(--selected);
   color: var(--ink);
-  box-shadow: inset 0 1px var(--rim);
+  box-shadow: var(--lens);
 }
 .macro button[aria-pressed="true"] .macro-label { color: var(--ink); }
 .macro-label, .macro-meta { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
@@ -469,20 +472,22 @@ main {
   align-items: center;
   gap: 2px;
   padding: 3px;
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--soft) 50%, transparent);
+  border-radius: 20px;
+  box-shadow: inset 0 1px 3px #0002, 0 1px light-dark(#fffa, #ffffff0d);
+  background: light-dark(#111b320d, #ffffff0a);
 }
 .chart-ranges { justify-content: end; margin-inline-start: auto; }
 .chart-ranges button {
   border: 0;
-  border-radius: 6px;
+  border-radius: 18px;
   background: transparent;
   color: var(--muted);
   font-size: 11px;
   padding: 6px 8px;
 }
 .chart-ranges button[aria-pressed="true"], .wire-channels button[aria-pressed="true"] {
-  background: var(--selected);
+  background: var(--glass-sheen), var(--selected);
+  box-shadow: var(--lens);
   color: var(--ink);
 }
 .chart-single { padding-block: 12px; border-top: 1px solid var(--border); }
@@ -710,13 +715,52 @@ tbody small { display: block; font-weight: 400; }
 .trend-slot svg { display: block; max-width: 100%; }
 .trend-slot .trace { stroke-linecap: round; stroke-linejoin: round; }
 
+.panel-handle { display: none; }
 @media (min-width: 1100px) {
+  .dashboard[data-watch-closed="true"] { --left: 0px; --left-gap: 25px; }
+  .dashboard[data-wire-closed="true"] { --right: 0px; --right-gap: 25px; }
+  .dashboard[data-watch-closed="true"] .watchlist,
+  .dashboard[data-wire-closed="true"] .sidebar { display: none; }
+  .panel-handle {
+    display: grid;
+    place-items: center;
+    align-self: center;
+    justify-self: center;
+    z-index: 1;
+    width: 15px;
+    height: 80px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    touch-action: none;
+    cursor: col-resize;
+  }
+  .handle-watchlist { grid-area: left; }
+  .handle-wire { grid-area: right; }
+  .panel-handle:active { cursor: col-resize; }
+  .panel-handle[aria-expanded="true"] svg { display: none; }
+  .panel-handle[aria-expanded="true"]::before {
+    content: "";
+    width: 3px;
+    height: 38px;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--muted) 50%, transparent);
+  }
+  .panel-handle[aria-expanded="true"]:hover::before { background: var(--ink); }
+  .panel-handle[aria-expanded="false"] {
+    width: 19px;
+    height: 54px;
+    background: var(--glass-solid);
+    box-shadow: var(--lens);
+    cursor: pointer;
+    border-radius: 12px;
+  }
   #root {
     display: grid;
     grid-template-rows: auto minmax(0, 1fr);
     height: 100dvh;
   }
-  .bar-inner { min-height: 54px; }
+  .bar-inner { min-height: 48px; }
   .workspace { width: 100%; min-height: 0; padding-block: var(--surface-gap) 12px; }
   main {
     display: grid;
@@ -739,15 +783,20 @@ tbody small { display: block; font-weight: 400; }
   .macro-time-wide { display: none; }
   .macro-time-short { display: inline; grid-area: date; justify-self: end; }
   .dashboard {
-    grid-template-columns: clamp(248px, 21vw, 328px) minmax(0, 1fr) clamp(260px, 24vw, 372px);
+    --left: clamp(248px, var(--watchlist-width, min(21vw, 328px)), min(27vw, 460px));
+    --right: clamp(260px, var(--wire-width, min(24vw, 372px)), min(30vw, 520px));
+    --left-gap: var(--surface-gap);
+    --right-gap: var(--surface-gap);
+    column-gap: 0;
+    grid-template-columns: var(--left) var(--left-gap) minmax(0, 1fr) var(--right-gap) var(--right);
     grid-template-rows: minmax(0, 1fr);
-    grid-template-areas: "watchlist chart context";
+    grid-template-areas: "watchlist left chart right context";
     align-items: stretch;
     min-height: 0;
   }
   .watchlist-below .dashboard {
-    grid-template-columns: minmax(0, 1fr) clamp(260px, 24vw, 372px);
-    grid-template-areas: "market context";
+    grid-template-columns: minmax(0, 1fr) var(--right-gap) var(--right);
+    grid-template-areas: "market right context";
   }
   .watchlist-below .market-stack {
     display: block;
@@ -797,7 +846,10 @@ tbody small { display: block; font-weight: 400; }
   .wire { display: flex; flex-direction: column; height: 100%; }
   .wire article { padding-block: 9px; }
 }
-@media (min-width: 1640px) {
+@media (min-width: 1100px) {
+  .watchlist { container-type: inline-size; }
+}
+@container (min-width: 324px) {
   .watchlist .trend { display: table-cell; }
   .watchlist th:first-child { width: 38%; }
   .watchlist th:nth-child(2) { width: 27%; }
@@ -946,7 +998,7 @@ tbody small { display: block; font-weight: 400; }
 .wire-channels button {
   padding: 5px 9px;
   border: 0;
-  border-radius: 7px;
+  border-radius: 18px;
   background: transparent;
   color: var(--muted);
   font-size: 12px;
@@ -1058,7 +1110,7 @@ tbody small { display: block; font-weight: 400; }
 .external-chart[data-ready="false"] { visibility: hidden; }
 
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
-  @media (prefers-reduced-transparency: no-preference) {
+  @media not all and (prefers-reduced-transparency: reduce) {
     :is(.bar, .navigation-rail, .search-dialog, .macro,
         .chart-source dl, .watch-move-options, .wire-update button, .chart-inspection[data-inspecting="true"]) {
       -webkit-backdrop-filter: blur(18px) saturate(145%);
@@ -1066,12 +1118,19 @@ tbody small { display: block; font-weight: 400; }
       background: var(--glass-sheen), var(--glass-strong);
     }
     :is(.bar, .navigation-rail, .macro) { background-color: var(--glass); }
-    .bar { background-image: none; }
+    body {
+      background: radial-gradient(ellipse 65% 480px at 17% -110px, light-dark(#fff, #454b54), transparent),
+        radial-gradient(ellipse 48% 540px at 100% 16%, light-dark(#cdd6e3, #21252b), transparent);
+    }
+    .watchlist, .sidebar {
+      background: linear-gradient(180deg, light-dark(#ffffff80, #ffffff05), transparent 180px),
+        color-mix(in srgb, var(--section) 81%, transparent);
+    }
   }
 }
 
 @supports (appearance: base-select) and selector(::picker(select)) {
-  @media (prefers-reduced-transparency: no-preference) {
+  @media not all and (prefers-reduced-transparency: reduce) {
     .section-head select::picker(select) {
       background: var(--glass-sheen), var(--glass-strong);
       backdrop-filter: blur(18px) saturate(145%);

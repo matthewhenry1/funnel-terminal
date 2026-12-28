@@ -1,3 +1,4 @@
+import { usePanel } from "./PanelHandle.js";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -548,10 +549,10 @@ function ListedChart({ quote, symbol, dark, benchmark }: { quote: Quote; symbol:
     width: "100%", height: "100%", locale: "en", chartOnly: true, noTimeScale: false,
     isTransparent: true, hideDateRanges: true, chartType: "line",
     colorTheme: dark ? "dark" : "light",
-    backgroundColor: dark ? "#141516" : "#ffffff",
-    lineColor: dark ? "#e4e3de" : "#303234",
+    backgroundColor: dark ? "#0b0c0e" : "#ffffff",
+    lineColor: dark ? "#e7e9ed" : "#303234",
     fontColor: dark ? "#a4a6a8" : "#606366",
-    gridLineColor: dark ? "#262729" : "#ededeb",
+    gridLineColor: dark ? "#202226" : "#ededeb",
   };
   if (reference) return <Chart quote={quote} showListedHistory={() => setReference(false)}/>;
   const reportedClose = quote.source === publishedCloseSource;
@@ -695,6 +696,8 @@ function App() {
   const [systemDark, setSystemDark] = useState(() => matchMedia("(prefers-color-scheme: dark)").matches);
   const dark = theme === "dark" || (theme === "system" && systemDark);
   const [searchOpen, setSearchOpen] = useState(false);
+  const watch = usePanel("watchlist");
+  const wire = usePanel("wire");
   const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem("terminal-watchlist-layout") !== "below");
   const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl ";
   const [pricing, setPricing] = useState(privatePricing);
@@ -902,7 +905,10 @@ function App() {
             </button>;
           })}
         </section>
-        <div className="dashboard">
+        <div className="dashboard" style={{ ...watch.style, ...wire.style }}
+          data-watch-closed={sidebarOpen && watch.closed} data-wire-closed={wire.closed}>
+          {sidebarOpen && watch.handle}
+          {wire.handle}
           <div className="market-stack">
           <section key={quote.id} className="panel instrument" aria-labelledby="instrument-name"
             data-instrument={quote.id} tabIndex={0}>
