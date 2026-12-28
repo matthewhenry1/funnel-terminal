@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { treasuryQuotes } from "../src/market/treasury.js";
 import { oilQuotes } from "../src/market/macro.js";
 import { parseFedCalendar, parseFedMeetings, parseReleaseCalendar } from "../src/market/macro-releases.js";
-import { parseBlsFacts, reconcileEconomicFacts } from "../src/market/macro-facts.js";
+import { parseBlsFacts, queryPublisherFacts, reconcileEconomicFacts } from "../src/market/macro-facts.js";
 import { createQueries } from "../src/mcp/queries.js";
 import { overview as overviewSchema } from "../src/mcp/contracts.js";
 
@@ -26,14 +26,19 @@ test("one Treasury fetch supplies the tenors and date-matched spreads", async t 
   assert.equal(get("US10Y3M").change, 1);
 });
 
-test("Brent rejects WTI data without a cross-series fallback", async t => {
+test("Brent rejects WTI data and can use only its matching mirror", async t => {
   const fetch = t.mock.method(globalThis, "fetch", async url => {
-    assert.equal(url.searchParams.get("id"), "DCOILBRENTEU");
-    return new Response("observation_date,DCOILWTICO\n2026-12-22,86.64");
+    if (url instanceof URL) {
+      assert.equal(url.searchParams.get("id"), "DCOILBRENTEU");
+      return new Response("observation_date,DCOILWTICO\n2026-12-22,86.64");
+    }
+    assert.match(url, /\/brent-daily\.csv$/);
+    return new Response("Date,Price\n2026-12-22,93.05");
   });
   const [result] = await oilQuotes(["BRENT"]);
-  assert.equal(result.state, "unavailable");
-  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(result.value, 93.05);
+  assert.match(result.source, /DataHub$/);
+  assert.equal(fetch.mock.callCount(), 2);
 });
 
 test("calendar handles DST, unfolded BEA names, cancellations and tentative Fed dates", () => {
@@ -79,4 +84,24 @@ test("MCP overview includes the allowed daily macro quotes and shared release co
   const data = overviewSchema.parse(await query.overview({ trackedIds: [] }));
   assert.equal(data.quotes.find(item => item.id === "US10Y2Y").value, 19);
   assert.deepEqual(data.releases, releases);
+});
+
+test("publisher fallback keeps CPI's monthly basis and extracts the published policy range", async t => {
+  const now = Date.UTC(2026, 11, 27);
+  const at = Date.UTC(2026, 11, 10);
+  const wire = { items: [
+    { id: "bls:cpi_12102026", title: "CPI for all items decreases 0.1% in November; gasoline falls",
+      sourceUrl: "https://www.bls.gov/news.release/archives/cpi_12102026.htm", source: "BLS", publishedAt: at },
+    { id: "fed:monetary20261209a", title: "Federal Reserve issues FOMC statement",
+      sourceUrl: "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261209a.htm", source: "Federal Reserve", publishedAt: at - 86_400_000 },
+    { id: "bea:personal-income-and-outlays-november-2026", title: "Personal Income and Outlays, November 2026",
+      sourceUrl: "https://www.bea.gov/news/2026/personal-income-and-outlays-november-2026", source: "BEA", publishedAt: at },
+  ] };
+  t.mock.method(globalThis, "fetch", async url => new Response(url.includes("federalreserve")
+    ? "<p>The Committee decided to raise the target range for the federal funds rate by 1/4 percentage point to 4 to 4-1/4 percent.</p>"
+    : "<p>From the preceding month, the PCE price index increased 0.1 percent. Excluding food and energy, the PCE price index increased 0.2 percent.</p>"));
+  const facts = await queryPublisherFacts(wire, now, []);
+  assert.deepEqual(facts.map(({ id, value, upper }) => [id, value, upper]),
+    [["cpi-mom", -0.1, undefined], ["pce", 0.2, undefined], ["fed-target", 4, 4.25]]);
+  assert.equal(facts[0].publishedAt, at);
 });

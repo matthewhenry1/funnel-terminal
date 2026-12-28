@@ -123,7 +123,108 @@ export function reconcileEconomicFacts(previous = [], next, now) {
     .map(item => ({ ...item, retained: true }))];
 }
 
-export async function queryEconomicFacts(previous, now) {
+export async function queryEconomicFacts(previous, now, readWire) {
   const results = await Promise.allSettled([blsFacts(now), gdpFacts(now), pceFacts(now), targetRange(now)]);
-  return reconcileEconomicFacts(previous, results.flatMap(result => result.status === "fulfilled" ? result.value : []), now);
+  const primary = results.flatMap(result => result.status === "fulfilled" ? result.value : []);
+  const coverage = new Set(primary.map(item => item.id));
+  const fallback = coverage.size < 6 && readWire
+    ? await readWire().then(wire => queryPublisherFacts(wire, now, primary)).catch(() => []) : [];
+  return reconcileEconomicFacts(previous, [...primary, ...fallback], now);
+}
+
+function releasePeriod(item) {
+  if (!Number.isFinite(item.publishedAt)) return null;
+  const month = /\b(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\b/i.exec(item.title);
+  if (!month) return null;
+  const index = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+    .indexOf(month[0].slice(0, 3).toLowerCase());
+  const published = new Date(item.publishedAt);
+  const explicitYear = /\b20\d{2}\b/.exec(item.title);
+  const year = explicitYear ? Number(explicitYear[0]) : published.getUTCFullYear() - Number(index > published.getUTCMonth());
+  return new Date(Date.UTC(year, index, 1)).toISOString().slice(0, 10);
+}
+
+function reportedFact(item, id, name, period, value, now, other = {}) {
+  return fact({ id, name, unit: "%", cadence: "monthly", source: item.source, sourceUrl: item.sourceUrl,
+    publishedAt: item.publishedAt, ...other }, period, value, now);
+}
+
+export function factsFromWire(items, now) {
+  const result = [];
+  for (const item of items) {
+    if (!(item.publishedAt > 0 && item.publishedAt <= now)) continue;
+    const period = releasePeriod(item);
+    if (item.id.startsWith("bls:empsit_") && period) {
+      const payrolls = /\bpayroll employment\s*\(([+\-−]?\d[\d,]*)\)/i.exec(item.title);
+      const unemployment = /\b(?:jobless|unemployment) rate\s*\((\d+(?:\.\d+)?)%\)/i.exec(item.title);
+      if (payrolls) result.push(reportedFact(item, "payrolls", "Nonfarm payrolls · MoM", period,
+        Number(payrolls[1].replaceAll(",", "").replace("−", "-")) / 1000, now, { unit: "thousand jobs", preliminary: true }));
+      if (unemployment) result.push(reportedFact(item, "unemployment", "Unemployment rate", period, Number(unemployment[1]), now));
+    }
+    if (item.id.startsWith("bls:cpi_") && period) {
+      const cpi = /^CPI for all items (increases|decreases) (\d+(?:\.\d+)?)% in\b/i.exec(item.title);
+      if (cpi) result.push(reportedFact(item, "cpi-mom", "Headline CPI · MoM", period, Number(cpi[2]) * (cpi[1] === "decreases" ? -1 : 1), now));
+    }
+    if (item.id.startsWith("bea:") && /^(GDP|Gross Domestic Product)\b/i.test(item.title)) {
+      const quarter = /\b([1-4])(?:st|nd|rd|th) Quarter (20\d{2})\b/i.exec(item.title);
+      const growth = /^Real gross domestic product \(GDP\) (increased|decreased) at an annual rate of (\d+(?:\.\d+)?) percent/i.exec(item.summary ?? "");
+      if (quarter && growth) {
+        const period = new Date(Date.UTC(Number(quarter[2]), (Number(quarter[1]) - 1) * 3, 1)).toISOString().slice(0, 10);
+        result.push(reportedFact(item, "gdp", "Real GDP · Annualized QoQ", period,
+          Number(growth[2]) * (growth[1] === "decreased" ? -1 : 1), now, { cadence: "quarterly" }));
+      }
+    }
+  }
+  return result;
+}
+
+function plainRelease(html) {
+  return html.replace(/<[^>]+>/g, " ").replace(/&nbsp;|&#160;/gi, " ").replace(/\s+/g, " ");
+}
+
+async function reportedCorePce(item, now) {
+  const period = releasePeriod(item);
+  if (!period) return [];
+  const html = plainRelease(await read(item.sourceUrl, "text"));
+  const match = /From the preceding month, the PCE price index.{0,160}?percent\s*\.\s*Excluding food and energy, the PCE price index (increased|decreased) (\d+(?:\.\d+)?) percent/i.exec(html);
+  if (!match) return [];
+  return [reportedFact(item, "pce", "Core PCE · MoM", period, Number(match[2]) * (match[1] === "decreased" ? -1 : 1), now)];
+}
+
+function fraction(text) {
+  const match = /^(\d+(?:\.\d+)?)(?:[ -](\d+)\/(\d+))?$/.exec(text);
+  if (!match) return NaN;
+  return Number(match[1]) + (match[2] ? Number(match[2]) / Number(match[3]) : 0);
+}
+
+async function reportedTarget(item, now) {
+  const html = plainRelease(await read(item.sourceUrl, "text"));
+  const bound = "(\\d+(?:\\.\\d+)?(?:[ -]\\d+/\\d+)?)";
+  const match = new RegExp("target range for the federal funds rate(?:\\s+by\\s+[^,.]{1,35})?\\s+(?:at|to|of)\\s+" + bound +
+    "\\s+(?:to|through)\\s+" + bound + "\\s+percent", "i").exec(html);
+  if (!match) return [];
+  const [lower, upper] = match.slice(1).map(fraction);
+  if (!Number.isFinite(lower) || !Number.isFinite(upper) || lower > upper) return [];
+  return [reportedFact(item, "fed-target", "Fed funds target", new Date(item.publishedAt).toISOString().slice(0, 10), lower,
+    now, { upper, cadence: "daily" })];
+}
+
+export async function queryPublisherFacts(wire, now, known) {
+  const items = wire.items.filter(item => item.publishedAt > 0 && item.publishedAt <= now)
+    .toSorted((a, b) => b.publishedAt - a.publishedAt);
+  const facts = factsFromWire(items, now);
+  const detail = [];
+  const alreadyAvailable = id => known.some(fact => fact.id === id && !fact.retained);
+  const pce = items.find(item => item.id.startsWith("bea:personal-income-and-outlays-"));
+  const policy = items.find(item => /^fed:monetary\d{8}a$/.test(item.id) && /FOMC statement/i.test(item.title));
+  if (pce && !alreadyAvailable("pce")) detail.push(reportedCorePce(pce, now));
+  if (policy && !alreadyAvailable("fed-target")) detail.push(reportedTarget(policy, now));
+  const extras = await Promise.allSettled(detail);
+  const unique = new Map();
+  for (const item of [...facts, ...extras.flatMap(response => response.status === "fulfilled" ? response.value : [])]) {
+    if (alreadyAvailable(item.id) || (item.id === "cpi-mom" && alreadyAvailable("cpi"))) continue;
+    const key = item.id + ":" + item.period;
+    if (!unique.has(key)) unique.set(key, item);
+  }
+  return [...unique.values()];
 }

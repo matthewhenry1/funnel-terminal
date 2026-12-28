@@ -20,7 +20,7 @@ const sourceDirectory = {
 const governmentRateSources = {
   ...Object.fromEntries(treasuryIds.map(id => [id, ["U.S. Treasury"]])),
   WTI: ["U.S. Energy Information Administration via FRED", "U.S. Energy Information Administration via DataHub"],
-  BRENT: ["U.S. Energy Information Administration via FRED"],
+  BRENT: ["U.S. Energy Information Administration via FRED", "U.S. Energy Information Administration via DataHub"],
 };
 const wireOrigins = new Map([
   ["council", "https://www.consilium.europa.eu"],

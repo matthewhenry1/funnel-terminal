@@ -102,8 +102,8 @@ export class MarketCollector {
           () => read("official-wire", "wire", previous?.wire ?? { source: "Publisher feeds", state: "unavailable", items: [] }),
           async () => {
             const [macro, releases] = await Promise.all([
-              read("macro-quotes-v1", "macro-quotes", { quotes: previous?.quotes.filter(item => dailyMacroIds.includes(item.id)) ?? [] }),
-              read("macro-releases-v1", "macro-releases", previous?.releases),
+              read("macro-quotes-v2", "macro-quotes", { quotes: previous?.quotes.filter(item => dailyMacroIds.includes(item.id)) ?? [] }),
+              read("macro-releases-v2", "macro-releases", previous?.releases),
             ]);
             return { ...macro, releases };
           });
@@ -114,7 +114,7 @@ export class MarketCollector {
       retain: shouldRetainHistory,
       load: () => collectHistory(id, range, this.env, async () => {
         const daily = dailyMacroIds.includes(id);
-        const name = daily ? "macro-quotes-v1" : "market:" + massiveEnabled(this.env);
+        const name = daily ? "macro-quotes-v2" : "market:" + massiveEnabled(this.env);
         const path = daily ? "macro-quotes" : "market?peek=1";
         const response = await this.env.MARKET_COLLECTOR.getByName(name).fetch("https://market-collector/" + path);
         return response.ok ? response.json() : undefined;
@@ -123,7 +123,12 @@ export class MarketCollector {
       ttl: () => 600_000,
       load: async previous => reconcileQuotes(previous, await queryMacroQuotes(), Date.now()),
     } : pathname === "/macro-releases" ? {
-      ttl: () => 65 * 60_000, load: queryMacroReleases,
+      ttl: () => 65 * 60_000,
+      load: previous => queryMacroReleases(previous, Date.now(), async () => {
+        const response = await this.env.MARKET_COLLECTOR.getByName("official-wire").fetch("https://market-collector/wire");
+        if (!response.ok) throw new Error("Official wire snapshot unavailable");
+        return response.json();
+      }),
     } : pathname === "/wire" ? {
       ttl: () => 300_000, load: queryOfficialWire,
     } : pathname === "/company-news" ? {

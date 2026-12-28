@@ -1,4 +1,5 @@
 import { queryEconomicFacts } from "./macro-facts.js";
+import { queryOfficialWire } from "./wire.js";
 
 const day = 86_400_000;
 const horizon = 65 * day;
@@ -125,13 +126,13 @@ export function parseFedCalendar(data) {
   });
 }
 
-export async function queryMacroReleases(previous, now = Date.now()) {
+export async function queryMacroReleases(previous, now = Date.now(), readWire = queryOfficialWire) {
   const [bls, bea, fed, meetings, facts] = await Promise.allSettled([
     read(blsSchedule + "/bls.ics").then(ics => parseReleaseCalendar(ics, "bls")),
     read(beaSchedule + "/ics/online-calendar-subscription.ics").then(ics => parseReleaseCalendar(ics, "bea")),
     read("https://www.federalreserve.gov/json/calendar.json", "json").then(parseFedCalendar),
     read(fedSchedule).then(parseFedMeetings),
-    queryEconomicFacts(previous?.facts, now),
+    queryEconomicFacts(previous?.facts, now, readWire),
   ]);
   const sortTime = release => release.scheduledAt ?? utcTime(release.date, "23:59:59");
   const upcoming = new Map();

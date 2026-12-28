@@ -67,7 +67,7 @@ export const releases = z.strictObject({
   facts: z.array(z.strictObject({
     id: z.string(), name: z.string(), unit: z.string(), cadence: z.enum(["daily", "monthly", "quarterly"]),
     period: z.iso.date(), value: z.number(), upper: z.number().optional(), source: z.string(), sourceUrl: z.url(),
-    retrievedAt: epoch, preliminary: z.boolean().optional(), retained: z.boolean().optional(),
+    retrievedAt: epoch, publishedAt: epoch.optional(), preliminary: z.boolean().optional(), retained: z.boolean().optional(),
     revision: z.strictObject({ previous: z.number(), observedAt: epoch }).optional(),
   })),
 });

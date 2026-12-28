@@ -2,11 +2,11 @@ export const wtiSource = "U.S. Energy Information Administration via FRED";
 
 const day = 86_400_000;
 const oilSeries = {
-  WTI: { series: "DCOILWTICO", first: Date.UTC(1986, 0, 2) },
-  BRENT: { series: "DCOILBRENTEU", first: Date.UTC(1987, 4, 20) },
+  WTI: { series: "DCOILWTICO", first: Date.UTC(1986, 0, 2), mirror: "wti-daily" },
+  BRENT: { series: "DCOILBRENTEU", first: Date.UTC(1987, 4, 20), mirror: "brent-daily" },
 };
 export const oilQuoteIds = Object.keys(oilSeries);
-const mirrorUrl = "https://raw.githubusercontent.com/datasets/oil-prices/main/data/wti-daily.csv";
+const mirrorBase = "https://raw.githubusercontent.com/datasets/oil-prices/main/data/";
 const mirrorSource = "U.S. Energy Information Administration via DataHub";
 const comparison = "Previous published daily observation";
 
@@ -14,13 +14,13 @@ const comparison = "Previous published daily observation";
 const staleAfter = 12 * day;
 
 export function parseWtiPoints(csv) {
-  return parseOilPoints(csv, "WTI");
+  return parseOilPoints(csv, "WTI", /^Date,Price\r?\n/.test(csv.trimStart()));
 }
 
-function parseOilPoints(csv, id) {
+function parseOilPoints(csv, id, mirror = false) {
   const [header, ...rows] = csv.trim().split(/\r?\n/);
   const { series } = oilSeries[id];
-  if (![`observation_date,${series}`, `DATE,${series}`].includes(header) && !(id === "WTI" && header === "Date,Price")) {
+  if (mirror ? header !== "Date,Price" : ![`observation_date,${series}`, `DATE,${series}`].includes(header)) {
     throw new Error("Unexpected " + id + " series header");
   }
   const points = new Map();
@@ -36,16 +36,16 @@ function parseOilPoints(csv, id) {
   return [...points].sort(([left], [right]) => left - right).map(([at, value]) => ({ at, value }));
 }
 
-async function loadPoints(url, now, id) {
+async function loadPoints(url, now, id, mirror = false) {
   const response = await fetch(url, { signal: AbortSignal.timeout(2500) });
   if (!response.ok) throw new Error(id + " feed HTTP " + response.status);
-  const points = parseOilPoints(await response.text(), id);
+  const points = parseOilPoints(await response.text(), id, mirror);
   if (!points.length || points.at(-1).at > now) throw new Error("No current " + id + " observation");
   return points;
 }
 
 async function loadOilSeries(id, now, all) {
-  const { series } = oilSeries[id];
+  const { series, mirror } = oilSeries[id];
   const sourceUrl = "https://fred.stlouisfed.org/series/" + series;
   const url = new URL("https://fred.stlouisfed.org/graph/fredgraph.csv");
   url.searchParams.set("id", series);
@@ -55,9 +55,8 @@ async function loadOilSeries(id, now, all) {
   let points;
   try {
     points = await loadPoints(url, now, id);
-  } catch (error) {
-    if (id !== "WTI") throw error;
-    points = await loadPoints(mirrorUrl, now, id);
+  } catch {
+    points = await loadPoints(mirrorBase + mirror + ".csv", now, id, true);
     source = mirrorSource;
     reference = "https://github.com/datasets/oil-prices";
   }
