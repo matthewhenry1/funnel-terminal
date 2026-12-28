@@ -1,15 +1,19 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 
 type Panel = "watchlist" | "wire";
+const logoRailWidth = 66;
+const namedWatchlistMin = 128;
+const railExpandThreshold = 12;
 
 export function usePanel(panel: Panel) {
   const key = "terminal-width-" + panel;
   const left = panel === "watchlist";
-  const min = left ? 58 : 260;
+  const min = left ? logoRailWidth : 260;
   const [width, setWidth] = useState(() => {
     if (left && localStorage.getItem(key + "-compact") === "true") return min;
     const saved = localStorage.getItem(key);
-    return saved === null || !Number.isFinite(+saved) ? undefined : +saved;
+    if (saved === null || !Number.isFinite(+saved)) return undefined;
+    return left && +saved < namedWatchlistMin ? logoRailWidth : +saved;
   });
   const [closed, setClosed] = useState(() => localStorage.getItem(key + "-closed") === "true");
   const id = left ? "watchlist" : "wire-panel";
@@ -32,7 +36,7 @@ export function usePanel(panel: Panel) {
     const limit = Math.min(innerWidth * (left ? .27 : .30), left ? 460 : 520);
     const next = Math.round(Math.max(min, Math.min(px, limit)));
     setClosed(false);
-    setWidth(next);
+    setWidth(left && next < namedWatchlistMin ? logoRailWidth : next);
   }
 
   function currentWidth() {
@@ -54,7 +58,12 @@ export function usePanel(panel: Panel) {
       const delta = (event.clientX - start.x) * direction;
       if (!start.moved && Math.abs(delta) < 4) return;
       start.moved = true;
-      resize(start.width + delta);
+      // Keep the rail tight while still letting a short outward drag restore names.
+      if (left && start.width === logoRailWidth && delta >= railExpandThreshold) {
+        resize(namedWatchlistMin + delta - railExpandThreshold);
+      } else {
+        resize(start.width + delta);
+      }
     }}
     onPointerCancel={() => { drag.current = null; }}
     onClick={event => {
@@ -67,6 +76,8 @@ export function usePanel(panel: Panel) {
       const step = direction * (event.key === "ArrowRight" ? 20 : -20);
       if (closed) {
         if (step > 0) setClosed(false);
+      } else if (left && currentWidth() === logoRailWidth && step > 0) {
+        resize(namedWatchlistMin);
       } else if (currentWidth() <= min && step < 0) setClosed(true);
       else resize(currentWidth() + step);
     }}>

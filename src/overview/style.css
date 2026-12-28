@@ -791,7 +791,7 @@ tbody small { display: block; font-weight: 400; }
   .macro-time-wide { display: none; }
   .macro-time-short { display: inline; grid-area: date; justify-self: end; }
   .dashboard {
-    --left: clamp(58px, var(--watchlist-width, clamp(248px, 21.5vw, 352px)), min(27vw, 460px));
+    --left: clamp(66px, var(--watchlist-width, clamp(248px, 21.5vw, 352px)), min(27vw, 460px));
     --right: clamp(260px, var(--wire-width, min(24vw, 372px)), min(30vw, 520px));
     --left-gap: var(--surface-gap);
     --right-gap: var(--surface-gap);
