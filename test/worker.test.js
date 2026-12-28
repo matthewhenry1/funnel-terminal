@@ -212,7 +212,7 @@ test("licensed equities surface NET with provider close comparisons and split-ad
     assert.equal(url.searchParams.has("apiKey"), false);
     if (url.pathname.includes("/snapshot/")) {
       assert.match(url.searchParams.get("tickers"), /\bNET\b/);
-      assert.ok(!url.searchParams.get("tickers").split(",").includes("ANT"));
+    assert.ok(url.searchParams.get("tickers").split(",").includes("ANT"));
       return Response.json({ status: "DELAYED", tickers: [
         { ticker: "NET", min: { t: barAt, c: 220 }, prevDay: { c: 200 } },
       ] });

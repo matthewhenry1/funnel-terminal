@@ -436,14 +436,17 @@ function Sparkline({ quote }: { quote: Quote }) {
     .toSorted((a, b) => a.at - b.at) ?? [];
   const first = points[0];
   const last = points.at(-1);
-  const enoughHistory = first && last && points.length >= 3 && last.at - first.at >= 4 * day && end - last.at <= 4 * day;
+  const enoughHistory = first && last && points.length >= 3 &&
+    last.at - first.at >= 3.5 * day && end - last.at <= 4 * day;
   const prices = points.map(point => point.value);
   const low = Math.min(...prices);
   const span = Math.max(...prices) - low;
   const x = (at: number) => 2 + 52 * (at - start) / (7 * day);
   const y = (value: number) => span > 0 ? 17 - 14 * (value - low) / span : 10;
-  const label = enoughHistory ? [history?.source, unit, shortDate.format(first.at) + " to " + shortDate.format(last.at)]
-    .filter(Boolean).join(" · ") : "Insufficient seven-day history";
+  const label = enoughHistory ? [history?.state === "partial" && "Partial week", history?.source, unit,
+    shortDate.format(first.at) + " to " + shortDate.format(last.at)].filter(Boolean).join(" · ") :
+    quote.source === publishedCloseSource ? "Only one close available. Select NET for the NYSE chart." :
+      "Insufficient seven-day history";
   return <span className="trend-slot" ref={slot} title={label}>
     {enoughHistory ? <svg viewBox="0 0 56 20" width="56" height="20" role="img" aria-label={label}>
       <polyline className="trace" points={points.map(point => x(point.at) + "," + y(point.value)).join(" ")}/>
@@ -455,7 +458,7 @@ function Sparkline({ quote }: { quote: Quote }) {
 const widgetPeriods = { "1D": "1d|1", "1W": "1w|15", "1M": "1m|30", ALL: "all|1M" };
 const listedSymbols: Record<string, string> = {
   AAPL: "NASDAQ:AAPL", AMZN: "NASDAQ:AMZN", GOOGL: "NASDAQ:GOOGL", META: "NASDAQ:META",
-  MSFT: "NASDAQ:MSFT", NVDA: "NASDAQ:NVDA", TSLA: "NASDAQ:TSLA", NET: "NYSE:NET",
+  MSFT: "NASDAQ:MSFT", NVDA: "NASDAQ:NVDA", TSLA: "NASDAQ:TSLA", ANT: "NASDAQ:ANT", NET: "NYSE:NET",
 };
 
 function TradingViewFrame({ src, dark, label }: { src: string; dark: boolean; label: string }) {
@@ -474,17 +477,9 @@ function TradingViewFrame({ src, dark, label }: { src: string; dark: boolean; la
   </div>;
 }
 
-function ListedChart({ quote, symbol, theme }: { quote: Quote; symbol: string; theme: string }) {
+function ListedChart({ quote, symbol, dark }: { quote: Quote; symbol: string; dark: boolean }) {
   const [reference, setReference] = useState(false);
   const [range, setRange] = useState<ChartRange>("1W");
-  const [dark, setDark] = useState(() => window.matchMedia("(prefers-color-scheme: dark)").matches);
-  useEffect(() => {
-    const system = window.matchMedia("(prefers-color-scheme: dark)");
-    const update = () => setDark(system.matches);
-    system.addEventListener("change", update);
-    return () => system.removeEventListener("change", update);
-  }, []);
-  const darkChart = theme === "dark" || (theme === "system" && dark);
   const exchange = symbol.startsWith("NASDAQ:") ? "Nasdaq" : "NYSE";
   const widgetUrl = "https://www.tradingview.com/symbols/" + symbol.replace(":", "-") + "/";
   const options = {
@@ -492,11 +487,11 @@ function ListedChart({ quote, symbol, theme }: { quote: Quote; symbol: string; t
     dateRanges: [widgetPeriods[range]],
     width: "100%", height: "100%", locale: "en", chartOnly: true, noTimeScale: false,
     isTransparent: false, hideDateRanges: true, chartType: "line",
-    colorTheme: darkChart ? "dark" : "light",
-    backgroundColor: darkChart ? "#141516" : "#ffffff",
-    lineColor: darkChart ? "#e4e3de" : "#303234",
-    fontColor: darkChart ? "#a4a6a8" : "#606366",
-    gridLineColor: darkChart ? "#262729" : "#ededeb",
+    colorTheme: dark ? "dark" : "light",
+    backgroundColor: dark ? "#141516" : "#ffffff",
+    lineColor: dark ? "#e4e3de" : "#303234",
+    fontColor: dark ? "#a4a6a8" : "#606366",
+    gridLineColor: dark ? "#262729" : "#ededeb",
   };
   if (reference) return <Chart quote={quote} showListedHistory={() => setReference(false)}/>;
   const reportedClose = quote.source === publishedCloseSource;
@@ -521,7 +516,7 @@ function ListedChart({ quote, symbol, theme }: { quote: Quote; symbol: string; t
       {reportedClose && <div className="chart-readout"><strong>{value(quote)} USD</strong><span>
         {quote.observation?.observedAt != null ? "Close · " + date.format(quote.observation.observedAt) : "Reported close"}
       </span></div>}
-      <TradingViewFrame key={range + ":" + darkChart} dark={darkChart}
+      <TradingViewFrame key={range + ":" + dark} dark={dark}
         label={quote.name + " " + exchange + " price history on TradingView"}
         src={"https://www.tradingview-widget.com/embed-widget/symbol-overview/?locale=en#" +
           encodeURIComponent(JSON.stringify(options))}/>
@@ -591,38 +586,29 @@ function PrivateHistory({ marks }: { marks: typeof privatePricing.sharePriceHist
   </section>;
 }
 
-function Appearance({ theme, onChange }: { theme: string; onChange: (value: string) => void }) {
-  const menu = useRef<HTMLDetailsElement>(null);
-  function close(restoreFocus = false) {
-    if (!menu.current?.open) return;
-    menu.current.open = false;
-    if (restoreFocus) menu.current.querySelector("summary")?.focus();
-  }
-
-  return <details ref={menu} className="theme-control" onBlur={event => {
-    if (!event.currentTarget.contains(event.relatedTarget)) close();
-  }} onKeyDown={event => {
-    if (event.key === "Escape") close(true);
-  }}>
-    <summary aria-label="Color theme" title="Color theme">
-      <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.35" aria-hidden="true">
-        <circle cx="10" cy="10" r="6.5"/><path d="M10 3.5a6.5 6.5 0 0 1 0 13Z" fill="currentColor" stroke="none"/>
-      </svg>
-    </summary>
-    <div className="appearance-options" role="group" aria-label="Appearance">
-      {[["system", "System"], ["light", "Light"], ["dark", "Dark"]].map(([id, label]) =>
-        <button key={id} type="button" aria-pressed={theme === id} onClick={() => {
-          onChange(id);
-          close(true);
-        }}>{label}</button>)}
-    </div>
-  </details>;
+function Appearance({ dark, onChange }: { dark: boolean; onChange: (value: "light" | "dark") => void }) {
+  const next = dark ? "light" : "dark";
+  const label = "Switch to " + next + " mode";
+  return <button type="button" className="theme-control" aria-label={label} title={label} onClick={() => onChange(next)}>
+    <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor"
+      strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {dark ? <>
+        <circle cx="10" cy="10" r="3.4"/>
+        <path d="M10 1.75v2m0 12.5v2m8.25-8.25h-2m-12.5 0h-2m14.08-5.83-1.4 1.4m-8.82 8.82-1.4 1.4m11.62 0-1.4-1.4m-8.82-8.82-1.4-1.4"/>
+      </> : <path d="M16.8 12a7.1 7.1 0 0 1-8.8-8.8A7.1 7.1 0 1 0 16.8 12Z"/>}
+    </svg>
+  </button>;
 }
 
 function App() {
   const [instrument, setInstrument] = useState("US10Y");
   const [officialWire, setOfficialWire] = useState<OfficialWire | null>(null);
-  const [theme, setTheme] = useState(() => localStorage.getItem("market-theme") ?? "system");
+  const [theme, setTheme] = useState<"system" | "light" | "dark">(() => {
+    const saved = document.documentElement.dataset.theme;
+    return saved === "light" || saved === "dark" ? saved : "system";
+  });
+  const [systemDark, setSystemDark] = useState(() => matchMedia("(prefers-color-scheme: dark)").matches);
+  const dark = theme === "dark" || (theme === "system" && systemDark);
   const [searchOpen, setSearchOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem("terminal-watchlist-layout") !== "below");
   const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl ";
@@ -690,9 +676,18 @@ function App() {
   }, []);
 
   useEffect(() => {
+    if (theme === "system") return;
     document.documentElement.dataset.theme = theme;
-    localStorage.setItem("market-theme", theme);
+    try { localStorage.setItem("market-theme", theme); } catch { /* Keep the choice for this page. */ }
   }, [theme]);
+
+  useEffect(() => {
+    const system = matchMedia("(prefers-color-scheme: dark)");
+    const update = () => setSystemDark(system.matches);
+    update();
+    system.addEventListener("change", update);
+    return () => system.removeEventListener("change", update);
+  }, []);
 
   useEffect(() => {
     function handleShortcut(event: KeyboardEvent) {
@@ -750,14 +745,14 @@ function App() {
   const tracked = quotes.filter(item => item.group !== "macro");
   return <>
     <header className="bar"><div className="bar-inner">
-      <h1><span className="terminal-logo" aria-hidden="true"/><span className="terminal-wordmark">terminal</span></h1>
+      <h1><span className="terminal-logo" aria-hidden="true"/>terminal</h1>
       <button type="button" className="search-trigger" id="open-search" aria-haspopup="dialog"
         aria-keyshortcuts="Meta+K Control+K" aria-label="Find a ticker" onClick={() => setSearchOpen(true)}>
         <SearchIcon/><span>Find a ticker</span><kbd>{shortcut}K</kbd>
       </button>
       <div className="bar-actions">
         <ReferenceMoves quotes={tracked} onSelect={focusInstrument}/>
-        <Appearance theme={theme} onChange={setTheme}/>
+        <Appearance dark={dark} onChange={setTheme}/>
       </div>
     </div></header>
     {searchOpen && <TickerSearch instruments={quotes.filter(item => item.state !== "unconnected" || item.disclosure)}
@@ -838,7 +833,7 @@ function App() {
               {quote.value !== null && quote.change === null && " · Comparison unavailable"}
             </p>
             {listedSymbols[quote.id] && quote.source !== "Massive"
-              ? <ListedChart quote={quote} symbol={listedSymbols[quote.id]} theme={theme}/>
+              ? <ListedChart quote={quote} symbol={listedSymbols[quote.id]} dark={dark}/>
               : <Chart quote={quote}/>}
             {quote.id === tendies.id && <details className="token-details">
               <summary>Pool details · {tendies.chain}</summary>

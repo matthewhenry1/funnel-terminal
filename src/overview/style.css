@@ -83,10 +83,6 @@ small { color: var(--muted); font-size: 11px; }
   letter-spacing: -.045em;
   line-height: 1.2;
 }
-.terminal-wordmark {
-  font-style: italic;
-  font-style: oblique 15deg;
-}
 .terminal-logo {
   display: block;
   flex: none;
@@ -108,7 +104,7 @@ small { color: var(--muted); font-size: 11px; }
   box-shadow: var(--glass-shadow);
 }
 .bar-actions { display: flex; align-items: center; justify-content: end; gap: 16px; min-width: 0; }
-.theme-control { position: relative; flex: none; }
+.theme-control { flex: none; }
 .reference-moves { display: none; }
 @media (min-width: 1180px) {
   .reference-moves { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
@@ -125,7 +121,7 @@ small { color: var(--muted); font-size: 11px; }
     font-weight: 560;
   }
 }
-.theme-control summary, .expand-toggle {
+.theme-control, .expand-toggle {
   display: grid;
   place-items: center;
   width: 36px;
@@ -137,21 +133,7 @@ small { color: var(--muted); font-size: 11px; }
   background: transparent;
   color: var(--muted);
 }
-.theme-control summary::-webkit-details-marker { display: none; }
-.theme-control summary:hover, .theme-control[open] summary { background: var(--soft); color: var(--ink); }
-.appearance-options {
-  position: absolute;
-  inset-inline-end: 0;
-  top: calc(100% + 5px);
-  display: grid;
-  min-width: 124px;
-  gap: 2px;
-  padding: 5px;
-  border-radius: 12px;
-  background: var(--glass-solid);
-  box-shadow: var(--glass-shadow);
-}
-.appearance-options button { padding: 7px 10px; border: 0; text-align: start; background: transparent; }
+.theme-control:hover { color: var(--ink); }
 .instrument-actions { display: flex; align-items: center; gap: 8px; }
 .expand-toggle:hover, .expand-toggle[aria-pressed="true"] { color: var(--accent); }
 .market-stack { display: contents; }

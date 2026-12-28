@@ -1,7 +1,7 @@
 import { instruments } from "./instruments.js";
 
 export const massiveSource = "Massive";
-export const massiveEquityIds = instruments.filter(item => item.group === "equity" && item.id !== "ANT").map(item => item.id);
+export const massiveEquityIds = instruments.filter(item => item.group === "equity").map(item => item.id);
 const sourceUrl = "https://massive.com/docs/rest/stocks/overview";
 const day = 86_400_000;
 const intervals = { "1m": [1, "minute"], "5m": [5, "minute"], "30m": [30, "minute"],

@@ -9,7 +9,7 @@ The Overview is a market research workspace with ticker search, a macro strip, a
 
 ## Light and dark palettes
 
-Semantic tokens in the [Overview stylesheet](src/overview/style.css) set the palette. The appearance menu offers System, Light and Dark. The user's choice persists before the first app render.
+Semantic tokens in the [Overview stylesheet](src/overview/style.css) set the palette. Appearance follows the system on the first visit. The header button switches to the opposite theme and remembers the user's choice.
 
 | Role | Light | Dark |
 | --- | --- | --- |
@@ -40,7 +40,7 @@ The watchlist's seven-day charts use weekly history from the same endpoint as th
 
 The MVP desktop layout puts the market strip directly below the header, with Watchlist on the left, the selected instrument in the center, and Wire on the right. Keep the three columns visible within the desktop viewport. Let each panel scroll when its content exceeds the available height. Give the chart room to grow on taller displays while keeping the market strip to one row.
 
-Use Command or Ctrl + K to search by ticker or name, arrows and Enter to select, and Escape to close. At 1100px and above, Command or Ctrl + B moves the watchlist below the chart or restores it to the left and preserves that choice across visits. Put the matching expand control at the top right of the instrument panel and keep the appearance menu at the right edge of the header. At 800px and below, a floating glass dock tracks the current section and jumps to Chart, Watchlist, or Wire. Keep one continuous scroll surface and leave space below the last headline for the dock. Intermediate widths keep the chart above the watchlist alongside Wire.
+Use Command or Ctrl + K to search by ticker or name, arrows and Enter to select, and Escape to close. At 1100px and above, Command or Ctrl + B moves the watchlist below the chart or restores it to the left and preserves that choice across visits. Put the matching expand control at the top right of the instrument panel and keep the theme toggle at the right edge of the header. At 800px and below, a floating glass dock tracks the current section and jumps to Chart, Watchlist, or Wire. Keep one continuous scroll surface and leave space below the last headline for the dock. Intermediate widths keep the chart above the watchlist alongside Wire.
 
 A watchlist row pairs the asset logo with its ticker and name, or with the company name and “Private” for private entries without a ticker. Keep the basis and date in the instrument detail. Sort the displayed changes from largest to smallest with unavailable changes last. The type filter defaults to all instruments and can show equities, crypto or private marks. Reordering a filtered list preserves the slots of hidden instruments. The change basis remains available on each row and in the instrument detail. At wider desktop widths, show a seven-day line for comparable reference observations where available. The whole row selects the instrument. **Custom** offers a dedicated grip for drag, keyboard and menu-based reordering. The OpenAI Blossom asset belongs to OpenAI. [OpenAI brand assets](https://openai.com/brand/)
 
