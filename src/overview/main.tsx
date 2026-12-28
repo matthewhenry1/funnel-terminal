@@ -701,7 +701,6 @@ function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const watch = usePanel("watchlist");
   const wire = usePanel("wire");
-  const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem("terminal-watchlist-layout") !== "below");
   const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl ";
   const [pricing, setPricing] = useState(privatePricing);
   const [equityHistoryEnabled, setEquityHistoryEnabled] = useState(false);
@@ -790,24 +789,14 @@ function App() {
 
   useEffect(() => {
     function handleShortcut(event: KeyboardEvent) {
-      if (event.defaultPrevented || event.altKey || event.shiftKey || !(event.metaKey || event.ctrlKey)) return;
-      const key = event.key.toLowerCase();
-      if (key === "k") {
-        event.preventDefault();
-        setSearchOpen(true);
-      } else if (key === "b" && matchMedia("(min-width: 1100px)").matches && !searchOpen &&
-        !(event.target instanceof HTMLElement && event.target.matches("input:not([type=range]), textarea, [contenteditable=true]"))) {
-        event.preventDefault();
-        setSidebarOpen(open => !open);
-      }
+      if (event.defaultPrevented || event.altKey || event.shiftKey || !(event.metaKey || event.ctrlKey) ||
+          event.key.toLowerCase() !== "k") return;
+      event.preventDefault();
+      setSearchOpen(true);
     }
     document.addEventListener("keydown", handleShortcut);
     return () => document.removeEventListener("keydown", handleShortcut);
-  }, [searchOpen]);
-
-  useEffect(() => {
-    localStorage.setItem("terminal-watchlist-layout", sidebarOpen ? "left" : "below");
-  }, [sidebarOpen]);
+  }, []);
 
   const [section, setSection] = useState("instrument-name");
   useEffect(() => {
@@ -863,7 +852,7 @@ function App() {
     </div></header>
     {searchOpen && <TickerSearch instruments={quotes.filter(item => item.state !== "unconnected" || item.disclosure || benchmarks[item.id])}
       onClose={closeSearch} onSelect={id => { setSearchOpen(false); focusInstrument(id); }}/> }
-    <div className={sidebarOpen ? "workspace" : "workspace watchlist-below"}>
+    <div className="workspace">
       <nav id="terminal-navigation" className="navigation-rail" aria-label="Page navigation" onClick={event => {
         const link = event.target instanceof Element ? event.target.closest("a") : null;
         const id = link?.getAttribute("href")?.slice(1);
@@ -911,27 +900,16 @@ function App() {
           })}
         </section>
         <div className="dashboard" style={{ ...watch.style, ...wire.style }}
-          data-watch-closed={sidebarOpen && watch.closed} data-wire-closed={wire.closed}>
-          {sidebarOpen && watch.handle}
+          data-watch-closed={watch.closed} data-wire-closed={wire.closed}>
+          {watch.handle}
           {wire.handle}
-          <div className="market-stack">
           <section key={quote.id} className="panel instrument" aria-labelledby="instrument-name"
             data-instrument={quote.id} tabIndex={0}>
-            <div className="instrument-top">
-              <div className="instrument-title"><AssetMark id={quote.id}/><div>
+            <div className="instrument-title">
+              <AssetMark id={quote.id}/>
+              <div>
                 <span className="eyebrow">{disclosure ? "Private" : quote.id}</span>
-                <h2 id="instrument-name" tabIndex={-1}>{quote.name}</h2></div></div>
-              <div className="instrument-actions">
-                <button type="button" className="expand-toggle" aria-controls="watchlist" aria-pressed={!sidebarOpen}
-                  aria-keyshortcuts="Meta+B Control+B"
-                  aria-label={sidebarOpen ? "Expand chart" : "Restore chart layout"}
-                  title={`${sidebarOpen ? "Expand chart" : "Restore chart layout"} (${shortcut}B)`}
-                  onClick={() => setSidebarOpen(open => !open)}>
-                  <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor"
-                    strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d={sidebarOpen ? "M8 3H3v5m9-5h5v5M3 12v5h5m4 0h5v-5" : "M3 7h4V3m6 0v4h4M3 13h4v4m6 0v-4h4"}/>
-                  </svg>
-                </button>
+                <h2 id="instrument-name" tabIndex={-1}>{quote.name}</h2>
               </div>
             </div>
             {disclosure ? <div className="valuation">
@@ -990,7 +968,7 @@ function App() {
             {hasCompanyNews(quote.id) && <CompanyNews id={quote.id}/>}
           </section>
           <Watchlist items={tracked} selectedId={instrument}
-            onSelect={(id, moveFocus) => moveFocus || !sidebarOpen ? focusInstrument(id) : setInstrument(id)}
+            onSelect={(id, moveFocus) => moveFocus ? focusInstrument(id) : setInstrument(id)}
             sortValue={(item, column) => column === "change" ? item.change :
               item.shareMark?.sharePriceUsd ?? item.disclosure?.valuationUsd ?? item.value}
             renderPrice={item => <UpdatingPrice amount={item.shareMark?.sharePriceUsd ?? item.disclosure?.valuationUsd ?? item.value}>
@@ -999,7 +977,6 @@ function App() {
             </UpdatingPrice>}
             renderChange={item => <WatchlistChange quote={item}/>}
             renderTrend={item => <Sparkline quote={item} equityHistoryEnabled={equityHistoryEnabled}/>}/>
-          </div>
           <aside className="sidebar" id="wire-panel" aria-label="Market context" tabIndex={-1}>
             <Wire official={officialWire}/>
           </aside>

@@ -90,9 +90,7 @@ export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, s
   function refreshDrag() {
     const current = drag.current;
     if (!current?.active) return;
-    const panel = matchMedia("(min-width: 1100px)").matches
-      ? scrollArea.current?.closest<HTMLElement>(".watchlist-below .market-stack") ?? scrollArea.current
-      : null;
+    const panel = matchMedia("(min-width: 1100px)").matches ? scrollArea.current : null;
     const bounds = panel?.getBoundingClientRect();
     const top = (bounds?.top ?? document.querySelector("header")?.getBoundingClientRect().bottom ?? 0) + 42;
     const bottom = (bounds?.bottom ?? window.innerHeight) - 42;

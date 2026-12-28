@@ -136,7 +136,7 @@ small { color: var(--muted); font-size: 11px; }
     font-weight: 560;
   }
 }
-.theme-control, .expand-toggle {
+.theme-control {
   display: grid;
   place-items: center;
   width: 36px;
@@ -149,10 +149,6 @@ small { color: var(--muted); font-size: 11px; }
   color: var(--muted);
 }
 .theme-control:hover { color: var(--ink); }
-.instrument-actions { display: flex; align-items: center; gap: 8px; }
-.expand-toggle:hover, .expand-toggle[aria-pressed="true"] { color: var(--accent); }
-.market-stack { display: contents; }
-@media (width < 1100px) { .expand-toggle { display: none; } }
 .search-trigger {
   display: flex;
   align-items: center;
@@ -270,7 +266,7 @@ kbd {
 }
 #ticker-results li small { text-transform: capitalize; }
 
-.section-head, .instrument-top {
+.section-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -802,21 +798,6 @@ tbody small { display: block; font-weight: 400; }
     align-items: stretch;
     min-height: 0;
   }
-  .watchlist-below .dashboard {
-    grid-template-columns: minmax(0, 1fr) var(--right-gap) var(--right);
-    grid-template-areas: "market right context";
-  }
-  .watchlist-below .market-stack {
-    display: block;
-    grid-area: market;
-    min-height: 0;
-    overflow-y: auto;
-    overscroll-behavior-y: contain;
-    scrollbar-width: thin;
-  }
-  .watchlist-below :is(.instrument, .watchlist-scroll) { overflow: visible; }
-  .watchlist-below .watchlist { margin-top: var(--surface-gap); }
-  .watchlist-below .watchlist thead { position: static; }
   .dashboard .section-head { min-height: 46px; }
   .watchlist {
     --gutter: 12px;
