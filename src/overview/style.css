@@ -103,14 +103,14 @@ small { color: var(--muted); font-size: 11px; }
   flex: none;
   width: 17px;
   height: 23px;
-  background: center / contain no-repeat url("/marks/tomahawk-refined-black.svg");
+  background: center / contain no-repeat url("/marks/tomahawk-stone-header-black.svg");
 }
 :root[data-theme="dark"] .terminal-logo {
-  background-image: url("/marks/tomahawk-refined-white.svg");
+  background-image: url("/marks/tomahawk-stone-header-white.svg");
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .terminal-logo {
-    background-image: url("/marks/tomahawk-refined-white.svg");
+    background-image: url("/marks/tomahawk-stone-header-white.svg");
   }
 }
 .navigation-rail {
