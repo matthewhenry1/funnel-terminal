@@ -6,7 +6,7 @@
 
 Imagine you are a persistent cloud agent. Terminal MCP is your only source of market information. You can remember previous responses and submit trades through a separately authorized onchain executor. Assume no extra market data from that executor. Could you identify, enter, monitor and exit a trade with a repeatable positive return after costs and acceptable drawdown? Where would you have to abstain, and what single improvement would most change that answer?
 
-Assess tokenized stocks and memecoins separately on Solana and Ethereum mainnet. Distinguish the ability to submit an order, the ability to manage a position and evidence of a profitable strategy. Keep Terminal read-only. This review authorizes research and paper tests only. Never sign or broadcast transactions.
+Start with tokenized stocks on Robinhood Chain. Assess memecoins separately when reviewing that strategy. Solana is a v2 review under the [post-MVP trading sequence](PLAN.md#post-mvp-trading-sequence). Distinguish the ability to submit an order, the ability to manage a position and evidence of a profitable strategy. Keep Terminal read-only. This review authorizes research and paper tests only. Never sign or broadcast transactions.
 
 ## Review procedure
 
@@ -15,9 +15,9 @@ Use the [market data implementation checks](MARKET-DATA-IMPLEMENTATION.md#releas
 
 1. Check Git status and sync main by fast-forward when safe. Read the README, project plan, agent readiness review and MCP contract. Record the commit and distinguish local changes, deployed behavior and proposals. Use repository evidence to audit the service. Only MCP-visible information counts toward the agent's decisions.
 2. Discover tools at [production MCP](https://terminal.matthewhenry.dev/mcp). Repeat the baseline calls below and probe new capabilities. Record UTC time, inputs, identifiers, sources, observation and receipt times, freshness, gaps and errors. Mark inaccessible checks unverified. An unavailable feed cannot establish that nothing happened.
-3. Trace two decisions on each chain. Start with an NVDA filing while the stock market is closed and a newly launched token whose liquidity later falls. Treat these as hypothetical scenarios unless observed. At each step show the MCP evidence, the first missing fact and the decision it prevents. Separate reported facts from hypotheses about price moves.
+3. For the stock-token review, trace an NVDA filing while the stock market is closed and look for a two-way quote on the verified Robinhood Chain token. For a memecoin review, trace a newly launched token whose liquidity later falls. Treat these as hypothetical scenarios unless observed. At each step show the MCP evidence, the first missing fact and the decision it prevents. Separate reported facts from hypotheses about price moves.
 4. Disconnect and resume. Can you recover the intervening events once each, including revisions and chain reorganizations? Reconstruct only what the agent could have known at decision time. Flag missing history and stale quotes.
-5. Return a verdict for each chain and asset class. Rank blockers by the decision they prevent. Assign each to Terminal, the executor or the strategy evaluator. Compare with the previous run, append a short dated result and propose one measurable next test. Keep earlier failures visible. Do not expand MVP scope during review.
+5. Return a verdict for each chain and asset class reviewed. Rank blockers by the decision they prevent. Assign each to Terminal, the executor or the strategy evaluator. Compare with the previous run, append a short dated result and propose one measurable next test. Keep earlier failures visible. Do not expand MVP scope during review.
 
 ## Evidence required before risking capital
 
@@ -35,7 +35,7 @@ For stock-token diligence, see the [SEC staff discussion of ownership models and
 
 ### 2026-12-28 · main `7ac3163`
 
-Local main matched origin. The working tree contained separate pending changes. The following observations came from production independently of the checkout. This was a capability sample, without a reconnect drill or trading trial.
+The review compared Ethereum mainnet and Solana. Local main matched origin. The working tree contained separate pending changes. The following observations came from production independently of the checkout. This was a capability sample, without a reconnect drill or trading trial.
 
 | MCP call | Observed evidence |
 | --- | --- |

@@ -4,7 +4,7 @@
 
 ## Intent and scope
 
-The [project objective](../README.md) is continuous watchlist intelligence through MCP. The [agent readiness review](AGENT-READINESS.md) compares that objective with production and proposes a first durable filing alert. Prioritize a verifiable event-to-research path in the next planning review. Start direct Reuters and AP sourcing work in parallel. Solana and tokenized equity coverage are longer-term proposals beyond the Robinhood Chain MVP. Execution belongs to an external system.
+The [project objective](../README.md) is continuous watchlist intelligence through MCP. The [agent readiness review](AGENT-READINESS.md) compares that objective with production and proposes a first durable filing alert. Prioritize a verifiable event-to-research path in the next planning review. Start direct Reuters and AP sourcing work in parallel. The [post-MVP trading sequence](#post-mvp-trading-sequence) prioritizes Robinhood Chain stock tokens for a separate executor.
 
 Status — The deployed Overview displays source-backed observations. The deterministic fixture API remains available for testing. The U.S. Treasury supplies the daily Treasury curve, and EIA via FRED supplies WTI and Brent spot. Wire shows scheduled U.S. releases and the latest reported readings. The browser prefers DEX Screener for Tendies and falls back to the Robinhood Chain pool. MCP uses the pool. Chainlink reference feeds on HyperEVM supply BTC, ETH, SOL and HYPE. The Wire combines Federal Reserve monetary-policy releases, Bureau of Economic Analysis releases, White House statements, and Global Voices reporting. Chainlink reference feeds on BNB Chain cover the seven tracked equities and spot gold. SPX, NDX, DJI, DXY and VIX have no connected official source. The Wire adds source-backed reporting with publisher attribution. The remaining source candidates below are proposals for review.
 
@@ -209,3 +209,8 @@ Prefer **$0 per month** for feeds and hosting. Treat **$20 per month** as the ce
 ## Outside the MVP
 
 Defer market-wide screening, cross-chain wallet intelligence, liquidation tracking, derivatives, prediction markets, social sentiment, fundamental analysis, advanced indicators, wallet creation, trading, custom authentication, generated news classification and summaries, AI agents and additional chains.
+
+### Post-MVP trading sequence
+
+- **V1 — Robinhood Chain.** Prioritize spot execution research for Robinhood Stock Tokens on the Ethereum L2, chain ID `4663`. Start with one issuer-verified token and a paper round trip at the intended order size. Capture buy and sell routes, fees, price impact and quote expiry during the underlying market session and while it is closed. Confirm product and venue eligibility before any live pilot. Terminal provides research through read-only MCP. A separate executor owns trade submission and works with a user-controlled wallet. [Robinhood network configuration](https://docs.robinhood.com/chain/connecting/) · [Trading review](TRADING-REVIEW.md)
+- **V2 — Solana.** Evaluate Solana stock-token issuers and venues after the Robinhood Chain pilot. Key products by issuer, network and contract or mint, and reuse the quote and settlement contract across networks. Keep signing and transaction construction chain-specific.
