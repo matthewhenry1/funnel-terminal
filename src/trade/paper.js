@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { fixtureTicker, stockTokenPair, stockTokenPairs, usdG } from "../market/venue-markets.js";
 
 export const PAPER_STORE_KEY = "terminal-paper-trade-v1";
 export const PAPER_CLOCK_START = Date.UTC(2026, 11, 28, 16, 0, 0);
@@ -8,14 +9,18 @@ export const PAPER_PAIR = Object.freeze({
   chainId: 4663,
   chain: "Robinhood Chain",
   issuer: "Robinhood",
-  symbol: "NVDA / USDG",
+  ticker: fixtureTicker,
+  decimals: 8,
+  symbol: fixtureTicker + " / USDG",
 });
-export const ANT_PAIR = Object.freeze({ ...PAPER_PAIR, id: "4663:uniswap-v3:ant-usdg", symbol: "ANT / USDG" });
-export const ANT_STORE_KEY = "terminal-paper-ant-v1";
-export const PAPER_ASSETS = Object.freeze({ USDG: 6, NVDA: 8, ANT: 18, ETH: 18 });
+const tokenPairs = Object.values(stockTokenPairs);
+export const PAPER_ASSETS = Object.freeze({
+  ...Object.fromEntries(tokenPairs.map(pair => [pair.ticker, pair.decimals])),
+  USDG: usdG.decimals, [PAPER_PAIR.ticker]: PAPER_PAIR.decimals, ETH: 18,
+});
 
 const units = z.string().regex(/^(0|[1-9]\d*)$/);
-const asset = z.enum(["USDG", "NVDA", "ANT", "ETH"]);
+const asset = z.enum(Object.keys(PAPER_ASSETS));
 const direction = z.enum(["buy", "sell"]);
 const scenario = z.enum(["normal", "missing-exit", "outage"]);
 const code = z.enum([
@@ -37,7 +42,8 @@ const routeSchema = z.object({
 });
 const quoteSchema = routeSchema.extend({
   id: z.string(),
-  pairId: z.enum([PAPER_PAIR.id, ANT_PAIR.id]),
+  pairId: z.enum([PAPER_PAIR.id, ...tokenPairs.map(pair => pair.id)]),
+  feePpm: z.number().int().positive().optional(),
   direction,
   source: z.enum(["synthetic", "robinhood_chain"]),
   venue: z.enum(["Simulated Robinhood Chain pool", "Uniswap v3"]),
@@ -48,7 +54,11 @@ const quoteSchema = routeSchema.extend({
   exit: routeSchema.extend({ observedAt: timestamp, expiresAt: timestamp }).nullable(),
   roundTripCost: z.object({ units: z.string().regex(/^-?(0|[1-9]\d*)$/), asset }).nullable(),
 });
-const balancesSchema = z.object({ USDG: units, NVDA: units, ANT: units.default("0"), ETH: units });
+const emptyTokenBalances = Object.fromEntries(tokenPairs.map(pair => [pair.ticker, "0"]));
+const balancesSchema = z.object({
+  ...Object.fromEntries(tokenPairs.map(pair => [pair.ticker, units.default("0")])),
+  USDG: units, [PAPER_PAIR.ticker]: units, ETH: units,
+}).catchall(units);
 const receiptSchema = z.object({
   id: z.string(),
   idempotencyKey: z.string().nullable(),
@@ -80,14 +90,14 @@ const ledgerSchema = z.object({
 /** @typedef {z.infer<typeof ledgerSchema>} PaperLedger */
 
 const cashScale = 1_000_000n;
-const tokenScale = 100_000_000n;
+const tokenScale = 10n ** BigInt(PAPER_PAIR.decimals);
 const basis = 10_000n;
 const feeBps = 25n;
 const minimumOutputBps = 9950n;
 const referencePrice = 142n * cashScale;
 const networkFee = 25_000_000_000_000n;
 const networkCashEquivalent = 80_000n;
-const minimumInput = { USDG: 1_000_000n, NVDA: 1_000n };
+const minimumInput = { USDG: 1_000_000n, [PAPER_PAIR.ticker]: 1_000n };
 
 export const PAPER_ERRORS = Object.freeze({
   invalid_pair: "This pair is unavailable in the paper workspace.",
@@ -109,15 +119,14 @@ export function createPaperLedger() {
     now: PAPER_CLOCK_START,
     scenario: "normal",
     nextSequence: 1,
-    balances: { USDG: "1000000000", NVDA: "0", ANT: "0", ETH: "50000000000000000" },
+    balances: { ...emptyTokenBalances, USDG: "1000000000", ETH: "50000000000000000" },
     activeQuote: null,
     activity: [],
   };
 }
 
-/** @param {string} value @param {Asset} assetId */
-export function parsePaperAmount(value, assetId) {
-  const digits = PAPER_ASSETS[assetId];
+/** @param {string} value @param {Asset} assetId @param {number} [digits] */
+export function parsePaperAmount(value, assetId, digits = PAPER_ASSETS[assetId]) {
   const trimmed = value.trim();
   const match = /^(?:(\d{1,15})(?:\.(\d*))?|\.(\d+))$/.exec(trimmed);
   if (!match) return null;
@@ -127,10 +136,9 @@ export function parsePaperAmount(value, assetId) {
   return parsed > 0n ? parsed.toString() : null;
 }
 
-/** @param {string} value @param {Asset} assetId @param {number} minimumDecimals */
-export function formatPaperAmount(value, assetId, minimumDecimals = 0) {
-  const precision = PAPER_ASSETS[assetId];
-  if (value.startsWith("-")) return "-" + formatPaperAmount(value.slice(1), assetId, minimumDecimals);
+/** @param {string} value @param {Asset} assetId @param {number} [minimumDecimals] @param {number} [precision] */
+export function formatPaperAmount(value, assetId, minimumDecimals = 0, precision = PAPER_ASSETS[assetId]) {
+  if (value.startsWith("-")) return "-" + formatPaperAmount(value.slice(1), assetId, minimumDecimals, precision);
   const digits = value.padStart(precision + 1, "0");
   const whole = digits.slice(0, -precision);
   const fraction = digits.slice(-precision).replace(/0+$/, "").padEnd(minimumDecimals, "0");
@@ -145,8 +153,8 @@ function amount(assetId, value) {
 /** @param {Direction} side @param {bigint} input */
 function simulateRoute(side, input) {
   const buying = side === "buy";
-  const inputAsset = buying ? "USDG" : "NVDA";
-  const outputAsset = buying ? "NVDA" : "USDG";
+  const inputAsset = buying ? "USDG" : PAPER_PAIR.ticker;
+  const outputAsset = buying ? PAPER_PAIR.ticker : "USDG";
   const notional = buying ? input : input * referencePrice / tokenScale;
   const sizeImpactBps = notional / (10n * cashScale);
   const impactBps = 12n + (sizeImpactBps > 250n ? 250n : sizeImpactBps);
@@ -174,7 +182,7 @@ function appendReceipt(ledger, entry) {
 export function quoteSwap(ledger, request) {
   const side = direction.safeParse(request.direction);
   const input = request.inputUnits && units.safeParse(request.inputUnits).success ? BigInt(request.inputUnits) : 0n;
-  const minimum = request.direction === "buy" ? minimumInput.USDG : minimumInput.NVDA;
+  const minimum = request.direction === "buy" ? minimumInput.USDG : minimumInput[PAPER_PAIR.ticker];
   /** @type {RejectCode | null} */
   const reason = request.pairId !== PAPER_PAIR.id ? "invalid_pair"
     : !side.success ? "invalid_direction"
@@ -203,16 +211,17 @@ export function quoteSwap(ledger, request) {
   return { ledger: { ...ledger, activeQuote: quote, nextSequence: ledger.nextSequence + 1 }, quote, receipt: null, error: null };
 }
 
-/** @param {PaperLedger} ledger @param {unknown} snapshot @param {{ direction: Direction, inputUnits: string | null }} request
+/** @param {PaperLedger} ledger @param {unknown} snapshot @param {{ ticker: string, direction: Direction, inputUnits: string | null }} request
  * @param {number} now @param {RejectCode} [failure] */
 export function reviewChainSwap(ledger, snapshot, request, now, failure = "service_unavailable") {
   const parsed = quoteSchema.safeParse({ .../** @type {object} */ (snapshot), id: "paper-quote-" + ledger.nextSequence });
   const quote = parsed.success ? parsed.data : null;
   const buying = request.direction === "buy";
-  const inputAsset = buying ? "USDG" : "ANT";
-  const outputAsset = buying ? "ANT" : "USDG";
+  const pair = stockTokenPair(request.ticker);
+  const inputAsset = buying ? "USDG" : request.ticker;
+  const outputAsset = buying ? request.ticker : "USDG";
   const next = { ...ledger, now, activeQuote: null };
-  if (!quote || quote.source !== "robinhood_chain" || quote.pairId !== ANT_PAIR.id || !quote.block ||
+  if (!pair || !quote || quote.source !== "robinhood_chain" || quote.pairId !== pair.id || quote.block?.pool !== pair.pool ||
       quote.direction !== request.direction || quote.input.units !== request.inputUnits || quote.input.asset !== inputAsset ||
       quote.output.asset !== outputAsset || quote.minimumOutput.asset !== outputAsset ||
       quote.networkFee.units !== "0" || quote.expiresAt <= now || (buying && !quote.exit)) {
@@ -252,7 +261,7 @@ export function submitPaperSwap(ledger, { quoteId, idempotencyKey, now }) {
   else if (!quote) reason = "quote_replaced";
   else if (ledger.now >= quote.expiresAt) reason = "quote_expired";
   else if (quote.direction === "buy" && (!quote.exit || ledger.now >= quote.exit.expiresAt)) reason = "exit_unavailable";
-  else if (BigInt(ledger.balances[quote.input.asset]) < BigInt(quote.input.units) ||
+  else if (BigInt(ledger.balances[quote.input.asset] ?? "0") < BigInt(quote.input.units) ||
            BigInt(ledger.balances.ETH) < BigInt(quote.networkFee.units)) reason = "insufficient_balance";
 
   if (!quote || reason) {
@@ -264,8 +273,8 @@ export function submitPaperSwap(ledger, { quoteId, idempotencyKey, now }) {
   }
 
   const balances = { ...ledger.balances };
-  balances[quote.input.asset] = (BigInt(balances[quote.input.asset]) - BigInt(quote.input.units)).toString();
-  balances[quote.output.asset] = (BigInt(balances[quote.output.asset]) + BigInt(quote.output.units)).toString();
+  balances[quote.input.asset] = (BigInt(balances[quote.input.asset] ?? "0") - BigInt(quote.input.units)).toString();
+  balances[quote.output.asset] = (BigInt(balances[quote.output.asset] ?? "0") + BigInt(quote.output.units)).toString();
   balances.ETH = (BigInt(balances.ETH) - BigInt(quote.networkFee.units)).toString();
   return { ...appendReceipt({ ...ledger, balances, activeQuote: null }, {
     idempotencyKey, quoteId, direction: quote.direction, stage: "submission",

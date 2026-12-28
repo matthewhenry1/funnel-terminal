@@ -23,12 +23,14 @@ test("unknown routes and writes are rejected", () => {
   assert.equal(request("/", "POST").status, 405);
   assert.equal(request("/api/trade/ant-quote?direction=buy&inputUnits=abc").status, 400);
   assert.equal(request("/api/trade/ant-quote", "POST").status, 405);
+  assert.equal(request("/api/trade/quote?id=ETH&direction=buy&inputUnits=100000000").status, 404);
+  assert.equal(request("/api/trade/quote?id=NVDA&direction=buy&inputUnits=abc").status, 400);
 });
 
 test("root and instrument URLs serve the Terminal shell", async () => {
   const root = await request("/");
   assert.match(await root.text(), /Terminal/);
-  for (const path of ["/markets/META", "/markets/ETH", "/trade/ANT"]) {
+  for (const path of ["/markets/META", "/markets/ETH", "/trade/ANT", "/trade/NVDA", "/trade/AMZN"]) {
     const response = await worker.fetch(new Request("https://example.test" + path), {
       ASSETS: { fetch: async request => new Response(new URL(request.url).pathname) },
     });

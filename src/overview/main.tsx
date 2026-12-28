@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { cloudflarePublishedClose, publishedCloseSource } from "../market/published-equity-close.js";
 import { equityChangeUnavailable, sessionCloseComparison, withSessionComparison } from "../market/equity-comparison.js";
 import { queryCompanyValuations } from "../market/company-valuations.js";
+import { defaultTradeTicker, fixtureTicker, perpetualMarket, stockTokenPair } from "../market/venue-markets.js";
 import { dailyMacroIds, instruments, liveSources, ribbonIds, tendies, treasuryIds } from "../market/instruments.js";
 import { SearchIcon, TickerSearch } from "./TickerSearch.js";
 import { hasCompanyNews } from "../market/company-news.js";
@@ -225,6 +226,13 @@ function ReferenceMoves({ quotes, onSelect }: { quotes: Quote[]; onSelect: (id: 
 
 const chartRanges = ["1D", "1W", "1M", "ALL"] as const;
 type ChartRange = typeof chartRanges[number];
+const perpetualChartRanges = ["1D", "1W", "1M"] as const;
+type PerpetualContext = {
+  market: string;
+  settlementAsset: string;
+  quote: { mark: number; oracle: number | null; fundingRate: number | null; receivedAt: number } | null;
+  book: { bid: number; ask: number; observedAt: number } | null;
+};
 type History = {
   id: string;
   range: ChartRange;
@@ -238,6 +246,7 @@ type History = {
   license?: { name: string; url: string };
   retainedAt?: number;
   emptyReason?: string;
+  perpetual?: PerpetualContext;
   session?: "regular" | "provider-daily";
   points: Quote["points"];
   coverage: {
@@ -343,15 +352,50 @@ function isAlpacaHistory(source?: string | null) {
   return source?.startsWith("Alpaca SIP") === true;
 }
 
-function Chart({ quote, showListedHistory, initialRange, externalSymbol }: {
-  quote: Quote; showListedHistory?: () => void; initialRange?: ChartRange; externalSymbol?: string;
+type PerpetualSnapshot = PerpetualContext & Pick<History, "id" | "range" | "interval" | "unit" |
+  "source" | "state" | "retainedAt" | "coverage"> & { candles: NonNullable<History["candles"]> };
+
+function perpetualHistory(snapshot: PerpetualSnapshot, market: string, ticker: string): History {
+  if (snapshot.market !== market || !Array.isArray(snapshot.candles) || !snapshot.coverage) {
+    throw new Error("Unexpected perpetual history");
+  }
+  const { market: coin, settlementAsset, quote, book, ...series } = snapshot;
+  return { ...series, id: series.id ?? ticker, kind: "candles", perpetual: { market: coin, settlementAsset, quote, book },
+    sourceUrl: "https://app.hyperliquid.xyz/trade/" + coin,
+    points: series.candles.map(candle => ({ at: candle.at, value: candle.close })),
+    coverage: { ...series.coverage, observedFrom: series.candles[0]?.at ?? null,
+      observedTo: series.candles.at(-1)?.at ?? null } };
+}
+
+const fundingRateLabel = new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 4 });
+
+function PerpetualStats({ market, stale }: { market: PerpetualContext; stale: boolean }) {
+  const { quote, book } = market;
+  const stats = [
+    ["Oracle", quote?.oracle == null ? "—" : number.format(quote.oracle)],
+    ["Best bid", book ? number.format(book.bid) : "—"],
+    ["Best ask", book ? number.format(book.ask) : "—"],
+    ["Hourly funding", quote?.fundingRate == null ? "—" : fundingRateLabel.format(quote.fundingRate)],
+  ];
+  return <>
+    {quote && <div className="quote"><strong>{number.format(quote.mark)}</strong><span>USD mark</span></div>}
+    <p className="quote-meta">{[market.market, market.settlementAsset + "-settled perpetual", stale ? "Last known" : null,
+      quote ? "Retrieved " + dateStamp(quote.receivedAt) : null].filter(Boolean).join(" · ")}</p>
+    <dl className="perpetual-stats" aria-label="Perpetual market data">
+      {stats.map(([label, amount]) => <div key={label}><dt>{label}</dt><dd>{amount}</dd></div>)}
+    </dl>
+  </>;
+}
+
+function Chart({ quote, showListedHistory, initialRange, externalSymbol, perpetual }: {
+  quote: Quote; showListedHistory?: () => void; initialRange?: ChartRange; externalSymbol?: string; perpetual?: string;
 }) {
   const isTendies = quote.id === tendies.id;
   const daily = dailyHistory.has(quote.id);
-  const supported = Object.hasOwn(providers, quote.id) || quote.source === "Massive" || isAlpacaHistory(quote.source);
+  const supported = Boolean(perpetual) || Object.hasOwn(providers, quote.id) || quote.source === "Massive" || isAlpacaHistory(quote.source);
   const [range, setRange] = useState<ChartRange | null>(() => supported ? initialRange ?? (daily ? "1M" : "1W") : null);
   const unit = isTendies ? "WETH" : quote.unit;
-  const [history, setHistory] = useState<History | "error" | null>(() => savedHistory(quote.id, range, unit));
+  const [history, setHistory] = useState<History | "error" | null>(() => perpetual ? null : savedHistory(quote.id, range, unit));
   const [alternate, setAlternate] = useState<History | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [refreshFailed, setRefreshFailed] = useState(false);
@@ -361,27 +405,30 @@ function Chart({ quote, showListedHistory, initialRange, externalSymbol }: {
   useEffect(() => {
     if (!range) return;
     const controller = new AbortController();
-    const params = new URLSearchParams({ id: quote.id, range, chart: "1" });
+    const params = new URLSearchParams({ id: quote.id, range });
+    if (!perpetual) params.set("chart", "1");
+    const endpoint = perpetual ? "/api/hyperliquid/perpetual?" : "/api/history?";
     let timer: number;
     let waitingTimer: number;
     let recheckedStale = false;
     async function load() {
-      let delay = 60_000;
+      let delay = perpetual ? 45_000 : 60_000;
       try {
         if (document.hidden) return;
         setRefreshing(true);
         setWaiting(false);
         waitingTimer = window.setTimeout(() => setWaiting(true), 2000);
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]);
-        const response = await fetch("/api/history?" + params, { signal });
+        const response = await fetch(endpoint + params, { signal });
         if (!response.ok) throw new Error("History is unavailable");
-        const result: History = await response.json();
+        const payload = await response.json();
+        const result: History = perpetual ? perpetualHistory(payload, perpetual, quote.id) : payload;
         if (result.id !== quote.id || result.range !== range ||
             (result.unit !== unit && !(quote.group === "crypto" && result.kind === "candles" && result.unit === "USDC")) ||
             !result.coverage || !Array.isArray(result.points)) throw new Error("Unexpected history response");
         if (result.emptyReason === "feed" && !result.points.length) throw new Error("History feed is unavailable");
         if (!controller.signal.aborted) {
-          const saved = savedHistory(quote.id, range, unit);
+          const saved = perpetual ? null : savedHistory(quote.id, range, unit);
           const sameBasis = saved?.source === result.source && saved?.kind === result.kind;
           const useSaved = saved && (sameBasis || !result.source) && (!result.points.length ||
             ((result.coverage.observedTo ?? 0) <= (saved.coverage.observedTo ?? 0) &&
@@ -429,11 +476,11 @@ function Chart({ quote, showListedHistory, initialRange, externalSymbol }: {
       window.clearTimeout(timer);
       window.clearTimeout(waitingTimer);
     };
-  }, [quote.id, quote.group, unit, range, attempt]);
+  }, [quote.id, quote.group, unit, range, attempt, perpetual]);
 
   function selectRange(next: ChartRange | null) {
     if (next === range) return;
-    setHistory(savedHistory(quote.id, next, unit));
+    setHistory(perpetual ? null : savedHistory(quote.id, next, unit));
     setAlternate(null);
     setRefreshFailed(false);
     setRefreshing(next !== null);
@@ -446,7 +493,7 @@ function Chart({ quote, showListedHistory, initialRange, externalSymbol }: {
   const fallback = range && requested && !requested.points.length && alternate?.id === quote.id && alternate.range !== range
     ? alternate : null;
   const current = fallback ?? requested;
-  const previewPoints = range && !archivedRange && !current?.points.length
+  const previewPoints = range && !perpetual && !archivedRange && !current?.points.length
     ? recentHistoryPreview(quote, range, unit, isTendies) : [];
   const preview = previewPoints.length > 0;
   const points = !range ? quote.points : preview ? previewPoints : current?.points ?? [];
@@ -460,7 +507,7 @@ function Chart({ quote, showListedHistory, initialRange, externalSymbol }: {
   [chartUnit, compactPrice, archiveLoaded]);
   const loading = range !== null && (history === null || refreshing);
   const unavailable = history === "error" || current?.emptyReason === "feed";
-  const statusMessage = isTendies ? "TENDIES / WETH" : archiveLoaded ? "Daily USD reference prices" :
+  const statusMessage = perpetual ? "Hyperliquid · trade[XYZ] perpetual" : isTendies ? "TENDIES / WETH" : archiveLoaded ? "Daily USD reference prices" :
     current?.kind === "candles" && chartUnit === "USDC" ? current.source : daily ? "Daily observations" : null;
   const rangeLabel = range === "ALL" ? "full" : range;
   const activity = refreshing ? (waiting && points.length ? "Refreshing…" : `Loading ${rangeLabel} history…`) : null;
@@ -471,13 +518,13 @@ function Chart({ quote, showListedHistory, initialRange, externalSymbol }: {
       refreshing && current?.points.length ? "Saved history" :
         current?.emptyReason === "pending_collection" ? null :
           current?.emptyReason === "no_completed_bars" ? "No completed bars" :
-            current?.coverage.missingBars && current.emptyReason === "missing_bars" ?
+            current?.coverage.missingBars && (perpetual || current.emptyReason === "missing_bars") ?
               `${current.coverage.missingBars} missing bars` :
         current?.points.length === 1 ? "1 observation in this range" :
           current?.state === "partial" ? "Partial history" : null;
   const canRetry = !refreshing && (unavailable || refreshFailed);
   const basis = current?.kind === "candles" ?
-    (isAlpacaHistory(current.source) ? current.session === "regular"
+    (perpetual ? "Completed perpetual trades in USD. Mark and oracle are reference prices." : isAlpacaHistory(current.source) ? current.session === "regular"
       ? "Regular-session consolidated bars, split-adjusted and delayed."
       : current.session === "provider-daily"
         ? "Alpaca daily consolidated bars, split-adjusted and available after the delayed session close."
@@ -492,11 +539,14 @@ function Chart({ quote, showListedHistory, initialRange, externalSymbol }: {
         current?.kind === "daily" ? "Published daily observations." : null;
 
   const single = points.length === 1 && !current?.candles?.length;
-  return <ChartPanel quote={supported ? quote : undefined} viewport={single ? "single" : "native"}
+  return <>
+    {current?.perpetual && <PerpetualStats market={current.perpetual} stale={Boolean(current.retainedAt || refreshFailed)}/>}
+    <ChartPanel quote={supported && !perpetual ? quote : undefined} viewport={single ? "single" : "native"}
     status={[statusMessage, requestStatus, partialMessage === requestStatus ? null : partialMessage,
       range === "ALL" && coverage?.observedFrom != null ? "From " + date.format(coverage.observedFrom) : null,
       points.length > 0 && !current?.points.length && refreshing ? activity : null].filter(Boolean).join(" · ")}
-    ranges={<ChartRanges range={range} ranges={chartRanges} recent={!isTendies} onSelect={selectRange}/>}
+    ranges={<ChartRanges range={range} ranges={perpetual ? perpetualChartRanges : chartRanges}
+      recent={!isTendies && !perpetual} onSelect={selectRange}/>}
     sourceDetails={<>
       {current?.source && <div><dt>History provider</dt><dd>{current.sourceUrl
         ? <a href={current.sourceUrl} target="_blank" rel="noreferrer">{current.source}</a> : current.source}</dd></div>}
@@ -504,6 +554,7 @@ function Chart({ quote, showListedHistory, initialRange, externalSymbol }: {
         <a href={current.license.url} target="_blank" rel="noreferrer">{current.license.name}</a>
       </dd></div>}
       {basis && <div><dt>History basis</dt><dd>{basis}</dd></div>}
+      {current?.perpetual?.book && <div><dt>Order book</dt><dd>{dateStamp(current.perpetual.book.observedAt)}</dd></div>}
       {coverage?.observedFrom != null && coverage.observedTo != null && <div><dt>History dates</dt><dd>
         {date.format(coverage.observedFrom)}{coverage.observedTo !== coverage.observedFrom && " – " + date.format(coverage.observedTo)}
       </dd></div>}
@@ -532,7 +583,8 @@ function Chart({ quote, showListedHistory, initialRange, externalSymbol }: {
           range ? "No observations in this range." : quote.state === "loading" ? "Retrieving observations…" :
             "No observations available for " + quote.name + "."}</span>
       </div>}
-  </ChartPanel>;
+    </ChartPanel>
+  </>;
 }
 
 const trendDay = 86_400_000;
@@ -707,83 +759,6 @@ function ListedChart({ quote, symbol, dark, benchmark }: { quote: Quote; symbol:
   </ChartPanel>;
 }
 
-const antPerpRanges = ["1D", "1W", "1M"] as const;
-type AntPerpRange = typeof antPerpRanges[number];
-type AntPerpSnapshot = {
-  range: AntPerpRange;
-  interval: string;
-  quote: { mark: number; oracle: number | null; fundingRate: number | null; receivedAt: number } | null;
-  book: { bid: number; ask: number; observedAt: number } | null;
-  candles: NonNullable<History["candles"]>;
-  retainedAt?: number;
-  coverage: { missingBars: number };
-};
-const fundingRateLabel = new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 4 });
-
-function AntPerpetualChart() {
-  const [range, setRange] = useState<AntPerpRange>("1W");
-  const [snapshot, setSnapshot] = useState<AntPerpSnapshot | null>(null);
-  const [failedRange, setFailedRange] = useState<AntPerpRange | null>(null);
-  useEffect(() => {
-    const controller = new AbortController();
-    let timer: number;
-    async function load() {
-      try {
-        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]);
-        const response = await fetch("/api/hyperliquid/ant?" + new URLSearchParams({ range }), { signal, cache: "no-store" });
-        if (!response.ok) throw new Error("ANT perpetual unavailable");
-        const result: AntPerpSnapshot = await response.json();
-        if (result.range !== range || !Array.isArray(result.candles)) throw new Error("Invalid ANT perpetual series");
-        if (!controller.signal.aborted) {
-          setSnapshot(result);
-          setFailedRange(null);
-        }
-      } catch {
-        if (!controller.signal.aborted) setFailedRange(range);
-      } finally {
-        if (!controller.signal.aborted) timer = window.setTimeout(load, 45_000);
-      }
-    }
-    void load();
-    return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [range]);
-  const current = snapshot?.range === range ? snapshot : null;
-  const quote = current?.quote;
-  const book = current?.book;
-  const candles = current?.candles ?? [];
-  const failed = failedRange === range;
-  const stale = failed || current?.retainedAt != null;
-  const stats = [
-    ["Oracle", quote?.oracle == null ? "—" : number.format(quote.oracle)],
-    ["Best bid", book ? number.format(book.bid) : "—"],
-    ["Best ask", book ? number.format(book.ask) : "—"],
-    ["Hourly funding", quote?.fundingRate == null ? "—" : fundingRateLabel.format(quote.fundingRate)],
-  ];
-  return <>
-    {quote && <div className="quote"><strong>{number.format(quote.mark)}</strong><span>USD mark</span></div>}
-    <p className="quote-meta">{["xyz:ANT · USDC-settled perpetual", stale && current ? "Last known" : null,
-      quote ? "Retrieved " + dateStamp(quote.receivedAt) : null].filter(Boolean).join(" · ")}</p>
-    <dl className="ant-perp-stats" aria-label="Perpetual market data">
-      {stats.map(([label, amount]) => <div key={label}><dt>{label}</dt><dd>{amount}</dd></div>)}
-    </dl>
-    <ChartPanel status={["Hyperliquid · trade[XYZ]", current?.interval, stale && current ? "Last known" : null,
-      current?.coverage.missingBars ? `${current.coverage.missingBars} missing bars` : null].filter(Boolean).join(" · ")}
-      ranges={<ChartRanges range={range} ranges={antPerpRanges} onSelect={next => {
-        if (next === "1D" || next === "1W" || next === "1M") setRange(next);
-      }}/>}
-      sourceDetails={<>
-        <div><dt>Market</dt><dd><a href="https://app.hyperliquid.xyz/trade/xyz:ANT">xyz:ANT on Hyperliquid</a></dd></div>
-        <div><dt>Chart basis</dt><dd>Completed trade candles in USD. The mark and oracle are reference prices.</dd></div>
-        {book && <div><dt>Order book</dt><dd>{dateStamp(book.observedAt)}</dd></div>}
-      </>}>
-      {candles.length ? <HistoryPlot key={range} points={candles.map(bar => ({ at: bar.at, value: bar.close }))} candles={candles}
-        daily={current?.interval === "1d"} preview={false} unit=" USD" formatPrice={number.format} formatTime={dateStamp}/> :
-        <div className="empty chart-empty" role="status">{failed ? "ANT perpetual data is temporarily unavailable." :
-          current ? "No completed trades are available in this range." : "Loading ANT perpetual data…"}</div>}
-    </ChartPanel>
-  </>;
-}
-
 type DatedPoint = { id: string; day: string; value: number; label?: string };
 
 function DatedPlot({ points, formatValue, activeId, onSelect }: {
@@ -913,7 +888,6 @@ const PaperTrade = lazy(() => import("./Trade.js").then(module => ({ default: mo
 type TerminalView = "markets" | "alpha" | "trade";
 
 const instrumentIds = new Set([...instruments, tendies, ...privateCompanies].map(item => item.id));
-type TradeInstrument = "ANT" | "NVDA";
 
 function readRoute() {
   const [, section, symbol] = location.pathname.split("/");
@@ -922,13 +896,15 @@ function readRoute() {
     params.get("view") === "alpha" ? "alpha" : "markets";
   const id = section === "markets" ? symbol : params.get("instrument") ?? history.state?.instrument ?? sessionStorage.getItem(refreshKey);
   const instrument = instrumentIds.has(id) ? id : "SPY";
-  const tradeInstrument: TradeInstrument = (section === "trade" ? symbol : history.state?.tradeInstrument) === "NVDA" ? "NVDA" : "ANT";
-  return { view, instrument, tradeInstrument };
+  const tradeInstrument = stockTokenPair(section === "trade" ? symbol : history.state?.tradeInstrument)?.ticker ?? defaultTradeTicker;
+  const fixture = tradeInstrument === fixtureTicker && (section === "trade" ? params.get("mode") === "fixture" : history.state?.fixture === true);
+  const showPerp = view === "markets" ? params.get("market") === "perpetual" : history.state?.showPerp === true;
+  return { view, instrument, tradeInstrument, fixture, showPerp };
 }
 
 function App() {
   const [route, setRoute] = useState(readRoute);
-  const { view, instrument, tradeInstrument } = route;
+  const { view, instrument, tradeInstrument, fixture, showPerp } = route;
   const [openedAlpha, setOpenedAlpha] = useState(view === "alpha");
   const [openedTrade, setOpenedTrade] = useState(view === "trade");
   useEffect(() => { sessionStorage.removeItem(refreshKey); }, []);
@@ -945,8 +921,8 @@ function App() {
   }, []);
 
   function navigate(next: typeof route) {
-    const path = next.view === "markets" ? "/markets/" + next.instrument :
-      next.view === "trade" ? "/trade/" + next.tradeInstrument : "/?view=alpha";
+    const path = next.view === "markets" ? "/markets/" + next.instrument + (next.showPerp ? "?market=perpetual" : "") :
+      next.view === "trade" ? "/trade/" + next.tradeInstrument + (next.fixture ? "?mode=fixture" : "") : "/?view=alpha";
     if (path !== location.pathname + location.search) history.pushState(next, "", path);
     if (next.view === "alpha") setOpenedAlpha(true);
     if (next.view === "trade") setOpenedTrade(true);
@@ -954,11 +930,11 @@ function App() {
   }
 
   function setInstrument(id: string) {
-    navigate({ ...route, view: "markets", instrument: id });
+    navigate({ ...route, view: "markets", instrument: id, showPerp: showPerp && Boolean(perpetualMarket(id)) });
   }
 
-  function openTrade(id: TradeInstrument) {
-    navigate({ ...route, view: "trade", tradeInstrument: id });
+  function openTrade(id: string, useFixture = false) {
+    navigate({ ...route, view: "trade", tradeInstrument: id, fixture: useFixture });
   }
 
   function refreshOverview() {
@@ -981,8 +957,7 @@ function App() {
   const [equityHistoryEnabled, setEquityHistoryEnabled] = useState(false);
   const [alpacaNewsEnabled, setAlpacaNewsEnabled] = useState(false);
   const [spotHistoryIds, setSpotHistoryIds] = useState<string[]>([]);
-  const [hyperliquidAntEnabled, setHyperliquidAntEnabled] = useState(false);
-  const [showPerp, setShowPerp] = useState(true);
+  const [activePerpetuals, setActivePerpetuals] = useState<string[]>([]);
   const [releases, setReleases] = useState<MacroReleases | null>(null);
   const [live, setLive] = useState<LiveQuote[] | null>(null);
   const quotes = [...instruments, tendies, ...privateCompanies].map<Quote>(item => {
@@ -993,6 +968,9 @@ function App() {
       state: source ? (live ? "unavailable" : "loading") : "unconnected", ...result };
   });
   const quote = quotes.find(item => item.id === instrument)!;
+  const currentTradeMarket = stockTokenPair(tradeInstrument) ?? stockTokenPair(defaultTradeTicker)!;
+  const instrumentTradeMarket = stockTokenPair(quote.id);
+  const venuePerpetual = activePerpetuals.includes(quote.id) ? perpetualMarket(quote.id) : undefined;
   const macroGroup = treasuryIds.includes(instrument) ? "treasury" :
     instrument === "WTI" || instrument === "BRENT" ? "oil" : null;
   const benchmark = benchmarks[quote.id];
@@ -1027,7 +1005,7 @@ function App() {
         const data = await response.json().catch(() => null);
         if (!controller.signal.aborted && data) {
           if (Array.isArray(data.spotHistoryIds)) setSpotHistoryIds(data.spotHistoryIds);
-          setHyperliquidAntEnabled(data.hyperliquidAntEnabled === true);
+          if (Array.isArray(data.perpetualTickers)) setActivePerpetuals(data.perpetualTickers);
         }
         if (!response.ok) throw new Error("Market data request failed");
         if (!Array.isArray(data.quotes)) throw new Error("Invalid market data response");
@@ -1138,7 +1116,7 @@ function App() {
           <button type="button" aria-current={view === "alpha" ? "page" : undefined}
             onClick={() => navigate({ ...route, view: "alpha" })}>Alpha</button>
           <button type="button" aria-current={view === "trade" ? "page" : undefined}
-            onClick={() => openTrade(instrument === "ANT" || instrument === "NVDA" ? instrument : tradeInstrument)}>Trade</button>
+            onClick={() => instrumentTradeMarket ? openTrade(instrumentTradeMarket.ticker) : openTrade(tradeInstrument, fixture)}>Trade</button>
         </nav>
       </div>
       <button type="button" className="search-trigger" id="open-search" aria-haspopup="dialog"
@@ -1155,7 +1133,7 @@ function App() {
     {openedAlpha && <div style={{ display: "contents" }} hidden={view !== "alpha"}><Alpha/></div>}
     {openedTrade && <div style={{ display: "contents" }} hidden={view !== "trade"}>
       <Suspense fallback={<main className="workspace"><p role="status">Loading paper trading…</p></main>}>
-        <PaperTrade key={tradeInstrument} ticker={tradeInstrument}
+        <PaperTrade key={tradeInstrument + ":" + fixture} market={currentTradeMarket} fixture={fixture}
           underlying={quotes.find(item => item.id === tradeInstrument)}
           openUnderlying={() => focusInstrument(tradeInstrument)} selectPair={openTrade}/>
       </Suspense>
@@ -1242,6 +1220,7 @@ function App() {
                 {detailQuote.comparison && <small>{detailQuote.comparison}</small>}</span>}
             </div>}
             <p className="quote-meta">
+              {venuePerpetual && showPerp && quote.value !== null && "Underlying · "}
               {benchmark && quote.value === null ? <>
                 Index quote unavailable · <a href={tradingViewSymbolUrl(benchmark.indexSymbol)}>
                   View {quote.name} on TradingView
@@ -1252,14 +1231,14 @@ function App() {
               </a></>}
             </p>
             {macroGroup && <MacroSeries group={macroGroup} quotes={quotes} selected={instrument} onSelect={setInstrument}/>}
-            {(quote.id === "ANT" || quote.id === "NVDA") && <div className="chart-ranges ant-market-options" role="group" aria-label="Market actions">
-              {quote.id === "ANT" && hyperliquidAntEnabled && <>
-                <button type="button" aria-pressed={showPerp} onClick={() => setShowPerp(true)}>Hyperliquid perp</button>
-                <button type="button" aria-pressed={!showPerp} onClick={() => setShowPerp(false)}>Listed history</button>
+            {(instrumentTradeMarket || venuePerpetual) && <div className="chart-ranges market-options" role="group" aria-label="Market actions">
+              {venuePerpetual && <>
+                <button type="button" aria-pressed={!showPerp} onClick={() => navigate({ ...route, showPerp: false })}>Listed history</button>
+                <button type="button" aria-pressed={showPerp} onClick={() => navigate({ ...route, showPerp: true })}>Hyperliquid perp</button>
               </>}
-              <button type="button" onClick={() => openTrade(quote.id === "ANT" ? "ANT" : "NVDA")}>Paper trade {quote.id}</button>
+              {instrumentTradeMarket && <button type="button" onClick={() => openTrade(instrumentTradeMarket.ticker)}>Paper trade {quote.id}</button>}
             </div>}
-            {quote.id === "ANT" && hyperliquidAntEnabled && showPerp ? <AntPerpetualChart/> : chartSymbol && live === null ? <ChartPanel viewport="embedded">
+            {venuePerpetual && showPerp ? <Chart key={venuePerpetual.coin} quote={quote} perpetual={venuePerpetual.coin}/> : chartSymbol && live === null ? <ChartPanel viewport="embedded">
               <div className="chart-body external-chart-slot" aria-busy="true">
                 <div className="chart-placeholder" role="status">Loading price history…</div>
               </div>

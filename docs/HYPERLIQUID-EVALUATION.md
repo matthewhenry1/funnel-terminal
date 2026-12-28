@@ -31,7 +31,7 @@ At matched five-minute closes, the median absolute numerical difference versus K
 
 The issuer identifies these as spot xStocks. For NVIDIA, Terminal's hosted delayed Alpaca SIP series delivered 40 of 40 five-minute bars from 14:30 to 17:50 UTC, with the end exclusive. Hyperliquid NVDAx delivered 14 of 40 in the same regular-session window. NVDAx, SPYx and QQQx offer their own prices and depth when the underlying market is closed. Compare each token with its underlying using the issuer's conversion basis. Treat HIP-3 markets as perpetuals with their own quote, funding and market identity. HyperCore books also describe a different product and venue from the Robinhood Chain stock tokens in Trade. [xStocks launch](https://xstocks.com/news/xstocks-goes-live-on-hyperliquid-bringing-the-markets-deepest-tokenized-equities-framework-to-traders) · [HIP-3](https://hyperliquid.gitbook.io/hyperliquid-docs/hyperliquid-improvement-proposals-hips/hip-3-builder-deployed-perpetuals)
 
-The ANT perpetual pilot returned 168 of 168 completed hourly candles across a seven-day sample with a timestamped public book, mark and oracle. The [Trade walkthrough](TRADE-PLAN.md#observed-ant-paper-route) uses a separate Robinhood Chain ANT / USDG pool for the quote and paper fill.
+The ANT and NVIDIA perpetuals each returned 168 of 168 completed hourly candles across a seven-day sample. At the catalog check, trade[XYZ] listed an active perpetual for each of the 10 tracked equities. These use the same Markets chart and collector with separate venue identifiers. The [Trade walkthrough](TRADE-PLAN.md#observed-ant-paper-route) uses Robinhood Chain direct USDG pools for all 10 tracked stock tokens plus SPY and QQQ tokenized ETFs.
 
 ## What the pilot changes
 

@@ -476,10 +476,10 @@ main {
 .quote-change > span { font-weight: 570; }
 .quote-meta { margin-top: 5px; color: var(--muted); font-size: 12px; line-height: 16px; }
 .quote-meta a { color: inherit; text-underline-offset: .18em; }
-.ant-market-options { width: fit-content; max-width: 100%; margin-top: 9px; }
-.ant-perp-stats { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 10px 0 0; font-size: 12px; }
-.ant-perp-stats dt { color: var(--muted); }
-.ant-perp-stats dd { margin: 2px 0 0; font-variant-numeric: tabular-nums; }
+.market-options { width: fit-content; max-width: 100%; margin-top: 9px; }
+.perpetual-stats { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 10px 0 0; font-size: 12px; }
+.perpetual-stats dt { color: var(--muted); }
+.perpetual-stats dd { margin: 2px 0 0; font-variant-numeric: tabular-nums; }
 
 .missing-comparison { color: var(--muted); text-decoration: none; }
 .watchlist-move-date { display: block; color: var(--muted); font-size: 0.75em; font-weight: 400; }

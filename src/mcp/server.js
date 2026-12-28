@@ -116,10 +116,10 @@ function buildServer(services, era) {
       async uri => resource(uri, await services.filingLog({ mode: "snapshot" })));
   }
 
-  if (services.hyperliquidAnt) {
-    server.registerResource("hyperliquid-ant", "market://hyperliquid/perpetuals/xyz:ANT",
-      resourceMetadata("trade[XYZ] ANT perpetual with one week of hourly candles, mark, oracle, funding and best bid and ask"),
-      async uri => resource(uri, await services.hyperliquidAnt()));
+  for (const market of services.perpetualMarkets ?? []) {
+    server.registerResource("hyperliquid-" + market.ticker.toLowerCase(), "market://hyperliquid/perpetuals/" + market.coin,
+      resourceMetadata("trade[XYZ] " + market.ticker + " perpetual with one week of hourly candles, mark, oracle, funding and best bid and ask"),
+      async uri => resource(uri, await services.perpetualHistory(market)));
   }
   server.registerResource("market-overview", resourceUris.overview, resourceMetadata("Current market and wire snapshot"),
     async uri => resource(uri, await query.overview()));

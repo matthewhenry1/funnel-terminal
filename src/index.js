@@ -4,8 +4,9 @@ import { filingWire, hasCompanyNews, queryCompanyNews } from "./market/company-n
 import { compareWireItems } from "./market/wire-channels.js";
 import { queryOverview } from "./overview/fixtures.js";
 import { queryMarketData } from "./market/sources.js";
-import { hyperliquidAntRanges, queryHyperliquidAnt } from "./market/hyperliquid-ant.js";
-import { quoteRobinhoodAnt, tradeRequest } from "./trade/robinhood-ant.js";
+import { perpetualRanges, queryPerpetual } from "./market/hyperliquid-perpetuals.js";
+import { defaultTradeTicker, perpetualMarket, perpetualTickers, stockTokenPair } from "./market/venue-markets.js";
+import { quoteStockToken, tradeRequest } from "./trade/robinhood-stock-token.js";
 import { historyRanges } from "./market/history.js";
 import { instruments, liveSources, tendies } from "./market/instruments.js";
 import { handleMcpRequest } from "./mcp/server.js";
@@ -83,7 +84,7 @@ async function collectRequestedData(env) {
     try {
       if (kind === "news") await alpacaWire(env, id);
       else if (kind === "listed") await listedHistoryRequest(env, id, range, interval, { collect: true });
-      else if (kind === "hyperliquid-ant") await antPerpetual(env, range);
+      else if (kind === "perpetual") await perpetualHistory(env, id, range);
       else {
         const url = new URL("https://terminal.internal/api/history");
         url.search = new URLSearchParams({ id, range });
@@ -144,7 +145,7 @@ async function marketData(request, context, env, readOnly = false) {
   ]);
   const markets = {
     spotHistoryIds: ["BTC", "ETH", "SOL", "HYPE"].filter(id => spotProvider(env, id)),
-    hyperliquidAntEnabled: env.HYPERLIQUID_SPOT_DATA === "1",
+    perpetualTickers: env.HYPERLIQUID_SPOT_DATA === "1" ? perpetualTickers : [],
   };
   if (!response.ok) return Response.json(markets, { status: response.status });
   const data = await response.json();
@@ -191,13 +192,15 @@ async function marketSnapshot(request, context, env, readOnly) {
   return response;
 }
 
-function antPerpetual(env, range, readOnly = false) {
+function perpetualHistory(env, id, range, readOnly = false) {
+  const market = perpetualMarket(id);
+  if (!market || !Object.hasOwn(perpetualRanges, range)) return new Response(null, { status: 404 });
   if (env.MARKET_COLLECTOR) {
-    const query = new URLSearchParams({ range, ...(readOnly && { peek: "1" }) });
-    return collector(env, "hyperliquid:xyz:ANT:" + range, "hyperliquid-ant?" + query);
+    const query = new URLSearchParams({ id, range, ...(readOnly && { peek: "1" }) });
+    return collector(env, "hyperliquid:" + market.coin + ":" + range, "hyperliquid-perpetual?" + query);
   }
   if (readOnly) return new Response(null, { status: 404 });
-  return queryHyperliquidAnt(range).then(data => Response.json(data));
+  return queryPerpetual(id, range).then(data => Response.json(data));
 }
 
 function unavailableHistory(id, range) {
@@ -421,13 +424,14 @@ function serve(request, env = {}, context) {
   const { pathname, searchParams } = url;
   if (pathname === "/mcp") {
     return handleMcpRequest(request, {
-      hyperliquidAnt: env.HYPERLIQUID_SPOT_DATA === "1" ? async () => {
-        registerIngestion(context, env, { kind: "hyperliquid-ant", id: "ANT", range: "1W" });
-        const response = await antPerpetual(env, "1W", true);
+      perpetualMarkets: env.HYPERLIQUID_SPOT_DATA === "1" ? perpetualTickers.map(perpetualMarket) : [],
+      perpetualHistory: async market => {
+        registerIngestion(context, env, { kind: "perpetual", id: market.ticker, range: "1W" });
+        const response = await perpetualHistory(env, market.ticker, "1W", true);
         if (response.ok) return response.json();
-        return { market: "xyz:ANT", kind: "perpetual", range: "1W", state: "unavailable",
+        return { id: market.ticker, market: market.coin, kind: "perpetual", range: "1W", state: "unavailable",
           emptyReason: "pending_collection", quote: null, book: null, candles: [] };
-      } : undefined,
+      },
       alphaLaunches: args => alphaRead(env, "launches", args),
       alphaActivity: env.ALPHA_COLLECTOR ? () => alphaRead(env, "activity") : undefined,
       alphaEvents: env.ALPHA_COLLECTOR ? args => alphaRead(env, "events", args) : undefined,
@@ -454,25 +458,32 @@ function serve(request, env = {}, context) {
       companyNews: async id => (await companyNews(request, context, id, env, true)).json(),
     });
   }
-  if (pathname === "/api/hyperliquid/ant" || pathname === "/api/trade/ant-quote") {
+  const legacyPerpetual = pathname === "/api/hyperliquid/ant";
+  const legacyQuote = pathname === "/api/trade/ant-quote";
+  const tradeQuote = pathname === "/api/trade/quote" || legacyQuote;
+  if (pathname === "/api/hyperliquid/perpetual" || legacyPerpetual || tradeQuote) {
     if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
     const headers = { "Cache-Control": "no-store" };
-    if (pathname === "/api/trade/ant-quote") {
-      const args = tradeRequest.safeParse(Object.fromEntries(searchParams));
+    const id = legacyPerpetual || legacyQuote ? defaultTradeTicker : searchParams.get("id");
+    if (tradeQuote) {
+      if (!stockTokenPair(id)) return Response.json({ error: "invalid_pair" }, { status: 404, headers });
+      const fields = new URLSearchParams(searchParams);
+      fields.delete("id");
+      const args = tradeRequest.safeParse(Object.fromEntries(fields));
       if (!args.success) return Response.json({ error: "invalid_amount" }, { status: 400, headers });
-      return quoteRobinhoodAnt(args.data).then(data => Response.json(data, { headers }), error => {
+      return quoteStockToken(id, args.data).then(data => Response.json(data, { headers }), error => {
         const reason = error.message === "exit_unavailable" ? "exit_unavailable" : "service_unavailable";
         return Response.json({ error: reason }, { status: 503, headers });
       });
     }
-    if (env.HYPERLIQUID_SPOT_DATA !== "1") return new Response(null, { status: 404 });
+    if (env.HYPERLIQUID_SPOT_DATA !== "1" || !perpetualMarket(id)) return new Response(null, { status: 404 });
     const range = searchParams.get("range") ?? "1W";
-    if (!Object.hasOwn(hyperliquidAntRanges, range)) return Response.json({ error: "Use 1D, 1W or 1M" }, { status: 400, headers });
-    return antPerpetual(env, range).then(response => {
+    if (!Object.hasOwn(perpetualRanges, range)) return Response.json({ error: "Use 1D, 1W or 1M" }, { status: 400, headers });
+    return perpetualHistory(env, id, range).then(response => {
       if (!response.ok) throw new Error("Hyperliquid unavailable");
       headers["Content-Type"] = "application/json";
       return new Response(response.body, { headers });
-    }).catch(() => Response.json({ error: "Hyperliquid ANT unavailable" }, { status: 503, headers }));
+    }).catch(() => Response.json({ error: "Hyperliquid perpetual unavailable" }, { status: 503, headers }));
   }
   if (pathname === "/api/alpha/activity") {
     if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
@@ -492,7 +503,8 @@ function serve(request, env = {}, context) {
   }
   const marketRoute = /^\/markets(?:\/([\w-]{1,40}))?\/?$/.exec(pathname);
   const marketId = marketRoute?.[1];
-  const shell = pathname === "/" || /^\/trade(?:\/(?:ANT|NVDA))?\/?$/.test(pathname) ||
+  const tradeRoute = /^\/trade(?:\/([\w-]{1,40}))?\/?$/.exec(pathname);
+  const shell = pathname === "/" || (tradeRoute && (!tradeRoute[1] || stockTokenPair(tradeRoute[1]))) ||
     (marketRoute && (!marketId || instrumentUnits.has(marketId) || privateInstrumentIds.has(marketId)));
   if (!shell && !["/health", "/api/overview", "/api/market-data", "/api/history", "/api/company-valuations", "/api/company-news", "/api/news-discovery"].includes(pathname)) {
     return new Response("Not found", { status: 404 });

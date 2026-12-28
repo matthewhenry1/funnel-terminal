@@ -7,7 +7,8 @@ import { massiveEnabled, massiveEquityIds, queryMassiveCandles } from "../market
 import { queryMarketHistory } from "../market/history.js";
 import { dailyMacroIds, liveSources } from "../market/instruments.js";
 import { loadSpotCandles, spotInterval, spotProvider } from "../market/spot-candles.js";
-import { hyperliquidAntRanges, queryHyperliquidAnt } from "../market/hyperliquid-ant.js";
+import { perpetualRanges, queryPerpetual } from "../market/hyperliquid-perpetuals.js";
+import { perpetualMarket } from "../market/venue-markets.js";
 import { TendiesCandles } from "./tendies-candles.js";
 import { ListedHistory } from "./listed-history.js";
 import { listedInterval } from "../market/listed-history.js";
@@ -204,7 +205,7 @@ export class MarketCollector {
     const interval = searchParams.get("interval") ?? undefined;
     const market = pathname === "/market";
     const history = pathname === "/history";
-    const hyperliquidAnt = pathname === "/hyperliquid-ant";
+    const hyperliquidPerpetual = pathname === "/hyperliquid-perpetual";
     const scheduled = searchParams.has("collect");
     const env = this.env;
     if (pathname === "/ingestion-requests") return this.ingestionRequests(request);
@@ -231,7 +232,7 @@ export class MarketCollector {
       return series ? Response.json(series) : new Response(null, { status: 400 });
     }
     if (pathname === "/spot-bars") return this.spot(id, interval, searchParams.has("peek"));
-    if (hyperliquidAnt && (env.HYPERLIQUID_SPOT_DATA !== "1" || !Object.hasOwn(hyperliquidAntRanges, range))) {
+    if (hyperliquidPerpetual && (env.HYPERLIQUID_SPOT_DATA !== "1" || !perpetualMarket(id) || !Object.hasOwn(perpetualRanges, range))) {
       return new Response(null, { status: 404 });
     }
     if (pathname === "/wire") return Response.json(await this.wire(scheduled));
@@ -272,8 +273,8 @@ export class MarketCollector {
         const response = await this.env.MARKET_COLLECTOR.getByName(name).fetch("https://market-collector/" + path);
         return response.ok ? response.json() : undefined;
       }, interval),
-    } : hyperliquidAnt ? {
-      ttl: () => 45_000, load: () => queryHyperliquidAnt(range),
+    } : hyperliquidPerpetual ? {
+      ttl: () => 45_000, load: () => queryPerpetual(id, range),
     } : news ? {
       ttl: () => 300_000,
       load: previous => queryAlpacaNews(id, env, Date.now(), previous).catch(error => {
@@ -296,7 +297,7 @@ export class MarketCollector {
     const saved = await this.record;
     const readOnly = searchParams.has("peek");
     if (readOnly && !saved) return new Response(null, { status: 404 });
-    const refreshOnRead = !readOnly && (history || news || hyperliquidAnt);
+    const refreshOnRead = !readOnly && (history || news || hyperliquidPerpetual);
     if (!refreshOnRead && !scheduled && !saved) return new Response(null, { status: 503 });
     const due = (refreshOnRead || scheduled) && (!saved || saved.expiresAt <= Date.now());
     if (due && Date.now() >= this.retryAt) {
@@ -308,7 +309,7 @@ export class MarketCollector {
     }
     if (!saved) return new Response(null, { status: 503 });
     if (saved.expiresAt > Date.now()) return Response.json(saved.data);
-    if (history || hyperliquidAnt) {
+    if (history || hyperliquidPerpetual) {
       return Response.json({ ...saved.data, state: saved.data.state === "available" ? "partial" : saved.data.state,
         retainedAt: saved.collectedAt });
     }

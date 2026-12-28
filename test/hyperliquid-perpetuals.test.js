@@ -6,7 +6,7 @@ import worker, { MarketCollector } from "../src/index.js";
 const epoch = Date.UTC(2026, 11, 28, 18, 35);
 const hour = 3_600_000;
 
-test("experimental ANT serves the same distinct perpetual in the browser and MCP", async t => {
+test("the same perpetual adapter serves distinct ANT and NVDA markets in the browser and MCP", async t => {
   t.mock.method(Date, "now", () => epoch);
   const upstream = t.mock.method(globalThis, "fetch", async (url, init) => {
     assert.equal(url, "https://api.hyperliquid.xyz/info");
@@ -17,30 +17,35 @@ test("experimental ANT serves the same distinct perpetual in the browser and MCP
         return Response.json([{ universe: [{ name: "xyz:NVDA" }, { name: "xyz:ANT" }] },
           [{ markPx: "120" }, { markPx: "154.45", oraclePx: "154.50", funding: "0" }]]);
       case "l2Book":
-        assert.equal(request.coin, "xyz:ANT");
-        return Response.json({ coin: "xyz:ANT", time: epoch - 100, levels: [[{ px: "154.41" }], [{ px: "154.42" }]] });
+        assert.ok(["xyz:ANT", "xyz:NVDA"].includes(request.coin));
+        return Response.json({ coin: request.coin, time: epoch - 100, levels: [[{ px: "154.41" }], [{ px: "154.42" }]] });
       case "candleSnapshot": {
-        assert.equal(request.req.coin, "xyz:ANT");
+        assert.ok(["xyz:ANT", "xyz:NVDA"].includes(request.req.coin));
         assert.equal(request.req.interval, "1h");
         const end = Math.floor(epoch / hour) * hour;
-        const bar = { s: "xyz:ANT", i: "1h", o: "154", h: "155", l: "153", c: "154.5", v: "100", n: 8 };
+        const bar = { s: request.req.coin, i: "1h", o: "154", h: "155", l: "153", c: "154.5", v: "100", n: 8 };
         return Response.json([{ ...bar, t: end - hour }, { ...bar, t: end }]);
       }
       default: throw new Error("Unexpected Hyperliquid request");
     }
   });
-  const data = new Map();
+  const collectors = new Map();
   const pending = [];
   const env = { HYPERLIQUID_SPOT_DATA: "1" };
-  const collector = new MarketCollector({ storage: { get: async key => data.get(key), put: async (key, value) => data.set(key, value) },
-    waitUntil: promise => pending.push(promise) }, env);
   env.MARKET_COLLECTOR = { getByName: name => {
-    assert.equal(name, "hyperliquid:xyz:ANT:1W");
-    return { fetch: url => collector.fetch(new Request(url)) };
+    assert.ok(["hyperliquid:xyz:ANT:1W", "hyperliquid:xyz:NVDA:1W"].includes(name));
+    if (!collectors.has(name)) {
+      const data = new Map();
+      collectors.set(name, new MarketCollector({
+        storage: { get: async key => data.get(key), put: async (key, value) => data.set(key, value) },
+        waitUntil: promise => pending.push(promise),
+      }, env));
+    }
+    return { fetch: url => collectors.get(name).fetch(new Request(url)) };
   } };
   const origin = "http://terminal.example";
   const handle = (url, init) => worker.fetch(new Request(new URL(url, origin), init), env);
-  const snapshot = await (await handle("/api/hyperliquid/ant")).json();
+  const snapshot = await (await handle("/api/hyperliquid/perpetual?id=ANT")).json();
   assert.equal(snapshot.market, "xyz:ANT");
   assert.equal(snapshot.kind, "perpetual");
   assert.equal(snapshot.unit, "USD");
@@ -60,5 +65,13 @@ test("experimental ANT serves the same distinct perpetual in the browser and MCP
   t.after(() => client.close());
   const { contents } = await client.readResource({ uri: "market://hyperliquid/perpetuals/xyz:ANT" });
   assert.deepEqual(JSON.parse(contents[0].text), snapshot);
+  const { contents: cold } = await client.readResource({ uri: "market://hyperliquid/perpetuals/xyz:NVDA" });
+  assert.equal(JSON.parse(cold[0].text).emptyReason, "pending_collection");
   assert.equal(upstream.mock.callCount(), 3);
+  const nvidia = await (await handle("/api/hyperliquid/perpetual?id=NVDA")).json();
+  assert.equal(nvidia.market, "xyz:NVDA");
+  assert.equal(nvidia.quote.mark, 120);
+  const { contents: stored } = await client.readResource({ uri: "market://hyperliquid/perpetuals/xyz:NVDA" });
+  assert.deepEqual(JSON.parse(stored[0].text), nvidia);
+  assert.equal(upstream.mock.callCount(), 6);
 });
