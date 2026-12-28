@@ -134,7 +134,7 @@ function commonAsOf(quotes, wire) {
 
 // Retrieval timestamps advance when a provider is polled, even on an unchanged observation.
 export function semanticSnapshot(value) {
-  return JSON.stringify(value, (key, item) => key === "asOf" || key === "retrievedAt" ? undefined : item);
+  return JSON.stringify(value, (key, item) => ["asOf", "retrievedAt", "delivery"].includes(key) ? undefined : item);
 }
 
 async function revision(value) {

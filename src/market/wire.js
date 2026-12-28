@@ -309,9 +309,21 @@ async function verifyRegionalStories(items, previous, now) {
       headers: { Accept: "text/html", "User-Agent": userAgent }, redirect: "error", signal: AbortSignal.timeout(8000),
     });
     const html = await readFeed(response, "utf-8", 512 * 1024);
-    const raw = /<script\s+type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/i.exec(html)?.[1];
-    const article = raw && JSON.parse(raw);
-    if (!article || (article.url ?? article.mainEntityOfPage?.["@id"]) !== item.sourceUrl) return null;
+    const article = [...html.matchAll(/<script\b[^>]*\btype\s*=\s*(?:"application\/ld\+json"|'application\/ld\+json'|application\/ld\+json(?=\s|>))[^>]*>([\s\S]*?)<\/script>/gi)]
+      .flatMap(([, raw]) => {
+        try {
+          const value = JSON.parse(raw);
+          return Array.isArray(value) ? value : value?.["@graph"] ?? [value];
+        } catch {
+          return [];
+        }
+      }).find(node => {
+        const canonical = node?.url ?? node?.mainEntityOfPage?.["@id"] ?? node?.mainEntityOfPage;
+        const original = new URL(item.sourceUrl);
+        const resolved = typeof canonical === "string" && URL.parse(canonical, original);
+        return node?.author && resolved?.origin === original.origin && resolved.pathname === original.pathname;
+      });
+    if (!article) return null;
     const authors = Array.isArray(article.author) ? article.author : [article.author];
     if (!authors.length || authors.some(author => {
       const profile = URL.parse(author?.url ?? "");
@@ -326,16 +338,21 @@ async function verifyRegionalStories(items, previous, now) {
       attributionNote: "RFE/RL original reporting. Publisher terms prohibit reuse for AI training." };
   }));
   if (checks.length && checks.every(check => check.status === "rejected")) {
-    const failure = checks[0].reason;
-    throw new Error("RFE/RL article verification failed: " + (failure instanceof Error ? failure.message : "request failed"));
+    throw new Error("RFE/RL article verification unavailable");
   }
   return checks.flatMap(check => check.status === "fulfilled" && check.value ? [check.value] : []);
 }
 
+function pollDue(previous, now) {
+  return !previous || previous.checkedAt == null || now >= previous.nextPoll;
+}
+
 async function pollFeed(publisher, feed, previous, now) {
-  if (previous && now < previous.nextPoll) return previous;
+  if (!pollDue(previous, now)) return previous;
   const cadence = (publisher.interval ?? 5) * 60_000;
   let retryAt = 0;
+  let httpStatus;
+  let received;
   try {
     const response = await fetch(feed, {
       headers: {
@@ -346,35 +363,38 @@ async function pollFeed(publisher, feed, previous, now) {
       },
       signal: AbortSignal.timeout(8000),
     });
+    httpStatus = response.status;
     retryAt = retryAfter(response, now);
     if (response.status === 304 && previous?.successAt != null) {
-      return { ...previous, nextPoll: now + cadence, successAt: now, failures: 0 };
+      return { ...previous, nextPoll: now + cadence, successAt: now, checkedAt: now, httpStatus, failures: 0 };
     }
     const body = await readFeed(response, publisher.encoding, publisher.maxBytes);
     const parsed = publisher.parse ? publisher.parse(body, publisher, now, feed) : parseRss(body, publisher);
+    received = parsed.length;
     const approved = publisher.verifyOwnership ? await verifyRegionalStories(parsed, previous, now) : parsed;
     const known = new Map((previous?.items ?? []).map(({ id, retrievedAt }) => [id, retrievedAt]));
     const items = orderedItems(approved).map(item => ({ ...item, retrievedAt: known.get(item.id) ?? now }));
-    return { items, successAt: now, failures: 0, nextPoll: now + cadence,
+    return { items, successAt: now, checkedAt: now, httpStatus, received, failures: 0, nextPoll: now + cadence,
       etag: response.headers.get("ETag"), lastModified: response.headers.get("Last-Modified") };
   } catch (error) {
     console.warn("Wire publisher refresh unavailable", publisher.id, new URL(feed).hostname,
       error instanceof Error ? error.message : "request failed");
     const failures = (previous?.failures ?? 0) + 1;
     const backoff = Math.min(2 * 60 * 60_000, cadence * 2 ** Math.min(failures - 1, 7));
-    return { ...previous, items: previous?.items ?? [], failures, nextPoll: Math.max(now + backoff, retryAt) };
+    return { ...previous, items: previous?.items ?? [], checkedAt: now, httpStatus, received, failures,
+      nextPoll: Math.max(now + backoff, retryAt) };
   }
 }
 
 export async function pollWirePublisher(publisher, previous = {}, now = Date.now()) {
-  if (publisher.feeds.every(feed => previous[feed] && now < previous[feed].nextPoll)) return previous;
+  if (publisher.feeds.every(feed => !pollDue(previous[feed], now))) return previous;
   const results = await Promise.all(publisher.feeds.map(feed => pollFeed(publisher, feed, previous[feed], now)));
   if (publisher.id === "hn" && results.every(record => record.failures || !record.items.length)) {
     const fallback = await queryHackerNewsApi(publisher).catch(() => null);
     if (fallback !== null) {
       const known = new Map((previous[publisher.feeds[0]]?.items ?? []).map(item => [item.id, item.retrievedAt]));
       results[0] = { items: fallback.map(item => ({ ...item, retrievedAt: known.get(item.id) ?? now })),
-        successAt: now, failures: 0, nextPoll: now + 5 * 60_000 };
+        successAt: now, checkedAt: now, received: fallback.length, failures: 0, nextPoll: now + 5 * 60_000 };
     }
   }
   return Object.fromEntries(publisher.feeds.map((feed, index) => [feed, results[index]]));
@@ -390,6 +410,10 @@ export function storedWire(states, now = Date.now()) {
     return {
       id: publisher.id, name: publisher.name, state: available ? "available" : "unavailable",
       items: orderedItems(usable.flatMap(record => record.items)).slice(0, publisher.limit ?? maxItems),
+      delivery: records.filter(record => record.checkedAt != null).map(record => ({
+        checkedAt: record.checkedAt, httpStatus: record.httpStatus ?? null,
+        eligible: record.received ?? null, accepted: record.failures ? null : record.items.length,
+      })),
       checkedAt, ...(checkedAt !== null && usable.some(record => record.failures) &&
         { retainedAt: Math.min(...usable.filter(record => record.failures).map(record => record.successAt)) }),
     };
@@ -400,7 +424,8 @@ export function storedWire(states, now = Date.now()) {
     state: results.some(result => result.state === "available") ? "available" :
       results.some(result => result.items.length) ? "partial" : "unavailable",
     retrievedAt: checks.length ? Math.max(...checks) : null,
-    sources: results.map(({ id, name, state, retainedAt }) => ({ id, name, state, ...(retainedAt !== undefined && { retainedAt }) })),
+    sources: results.map(({ id, name, state, retainedAt, delivery }) => ({ id, name, state,
+      ...(delivery.length && { delivery }), ...(retainedAt !== undefined && { retainedAt }) })),
     items: results.flatMap(result => result.items).sort(compareWireItems),
   };
 }
