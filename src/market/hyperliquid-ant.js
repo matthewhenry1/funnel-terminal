@@ -1,0 +1,76 @@
+export const hyperliquidAntMarket = "xyz:ANT";
+export const hyperliquidAntRanges = { "1D": ["5m", 300_000, 288], "1W": ["1h", 3_600_000, 168], "1M": ["1d", 86_400_000, 30] };
+export const hyperliquidAntSource = "Hyperliquid · trade[XYZ]";
+
+function finite(value) {
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  if (typeof value === "string" && !value.trim()) return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+function positive(value) {
+  const number = finite(value);
+  return number > 0 ? number : null;
+}
+
+async function info(body) {
+  const response = await fetch("https://api.hyperliquid.xyz/info", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body), signal: AbortSignal.timeout(6_500),
+  });
+  if (!response.ok) throw new Error("Hyperliquid info HTTP " + response.status);
+  return response.json();
+}
+
+async function readContext() {
+  const result = await info({ type: "metaAndAssetCtxs", dex: "xyz" });
+  const index = result?.[0]?.universe?.findIndex(item => item.name === hyperliquidAntMarket) ?? -1;
+  const market = result?.[1]?.[index];
+  const mark = positive(market?.markPx);
+  if (mark === null) throw new Error("Hyperliquid ANT mark unavailable");
+  return { mark, oracle: positive(market.oraclePx), fundingRate: finite(market.funding), receivedAt: Date.now() };
+}
+
+async function readBook() {
+  const book = await info({ type: "l2Book", coin: hyperliquidAntMarket });
+  const bid = positive(book?.levels?.[0]?.[0]?.px);
+  const ask = positive(book?.levels?.[1]?.[0]?.px);
+  if (book?.coin !== hyperliquidAntMarket || !Number.isSafeInteger(book.time) || book.time <= 0 ||
+      book.time > Date.now() || bid === null || ask === null || bid > ask) throw new Error("Hyperliquid ANT book unavailable");
+  return { bid, ask, observedAt: book.time };
+}
+
+async function readCandles(interval, duration, start, end) {
+  const payload = await info({ type: "candleSnapshot", req: { coin: hyperliquidAntMarket, interval, startTime: start, endTime: end } });
+  if (!Array.isArray(payload) || payload.some(row => row?.s !== hyperliquidAntMarket || row?.i !== interval)) {
+    throw new Error("Unexpected Hyperliquid ANT candle series");
+  }
+  const candles = new Map();
+  for (const row of payload) {
+    if (!Number.isSafeInteger(row.t) || row.t < start || row.t + duration > end || row.t % duration !== 0) continue;
+    const [open, high, low, close, volume] = [row.o, row.h, row.l, row.c, row.v].map(positive);
+    if ([open, high, low, close, volume].some(value => value === null) || positive(row.n) === null ||
+        low > Math.min(open, close) || high < Math.max(open, close)) continue;
+    candles.set(row.t, { at: row.t, open, high, low, close, volume });
+  }
+  return [...candles.values()].sort((left, right) => left.at - right.at);
+}
+
+export async function queryHyperliquidAnt(range, now = Date.now()) {
+  if (!Object.hasOwn(hyperliquidAntRanges, range)) throw new RangeError("Unsupported Hyperliquid ANT range");
+  const [interval, duration, expectedBars] = hyperliquidAntRanges[range];
+  const end = Math.floor(now / duration) * duration;
+  const start = end - expectedBars * duration;
+  const [contextResult, bookResult, candleResult] = await Promise.allSettled([readContext(), readBook(), readCandles(interval, duration, start, end)]);
+  const quote = contextResult.status === "fulfilled" ? contextResult.value : null;
+  const book = bookResult.status === "fulfilled" ? bookResult.value : null;
+  const candles = candleResult.status === "fulfilled" ? candleResult.value : [];
+  if (!quote && !book && !candles.length) throw new Error("Hyperliquid ANT unavailable");
+  const missingBars = expectedBars - candles.length;
+  return {
+    market: hyperliquidAntMarket, source: hyperliquidAntSource, kind: "perpetual", unit: "USD", settlementAsset: "USDC",
+    range, interval, state: quote && book && missingBars === 0 ? "available" : "partial", quote, book, candles,
+    coverage: { requestedFrom: start, requestedTo: end, expectedBars, missingBars },
+  };
+}

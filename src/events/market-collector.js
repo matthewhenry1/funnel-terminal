@@ -7,6 +7,7 @@ import { massiveEnabled, massiveEquityIds, queryMassiveCandles } from "../market
 import { queryMarketHistory } from "../market/history.js";
 import { dailyMacroIds, liveSources } from "../market/instruments.js";
 import { loadSpotCandles, spotInterval, spotProvider } from "../market/spot-candles.js";
+import { hyperliquidAntRanges, queryHyperliquidAnt } from "../market/hyperliquid-ant.js";
 import { TendiesCandles } from "./tendies-candles.js";
 import { ListedHistory } from "./listed-history.js";
 import { listedInterval } from "../market/listed-history.js";
@@ -177,9 +178,10 @@ export class MarketCollector {
       const entry = await request.json();
       const key = "request:" + entry.kind + ":" + entry.id + ":" + (entry.range ?? "") + ":" + (entry.interval ?? "");
       const saved = await storage.get(key);
-      if (!saved || saved.expiresAt < now + 25 * 60_000) {
+      if (!saved || saved.expiresAt < now + 25 * 60_000 || (entry.foreground && !saved.foreground && !saved.served)) {
         const limited = saved || (await storage.list({ prefix: "request:", limit: 200 })).size < 200;
-        if (limited) await storage.put(key, { ...entry, dueAt: saved?.dueAt ?? now, expiresAt: now + 30 * 60_000 });
+        if (limited) await storage.put(key, { ...entry, dueAt: saved?.dueAt ?? now, expiresAt: now + 30 * 60_000,
+          foreground: Boolean(entry.foreground || saved?.foreground), served: saved?.served ?? false });
       }
       return new Response(null, { status: 204 });
     }
@@ -187,10 +189,12 @@ export class MarketCollector {
     const expired = requests.filter(([, item]) => item.expiresAt <= now).map(([key]) => key);
     if (expired.length) await storage.delete(expired);
     const due = requests.filter(([, item]) => item.dueAt <= now && item.expiresAt > now)
-      .sort((left, right) => left[1].dueAt - right[1].dueAt).slice(0, 4);
-    if (due.length) await storage.put(Object.fromEntries(due.map(([key, item]) =>
-      [key, { ...item, dueAt: now + (item.kind === "news" ? 300_000 : 180_000) }])));
-    return Response.json(due.map(([, item]) => item));
+      .sort((left, right) => left[1].dueAt - right[1].dueAt);
+    const priority = due.filter(([, item]) => item.foreground && !item.served).slice(0, 2);
+    const claimed = [...priority, ...due.filter(entry => !priority.includes(entry))].slice(0, 4);
+    if (claimed.length) await storage.put(Object.fromEntries(claimed.map(([key, item]) =>
+      [key, { ...item, served: true, dueAt: now + (item.kind === "news" ? 300_000 : 180_000) }])));
+    return Response.json(claimed.map(([, item]) => item));
   }
 
   async fetch(request) {
@@ -200,6 +204,7 @@ export class MarketCollector {
     const interval = searchParams.get("interval") ?? undefined;
     const market = pathname === "/market";
     const history = pathname === "/history";
+    const hyperliquidAnt = pathname === "/hyperliquid-ant";
     const scheduled = searchParams.has("collect");
     const env = this.env;
     if (pathname === "/ingestion-requests") return this.ingestionRequests(request);
@@ -226,6 +231,9 @@ export class MarketCollector {
       return series ? Response.json(series) : new Response(null, { status: 400 });
     }
     if (pathname === "/spot-bars") return this.spot(id, interval, searchParams.has("peek"));
+    if (hyperliquidAnt && (env.HYPERLIQUID_SPOT_DATA !== "1" || !Object.hasOwn(hyperliquidAntRanges, range))) {
+      return new Response(null, { status: 404 });
+    }
     if (pathname === "/wire") return Response.json(await this.wire(scheduled));
     const news = pathname === "/alpaca-news";
     if (news && (!alpacaNewsEnabled(env) || !alpacaEquityIds.includes(id))) {
@@ -264,6 +272,8 @@ export class MarketCollector {
         const response = await this.env.MARKET_COLLECTOR.getByName(name).fetch("https://market-collector/" + path);
         return response.ok ? response.json() : undefined;
       }, interval),
+    } : hyperliquidAnt ? {
+      ttl: () => 45_000, load: () => queryHyperliquidAnt(range),
     } : news ? {
       ttl: () => 300_000,
       load: previous => queryAlpacaNews(id, env, Date.now(), previous).catch(error => {
@@ -286,7 +296,7 @@ export class MarketCollector {
     const saved = await this.record;
     const readOnly = searchParams.has("peek");
     if (readOnly && !saved) return new Response(null, { status: 404 });
-    const refreshOnRead = !readOnly && (history || news);
+    const refreshOnRead = !readOnly && (history || news || hyperliquidAnt);
     if (!refreshOnRead && !scheduled && !saved) return new Response(null, { status: 503 });
     const due = (refreshOnRead || scheduled) && (!saved || saved.expiresAt <= Date.now());
     if (due && Date.now() >= this.retryAt) {
@@ -298,7 +308,7 @@ export class MarketCollector {
     }
     if (!saved) return new Response(null, { status: 503 });
     if (saved.expiresAt > Date.now()) return Response.json(saved.data);
-    if (history) {
+    if (history || hyperliquidAnt) {
       return Response.json({ ...saved.data, state: saved.data.state === "available" ? "partial" : saved.data.state,
         retainedAt: saved.collectedAt });
     }

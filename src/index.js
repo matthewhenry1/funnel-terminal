@@ -4,6 +4,8 @@ import { filingWire, hasCompanyNews, queryCompanyNews } from "./market/company-n
 import { compareWireItems } from "./market/wire-channels.js";
 import { queryOverview } from "./overview/fixtures.js";
 import { queryMarketData } from "./market/sources.js";
+import { hyperliquidAntRanges, queryHyperliquidAnt } from "./market/hyperliquid-ant.js";
+import { quoteRobinhoodAnt, tradeRequest } from "./trade/robinhood-ant.js";
 import { historyRanges } from "./market/history.js";
 import { instruments, liveSources, tendies } from "./market/instruments.js";
 import { handleMcpRequest } from "./mcp/server.js";
@@ -18,6 +20,8 @@ export { NewsDiscoveryLog } from "./events/news-discovery-log.js";
 export { FilingLog } from "./events/filing-log.js";
 export { AlphaCollector } from "./events/alpha-collector.js";
 const instrumentUnits = new Map([...instruments, tendies].map(item => [item.id, item.unit]));
+const privateInstrumentIds = new Set(queryCompanyValuations().valuations
+  .filter(record => !record.symbol).map(record => record.companyId));
 
 async function alphaRead(env, path, args = {}) {
   if (env.ALPHA_COLLECTOR) {
@@ -79,6 +83,7 @@ async function collectRequestedData(env) {
     try {
       if (kind === "news") await alpacaWire(env, id);
       else if (kind === "listed") await listedHistoryRequest(env, id, range, interval, { collect: true });
+      else if (kind === "hyperliquid-ant") await antPerpetual(env, range);
       else {
         const url = new URL("https://terminal.internal/api/history");
         url.search = new URLSearchParams({ id, range });
@@ -137,9 +142,13 @@ async function marketData(request, context, env, readOnly = false) {
     marketSnapshot(request, context, env, readOnly),
     env.NEWS_DISCOVERY ? articleDiscovery(env, !readOnly) : null,
   ]);
-  if (!response.ok) return response;
+  const markets = {
+    spotHistoryIds: ["BTC", "ETH", "SOL", "HYPE"].filter(id => spotProvider(env, id)),
+    hyperliquidAntEnabled: env.HYPERLIQUID_SPOT_DATA === "1",
+  };
+  if (!response.ok) return Response.json(markets, { status: response.status });
   const data = await response.json();
-  return Response.json({ ...data, alpacaNewsEnabled: alpacaNewsEnabled(env), krakenSpot: Boolean(spotProvider(env, "BTC")),
+  return Response.json({ ...data, ...markets, alpacaNewsEnabled: alpacaNewsEnabled(env), krakenSpot: spotProvider(env, "BTC") === "kraken",
     quotes: data.quotes.map(quote => quote.unit != null ? quote : { ...quote, unit: instrumentUnits.get(quote.id) }),
     wire: discovery ? mergeWire(data.wire, discovery) : data.wire });
 }
@@ -182,6 +191,15 @@ async function marketSnapshot(request, context, env, readOnly) {
   return response;
 }
 
+function antPerpetual(env, range, readOnly = false) {
+  if (env.MARKET_COLLECTOR) {
+    const query = new URLSearchParams({ range, ...(readOnly && { peek: "1" }) });
+    return collector(env, "hyperliquid:xyz:ANT:" + range, "hyperliquid-ant?" + query);
+  }
+  if (readOnly) return new Response(null, { status: 404 });
+  return queryHyperliquidAnt(range).then(data => Response.json(data));
+}
+
 function unavailableHistory(id, range) {
   return Response.json({
     id, range, kind: null, source: null, state: "unavailable", points: [],
@@ -195,12 +213,12 @@ async function marketHistory(request, context, params, env, readOnly = false) {
   const id = params.get("id") ?? "";
   const range = params.get("range") ?? "";
   const providerEquity = equityProvider(env, id);
-  const providerSpot = spotProvider(env, id);
+  const requested = params.get("interval");
+  const providerSpot = range === "ALL" && !requested ? null : spotProvider(env, id);
   if ((!Object.hasOwn(liveSources, id) && !providerEquity) || !Object.hasOwn(historyRanges, range)) {
     return Response.json({ error: "A supported instrument and a range of 1D, 1W, 1M, or ALL are required" }, { status: 400 });
   }
 
-  const requested = params.get("interval");
   const asOfParam = params.get("asOf");
   const asOf = asOfParam === null ? undefined : Number(asOfParam);
   if (asOf !== undefined && (!/^\d{1,16}$/.test(asOfParam) || !Number.isSafeInteger(asOf) || asOf > Date.now())) {
@@ -209,7 +227,8 @@ async function marketHistory(request, context, params, env, readOnly = false) {
   const resolution = providerEquity === "alpaca" && listedInterval(range, requested);
   if (env.MARKET_COLLECTOR && resolution) {
     if (asOf === undefined && !listedPilotIds.includes(id)) {
-      registerIngestion(context, env, { kind: "listed", id, range: "1M", interval: resolution });
+      registerIngestion(context, env, { kind: "listed", id, range: "1M", interval: resolution,
+        foreground: !readOnly && params.get("chart") === "1" });
     }
     return listedHistoryRequest(env, id, range, resolution, { asOf });
   }
@@ -402,6 +421,13 @@ function serve(request, env = {}, context) {
   const { pathname, searchParams } = url;
   if (pathname === "/mcp") {
     return handleMcpRequest(request, {
+      hyperliquidAnt: env.HYPERLIQUID_SPOT_DATA === "1" ? async () => {
+        registerIngestion(context, env, { kind: "hyperliquid-ant", id: "ANT", range: "1W" });
+        const response = await antPerpetual(env, "1W", true);
+        if (response.ok) return response.json();
+        return { market: "xyz:ANT", kind: "perpetual", range: "1W", state: "unavailable",
+          emptyReason: "pending_collection", quote: null, book: null, candles: [] };
+      } : undefined,
       alphaLaunches: args => alphaRead(env, "launches", args),
       alphaActivity: env.ALPHA_COLLECTOR ? () => alphaRead(env, "activity") : undefined,
       alphaEvents: env.ALPHA_COLLECTOR ? args => alphaRead(env, "events", args) : undefined,
@@ -418,6 +444,7 @@ function serve(request, env = {}, context) {
       alpacaConfigured: alpacaConfigured(env),
       alpacaNewsEnabled: alpacaNewsEnabled(env),
       candleFeedConnected: id => Boolean(equityProvider(env, id) || spotProvider(env, id) || (id === tendies.id && env.MARKET_COLLECTOR)),
+      defaultSpotInterval: (id, range) => spotProvider(env, id) ? spotInterval(range) : null,
       equityCandles: (id, range, interval, asOf) => {
         if (!["1m", "5m", "30m", "1h", "1d", "1mo"].includes(interval)) return {};
         return marketHistory(request, context, new URLSearchParams({ id, range, interval, ...(asOf !== undefined && { asOf }) }), env, true)
@@ -426,6 +453,26 @@ function serve(request, env = {}, context) {
       articleDiscovery: env.NEWS_DISCOVERY ? () => articleDiscovery(env) : undefined,
       companyNews: async id => (await companyNews(request, context, id, env, true)).json(),
     });
+  }
+  if (pathname === "/api/hyperliquid/ant" || pathname === "/api/trade/ant-quote") {
+    if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
+    const headers = { "Cache-Control": "no-store" };
+    if (pathname === "/api/trade/ant-quote") {
+      const args = tradeRequest.safeParse(Object.fromEntries(searchParams));
+      if (!args.success) return Response.json({ error: "invalid_amount" }, { status: 400, headers });
+      return quoteRobinhoodAnt(args.data).then(data => Response.json(data, { headers }), error => {
+        const reason = error.message === "exit_unavailable" ? "exit_unavailable" : "service_unavailable";
+        return Response.json({ error: reason }, { status: 503, headers });
+      });
+    }
+    if (env.HYPERLIQUID_SPOT_DATA !== "1") return new Response(null, { status: 404 });
+    const range = searchParams.get("range") ?? "1W";
+    if (!Object.hasOwn(hyperliquidAntRanges, range)) return Response.json({ error: "Use 1D, 1W or 1M" }, { status: 400, headers });
+    return antPerpetual(env, range).then(response => {
+      if (!response.ok) throw new Error("Hyperliquid unavailable");
+      headers["Content-Type"] = "application/json";
+      return new Response(response.body, { headers });
+    }).catch(() => Response.json({ error: "Hyperliquid ANT unavailable" }, { status: 503, headers }));
   }
   if (pathname === "/api/alpha/activity") {
     if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
@@ -443,14 +490,18 @@ function serve(request, env = {}, context) {
     if (!parsed.success) return Response.json({ error: "Invalid Alpha query" }, { status: 400 });
     return alphaRead(env, path, parsed.data).then(data => Response.json(data, { headers: { "Cache-Control": "no-store" } }));
   }
-  if (!["/", "/health", "/api/overview", "/api/market-data", "/api/history", "/api/company-valuations", "/api/company-news", "/api/news-discovery"].includes(pathname)) {
+  const marketRoute = /^\/markets(?:\/([\w-]{1,40}))?\/?$/.exec(pathname);
+  const marketId = marketRoute?.[1];
+  const shell = pathname === "/" || /^\/trade(?:\/(?:ANT|NVDA))?\/?$/.test(pathname) ||
+    (marketRoute && (!marketId || instrumentUnits.has(marketId) || privateInstrumentIds.has(marketId)));
+  if (!shell && !["/health", "/api/overview", "/api/market-data", "/api/history", "/api/company-valuations", "/api/company-news", "/api/news-discovery"].includes(pathname)) {
     return new Response("Not found", { status: 404 });
   }
   if (!["GET", "HEAD"].includes(request.method)) {
     return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
   }
-  if (pathname === "/") {
-    return env.ASSETS.fetch(request).then(asset => {
+  if (shell) {
+    return env.ASSETS.fetch(new Request(new URL("/", url), request)).then(asset => {
       const headers = new Headers(asset.headers);
       headers.set("Cache-Control", "no-store");
       headers.set("Cloudflare-CDN-Cache-Control", "no-store");

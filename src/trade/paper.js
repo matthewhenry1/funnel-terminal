@@ -10,10 +10,12 @@ export const PAPER_PAIR = Object.freeze({
   issuer: "Robinhood",
   symbol: "NVDA / USDG",
 });
-export const PAPER_ASSETS = Object.freeze({ USDG: 6, NVDA: 8, ETH: 18 });
+export const ANT_PAIR = Object.freeze({ ...PAPER_PAIR, id: "4663:uniswap-v3:ant-usdg", symbol: "ANT / USDG" });
+export const ANT_STORE_KEY = "terminal-paper-ant-v1";
+export const PAPER_ASSETS = Object.freeze({ USDG: 6, NVDA: 8, ANT: 18, ETH: 18 });
 
 const units = z.string().regex(/^(0|[1-9]\d*)$/);
-const asset = z.enum(["USDG", "NVDA", "ETH"]);
+const asset = z.enum(["USDG", "NVDA", "ANT", "ETH"]);
 const direction = z.enum(["buy", "sell"]);
 const scenario = z.enum(["normal", "missing-exit", "outage"]);
 const code = z.enum([
@@ -30,20 +32,23 @@ const routeSchema = z.object({
   fee: amountSchema,
   networkFee: amountSchema,
   networkEstimate: amountSchema,
-  impactBps: z.number().int().nonnegative(),
+  impactBps: z.number().int().nonnegative().nullable(),
+  gasUnits: z.number().int().positive().optional(),
 });
 const quoteSchema = routeSchema.extend({
   id: z.string(),
-  pairId: z.literal(PAPER_PAIR.id),
+  pairId: z.enum([PAPER_PAIR.id, ANT_PAIR.id]),
   direction,
-  source: z.literal("synthetic"),
-  venue: z.literal("Simulated Robinhood Chain pool"),
+  source: z.enum(["synthetic", "robinhood_chain"]),
+  venue: z.enum(["Simulated Robinhood Chain pool", "Uniswap v3"]),
+  block: z.object({ number: timestamp, hash: z.string().regex(/^0x[0-9a-f]{64}$/),
+    at: timestamp, pool: z.string().regex(/^0x[0-9a-f]{40}$/) }).optional(),
   observedAt: timestamp,
   expiresAt: timestamp,
   exit: routeSchema.extend({ observedAt: timestamp, expiresAt: timestamp }).nullable(),
-  roundTripCost: amountSchema.nullable(),
+  roundTripCost: z.object({ units: z.string().regex(/^-?(0|[1-9]\d*)$/), asset }).nullable(),
 });
-const balancesSchema = z.object({ USDG: units, NVDA: units, ETH: units });
+const balancesSchema = z.object({ USDG: units, NVDA: units, ANT: units.default("0"), ETH: units });
 const receiptSchema = z.object({
   id: z.string(),
   idempotencyKey: z.string().nullable(),
@@ -104,7 +109,7 @@ export function createPaperLedger() {
     now: PAPER_CLOCK_START,
     scenario: "normal",
     nextSequence: 1,
-    balances: { USDG: "1000000000", NVDA: "0", ETH: "50000000000000000" },
+    balances: { USDG: "1000000000", NVDA: "0", ANT: "0", ETH: "50000000000000000" },
     activeQuote: null,
     activity: [],
   };
@@ -125,6 +130,7 @@ export function parsePaperAmount(value, assetId) {
 /** @param {string} value @param {Asset} assetId @param {number} minimumDecimals */
 export function formatPaperAmount(value, assetId, minimumDecimals = 0) {
   const precision = PAPER_ASSETS[assetId];
+  if (value.startsWith("-")) return "-" + formatPaperAmount(value.slice(1), assetId, minimumDecimals);
   const digits = value.padStart(precision + 1, "0");
   const whole = digits.slice(0, -precision);
   const fraction = digits.slice(-precision).replace(/0+$/, "").padEnd(minimumDecimals, "0");
@@ -197,6 +203,25 @@ export function quoteSwap(ledger, request) {
   return { ledger: { ...ledger, activeQuote: quote, nextSequence: ledger.nextSequence + 1 }, quote, receipt: null, error: null };
 }
 
+/** @param {PaperLedger} ledger @param {unknown} snapshot @param {{ direction: Direction, inputUnits: string | null }} request
+ * @param {number} now @param {RejectCode} [failure] */
+export function reviewChainSwap(ledger, snapshot, request, now, failure = "service_unavailable") {
+  const parsed = quoteSchema.safeParse({ .../** @type {object} */ (snapshot), id: "paper-quote-" + ledger.nextSequence });
+  const quote = parsed.success ? parsed.data : null;
+  const buying = request.direction === "buy";
+  const inputAsset = buying ? "USDG" : "ANT";
+  const outputAsset = buying ? "ANT" : "USDG";
+  const next = { ...ledger, now, activeQuote: null };
+  if (!quote || quote.source !== "robinhood_chain" || quote.pairId !== ANT_PAIR.id || !quote.block ||
+      quote.direction !== request.direction || quote.input.units !== request.inputUnits || quote.input.asset !== inputAsset ||
+      quote.output.asset !== outputAsset || quote.minimumOutput.asset !== outputAsset ||
+      quote.networkFee.units !== "0" || quote.expiresAt <= now || (buying && !quote.exit)) {
+    return { ...appendReceipt(next, { idempotencyKey: null, quoteId: null, direction: request.direction,
+      stage: "preview", state: "rejected", reason: failure, quote: null, balancesAfter: null }), quote: null, error: failure };
+  }
+  return { ledger: { ...next, activeQuote: quote, nextSequence: next.nextSequence + 1 }, quote, error: null };
+}
+
 /** @param {PaperLedger} ledger @param {string} quoteId */
 export function discardPaperQuote(ledger, quoteId) {
   return ledger.activeQuote?.id === quoteId ? { ...ledger, activeQuote: null } : ledger;
@@ -212,14 +237,15 @@ export function advancePaperClock(ledger) {
   return { ...ledger, now: ledger.now + 60_000 };
 }
 
-/** @param {PaperLedger} ledger @param {{ quoteId: string, idempotencyKey: string }} request */
-export function submitPaperSwap(ledger, { quoteId, idempotencyKey }) {
+/** @param {PaperLedger} ledger @param {{ quoteId: string, idempotencyKey: string, now?: number }} request */
+export function submitPaperSwap(ledger, { quoteId, idempotencyKey, now }) {
   const attempt = ledger.activity.find(receipt => receipt.idempotencyKey === idempotencyKey);
   if (attempt) {
     if (attempt.quoteId !== quoteId) return { ledger, receipt: null, error: "idempotency_conflict" };
     return { ledger, receipt: attempt, error: attempt.reason };
   }
   const quote = ledger.activeQuote?.id === quoteId ? ledger.activeQuote : null;
+  if (quote?.source === "robinhood_chain") ledger = { ...ledger, now: now ?? Date.now() };
   /** @type {RejectCode | null} */
   let reason = null;
   if (ledger.activity.some(receipt => receipt.state === "filled" && receipt.quoteId === quoteId)) reason = "quote_consumed";
@@ -247,10 +273,10 @@ export function submitPaperSwap(ledger, { quoteId, idempotencyKey }) {
   }), error: null };
 }
 
-/** @param {Pick<Storage, "getItem" | "setItem">} storage */
-export function createPaperStore(storage) {
+/** @param {Pick<Storage, "getItem" | "setItem">} storage @param {string} [key] */
+export function createPaperStore(storage, key = PAPER_STORE_KEY) {
   function read() {
-    const json = storage.getItem(PAPER_STORE_KEY);
+    const json = storage.getItem(key);
     return json === null ? createPaperLedger() : ledgerSchema.parse(JSON.parse(json));
   }
   return {
@@ -262,7 +288,7 @@ export function createPaperStore(storage) {
     transact(change) {
       const current = read();
       const next = change(current);
-      if (next.ledger !== current) storage.setItem(PAPER_STORE_KEY, JSON.stringify(next.ledger));
+      if (next.ledger !== current) storage.setItem(key, JSON.stringify(next.ledger));
       return next;
     },
   };

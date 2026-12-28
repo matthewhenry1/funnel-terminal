@@ -173,7 +173,9 @@ Native plots render in TradingView Lightweight Charts. Native and embedded chart
 
 The [candle source review](SOURCES.md#candle-source-review) records the verified Kraken, Hyperliquid, Tendies and ANT samples, plus the gold and macro feed options.
 
-The candle release adds ANT to delayed Alpaca SIP, Hyperliquid spot HYPE/USDC, Tendies OHLCV from finalized swaps and browser candlesticks for OANDA XAU/USD. A configured Kraken entitlement enables native USD spot candles for BTC, ETH and SOL. Retain separately attributed reference and daily series. MCP reads stored Terminal data and registers cold requests for scheduled ingestion.
+The candle release adds ANT to delayed Alpaca SIP, Hyperliquid spot HYPE/USDC, Tendies OHLCV from finalized swaps and browser candlesticks for OANDA XAU/USD. A configured Kraken entitlement enables native USD spot candles for BTC, ETH and SOL. Retain separately attributed reference and daily series. MCP reads stored Terminal data and registers cold requests for scheduled ingestion. A foreground chart can prioritize a first collection within the existing budget. If the requested equity range is empty, show verified stored bars from another available range for the same listing with its actual range and collection status, then refresh the requested series on its regular schedule.
+
+The [Hyperliquid pilot](HYPERLIQUID-EVALUATION.md) enables keyless venue data for recent crypto candles and a separate ANT perpetual. It keeps Alpaca SIP for listed prices and the existing news entitlement. Markets uses instrument URLs such as `/markets/ETH`, and links qualified instruments to a matching paper route such as `/trade/ANT`. The perpetual chart and the Robinhood Chain swap have separate price sources and product identities.
 
 See the [charting engine backlog](BACKLOG.md#charting-engine) for the remaining chart work.
 

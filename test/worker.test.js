@@ -18,12 +18,23 @@ test("health reports Worker availability independently of feeds", async () => {
 
 test("unknown routes and writes are rejected", () => {
   assert.equal(request("/unknown").status, 404);
+  assert.equal(request("/markets/unknown").status, 404);
+  assert.equal(request("/trade/ETH").status, 404);
   assert.equal(request("/", "POST").status, 405);
+  assert.equal(request("/api/trade/ant-quote?direction=buy&inputUnits=abc").status, 400);
+  assert.equal(request("/api/trade/ant-quote", "POST").status, 405);
 });
 
-test("root serves the Overview asset", async () => {
+test("root and instrument URLs serve the Terminal shell", async () => {
   const root = await request("/");
   assert.match(await root.text(), /Terminal/);
+  for (const path of ["/markets/META", "/markets/ETH", "/trade/ANT"]) {
+    const response = await worker.fetch(new Request("https://example.test" + path), {
+      ASSETS: { fetch: async request => new Response(new URL(request.url).pathname) },
+    });
+    assert.equal(await response.text(), "/");
+    assert.equal(response.headers.get("Cache-Control"), "no-store");
+  }
   for (const response of [root, await request("/", "HEAD")]) {
     assert.equal(response.headers.get("Cache-Control"), "no-store");
     assert.equal(response.headers.get("Cloudflare-CDN-Cache-Control"), "no-store");

@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { AssetMark } from "./AssetMark.js";
 import {
   advancePaperClock, createPaperStore, discardPaperQuote, formatPaperAmount,
-  PAPER_ASSETS, PAPER_CLOCK_START, PAPER_ERRORS, PAPER_PAIR, PAPER_STORE_KEY,
-  parsePaperAmount, quoteSwap, setPaperScenario, submitPaperSwap,
+  ANT_PAIR, ANT_STORE_KEY, PAPER_CLOCK_START, PAPER_ERRORS, PAPER_PAIR, PAPER_STORE_KEY,
+  parsePaperAmount, quoteSwap, reviewChainSwap, setPaperScenario, submitPaperSwap,
 } from "../trade/paper.js";
-import type { Asset, Direction, PaperAmount, PaperLedger, PaperQuote, PaperReceipt, Scenario } from "../trade/paper.js";
+import type { Asset, Direction, PaperAmount, PaperLedger, PaperQuote, PaperReceipt, RejectCode, Scenario } from "../trade/paper.js";
 import { equitySessionCloseTime } from "../market/us-equity-sessions.js";
 import "./trade.css";
 
@@ -34,14 +34,19 @@ function sessionLabel(at: number) {
 }
 
 function QuoteRows({ quote }: { quote: PaperQuote }) {
+  const onchain = quote.source === "robinhood_chain";
   return <dl className="trade-facts">
     <div><dt>You pay</dt><dd>{show(quote.input)}</dd></div>
     <div><dt>Expected output</dt><dd>{show(quote.output)}</dd></div>
     <div><dt>Minimum output</dt><dd>{show(quote.minimumOutput)}</dd></div>
-    <div><dt>Venue fee</dt><dd>{show(quote.fee)}</dd></div>
-    <div><dt>Network cost</dt><dd>{show(quote.networkFee)}</dd></div>
-    <div><dt>Price impact</dt><dd>{(quote.impactBps / 100).toFixed(2)}%</dd></div>
+    <div><dt>Venue fee</dt><dd>{onchain ? "0.05% pool fee, included" : show(quote.fee)}</dd></div>
+    <div><dt>Network cost</dt><dd>{onchain ? "Excluded from paper fills" : show(quote.networkFee)}</dd></div>
+    {quote.gasUnits != null && <div><dt>Quoter gas units</dt><dd>{quote.gasUnits.toLocaleString()}</dd></div>}
+    {quote.impactBps != null && <div><dt>Price impact</dt><dd>{(quote.impactBps / 100).toFixed(2)}%</dd></div>}
     <div><dt>Venue</dt><dd>{quote.venue}</dd></div>
+    {quote.block && <div><dt>Quoted block</dt><dd><a href={"https://robinhoodchain.blockscout.com/block/" + quote.block.hash}>
+      {quote.block.number} · {stamp(quote.block.at)}
+    </a></dd></div>}
     <div><dt>Expires</dt><dd>{clock(quote.expiresAt)}</dd></div>
     {quote.exit && quote.roundTripCost && <>
       <div><dt>Exit preview</dt><dd>{show(quote.exit.output)}</dd></div>
@@ -72,16 +77,19 @@ function Receipt({ receipt }: { receipt: PaperReceipt }) {
   </details>;
 }
 
-function readLedger() {
-  return createPaperStore(window.localStorage).read();
-}
-
-export function Trade({ underlying, openUnderlying }: { underlying?: Underlying; openUnderlying: () => void }) {
+export function Trade({ ticker, underlying, openUnderlying, selectPair }: {
+  ticker: "ANT" | "NVDA"; underlying?: Underlying; openUnderlying: () => void; selectPair: (ticker: "ANT" | "NVDA") => void;
+}) {
+  const onchain = ticker === "ANT";
+  const pair = onchain ? ANT_PAIR : PAPER_PAIR;
+  const ledgerKey = onchain ? ANT_STORE_KEY : PAPER_STORE_KEY;
   const [side, setSide] = useState<Direction>("buy");
   const [input, setInput] = useState("100");
   const [ledger, setLedger] = useState<PaperLedger | null>(() => {
-    try { return readLedger(); } catch { return null; }
+    try { return createPaperStore(window.localStorage, ledgerKey).read(); } catch { return null; }
   });
+  const [wallTime, setWallTime] = useState(Date.now);
+  const [quoting, setQuoting] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
   const busy = useRef(false);
   const [pending, setPending] = useState(false);
@@ -90,24 +98,24 @@ export function Trade({ underlying, openUnderlying }: { underlying?: Underlying;
 
   useEffect(() => {
     function sync(event: StorageEvent) {
-      if (event.key !== PAPER_STORE_KEY && event.key !== null) return;
+      if (event.key !== ledgerKey && event.key !== null) return;
       try {
-        setLedger(readLedger());
+        setLedger(createPaperStore(window.localStorage, ledgerKey).read());
       } catch {
         setLedger(null);
       }
     }
     window.addEventListener("storage", sync);
     return () => window.removeEventListener("storage", sync);
-  }, []);
+  }, [ledgerKey]);
 
   async function transact<Result extends { ledger: PaperLedger }>(change: (state: PaperLedger) => Result) {
     if (busy.current) return null;
     busy.current = true;
     setPending(true);
     try {
-      const execute = () => createPaperStore(window.localStorage).transact(change);
-      const result = navigator.locks ? await navigator.locks.request(PAPER_STORE_KEY, execute) : execute();
+      const execute = () => createPaperStore(window.localStorage, ledgerKey).transact(change);
+      const result = navigator.locks ? await navigator.locks.request(ledgerKey, execute) : execute();
       setLedger(result.ledger);
       return result;
     } catch {
@@ -119,10 +127,17 @@ export function Trade({ underlying, openUnderlying }: { underlying?: Underlying;
     }
   }
 
-  const inputAsset: Asset = side === "buy" ? "USDG" : "NVDA";
+  useEffect(() => {
+    if (!onchain || !reviewId) return;
+    setWallTime(Date.now());
+    const timer = window.setInterval(() => setWallTime(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [onchain, reviewId]);
+
+  const inputAsset: Asset = side === "buy" ? "USDG" : ticker;
   const inputUnits = parsePaperAmount(input, inputAsset);
   const quote = ledger?.activeQuote?.id === reviewId ? ledger?.activeQuote : null;
-  const expired = Boolean(quote && ledger && ledger.now >= quote.expiresAt);
+  const expired = Boolean(quote && ledger && (onchain ? wallTime : ledger.now) >= quote.expiresAt);
   const canSubmit = Boolean(quote && !expired && quote.direction === side && quote.input.units === inputUnits);
 
   function revokePreview() {
@@ -135,13 +150,43 @@ export function Trade({ underlying, openUnderlying }: { underlying?: Underlying;
     revokePreview();
     setNotice(null);
     setSide(value);
-    setInput(value === "buy" ? "100" : ledger?.balances.NVDA !== "0" ? formatPaperAmount(ledger?.balances.NVDA ?? "0", "NVDA") : "");
+    setInput(value === "buy" ? "100" : ledger?.balances[ticker] !== "0" ? formatPaperAmount(ledger?.balances[ticker] ?? "0", ticker) : "");
   }
 
   async function preview() {
     setReviewId(null);
     setNotice(null);
-    const result = await transact(state => quoteSwap(state, { pairId: PAPER_PAIR.id, direction: side, inputUnits }));
+    if (quoting) return;
+    const request = { direction: side, inputUnits };
+    if (onchain) {
+      setQuoting(true);
+      let snapshot: unknown = null;
+      let failure: RejectCode = inputUnits ? "service_unavailable" : "invalid_amount";
+      try {
+        if (inputUnits) {
+          const params = new URLSearchParams({ direction: side, inputUnits });
+          const response = await fetch("/api/trade/ant-quote?" + params, { signal: AbortSignal.timeout(22_000) });
+          const data = await response.json();
+          if (response.ok) snapshot = data;
+          else if (data.error === "exit_unavailable" || data.error === "invalid_amount") failure = data.error;
+        }
+      } catch {
+        // Record the unavailable route with the other paper attempts.
+      } finally {
+        setQuoting(false);
+      }
+      const result = await transact(state => reviewChainSwap(state, snapshot, request, Date.now(), failure));
+      if (result?.quote) {
+        setWallTime(Date.now());
+        setReviewId(result.quote.id);
+      }
+      if (result?.error) setNotice({ text: result.error === "invalid_amount"
+        ? "Enter 1–1,000 USDG or up to 100 ANT within the supported precision."
+        : result.error === "exit_unavailable" ? "An ANT buy requires a current exit quote."
+        : "The Robinhood Chain quote is unavailable. Try again.", error: true });
+      return;
+    }
+    const result = await transact(state => quoteSwap(state, { pairId: pair.id, ...request }));
     if (!result) return;
     if (result.error) setNotice({ text: PAPER_ERRORS[result.error], error: true });
     if (result.quote) setReviewId(result.quote.id);
@@ -159,10 +204,10 @@ export function Trade({ underlying, openUnderlying }: { underlying?: Underlying;
 
   const observedAt = underlying?.observation?.observedAt ?? null;
   const actual = underlying?.value != null && observedAt !== null;
-  const stockPrice = actual ? underlying.value ?? 141.34 : 141.34;
+  const stockPrice = actual ? underlying.value : onchain ? null : 141.34;
   const stockAt = actual ? observedAt ?? PAPER_CLOCK_START : PAPER_CLOCK_START;
-  const stockSource = actual ? underlying.observation?.source ?? underlying.source : "Synthetic reference";
-  const estimatedSale = quote?.direction === "sell" && !expired && quote.input.units === ledger?.balances.NVDA
+  const stockSource = actual ? underlying.observation?.source ?? underlying.source : onchain ? "Reference unavailable" : "Synthetic reference";
+  const estimatedSale = quote?.direction === "sell" && !expired && quote.input.units === ledger?.balances[ticker]
     ? quote.output : null;
 
   return <main className="workspace trade-workspace" aria-labelledby="trade-heading">
@@ -170,20 +215,25 @@ export function Trade({ underlying, openUnderlying }: { underlying?: Underlying;
       <section className="trade-context" aria-labelledby="trade-heading">
         <header className="trade-context-heading">
           <div className="instrument-title">
-            <AssetMark id="NVDA"/>
-            <div><p className="eyebrow">Robinhood Stock Token</p><h2 id="trade-heading">{PAPER_PAIR.symbol}</h2></div>
+            <AssetMark id={ticker}/>
+            <div><p className="eyebrow">Robinhood Stock Token</p><h2 id="trade-heading">{pair.symbol}</h2></div>
           </div>
           <span className="trade-paper-label">Paper trading</span>
         </header>
-        <p className="trade-chain muted">{PAPER_PAIR.chain} · Chain {PAPER_PAIR.chainId} · {PAPER_PAIR.issuer}</p>
+        <p className="trade-chain muted">{pair.chain} · Chain {pair.chainId} · {pair.issuer}</p>
+        <label className="trade-pair-select">Pair <select value={ticker} disabled={pending || quoting}
+          onChange={event => selectPair(event.currentTarget.value === "NVDA" ? "NVDA" : "ANT")}>
+          <option value="ANT">ANT / USDG · Chain quote</option>
+          <option value="NVDA">NVDA / USDG · Fixture</option>
+        </select></label>
         <div className="trade-reference">
           <div>
-            <button className="trade-underlying" type="button" onClick={openUnderlying}>NVIDIA stock in Markets ↗</button>
-            <p className="trade-reference-value">{usd.format(stockPrice)} <span className="muted">USD / share</span></p>
+            <button className="trade-underlying" type="button" onClick={openUnderlying}>{onchain ? "Anthropic" : "NVIDIA stock"} in Markets ↗</button>
+            {stockPrice != null && <p className="trade-reference-value">{usd.format(stockPrice)} <span className="muted">USD / share</span></p>}
           </div>
           <p className="trade-source muted">
             {stockSource}{actual && underlying?.observation?.isStale ? " · Last known" : ""}<br/>
-            {stamp(stockAt)} · {actual && underlying?.observation?.freshness === "daily" ? "Reported close" : sessionLabel(stockAt)}
+            {stockPrice != null && <>{stamp(stockAt)} · {actual && underlying?.observation?.freshness === "daily" ? "Reported close" : sessionLabel(stockAt)}</>}
           </p>
         </div>
       </section>
@@ -192,24 +242,24 @@ export function Trade({ underlying, openUnderlying }: { underlying?: Underlying;
         <div className="trade-section-head">
           <h2 id="trade-ticket-heading">Swap ticket</h2>
           <div className="trade-directions" role="group" aria-label="Swap direction">
-            <button type="button" aria-pressed={side === "buy"} disabled={pending} onClick={() => changeSide("buy")}>Buy</button>
-            <button type="button" aria-pressed={side === "sell"} disabled={pending} onClick={() => changeSide("sell")}>Sell</button>
+            <button type="button" aria-pressed={side === "buy"} disabled={pending || quoting} onClick={() => changeSide("buy")}>Buy</button>
+            <button type="button" aria-pressed={side === "sell"} disabled={pending || quoting} onClick={() => changeSide("sell")}>Sell</button>
           </div>
         </div>
         <form onSubmit={event => { event.preventDefault(); void preview(); }}>
           <label htmlFor="paper-trade-amount">You pay</label>
           <div className="trade-input">
             <input id="paper-trade-amount" ref={amountField} inputMode="decimal" autoComplete="off" value={input}
-              placeholder="0.00" disabled={pending}
+              placeholder="0.00" disabled={pending || quoting}
               onChange={event => { setInput(event.currentTarget.value); setNotice(null); revokePreview(); }} />
-            {side === "sell" && ledger?.balances.NVDA !== "0" && ledger && <button type="button" disabled={pending}
-              onClick={() => { revokePreview(); setInput(formatPaperAmount(ledger.balances.NVDA, "NVDA")); amountField.current?.focus(); }}>Max</button>}
+            {side === "sell" && ledger?.balances[ticker] !== "0" && ledger && <button type="button" disabled={pending || quoting}
+              onClick={() => { revokePreview(); setInput(formatPaperAmount(ledger.balances[ticker], ticker)); amountField.current?.focus(); }}>Max</button>}
             <span>{inputAsset}</span>
           </div>
           <p className="trade-input-meta muted">{ledger
             ? `Available ${show({ units: ledger.balances[inputAsset], asset: inputAsset })}`
             : "Paper storage is unavailable."}</p>
-          <button className="trade-action" type="submit" disabled={!ledger || pending}>Preview swap</button>
+          <button className="trade-action" type="submit" disabled={!ledger || pending || quoting}>{quoting ? "Quoting…" : "Preview swap"}</button>
         </form>
 
         <div className="trade-notice" aria-live="polite" aria-atomic="true">
@@ -217,10 +267,11 @@ export function Trade({ underlying, openUnderlying }: { underlying?: Underlying;
           {expired && <p className="down">Preview expired. Request a new preview.</p>}
         </div>
         {quote && <section className="trade-preview" aria-label="Swap preview">
-          <h3>Simulated preview</h3>
+          <h3>{onchain ? "Onchain quote · Paper fill" : "Simulated preview"}</h3>
           <QuoteRows quote={quote}/>
-          {quote.exit && <p className="muted trade-estimate-note">Round-trip cost includes both venue fees, price impact and both network costs.
-            Network fees are charged to the simulated ETH balance.</p>}
+          {onchain ? <p className="muted trade-estimate-note">The exit preview uses the same block. Paper fills use the quoted output and exclude gas. A sale needs a fresh quote.</p> :
+            quote.exit && <p className="muted trade-estimate-note">Round-trip cost includes both venue fees, price impact and both network costs.
+              Network fees are charged to the simulated ETH balance.</p>}
           <button className="trade-action trade-confirm" type="button" onClick={() => void submit()}
             disabled={!canSubmit || pending}>Place paper trade</button>
         </section>}
@@ -229,14 +280,14 @@ export function Trade({ underlying, openUnderlying }: { underlying?: Underlying;
       <section className="trade-positions" aria-labelledby="trade-positions-heading">
         <div className="trade-section-head">
           <h2 id="trade-positions-heading">Paper balances</h2>
-          {ledger && BigInt(ledger.balances.NVDA) > 0n && <button type="button" className="trade-text-button"
-            disabled={pending} onClick={() => { revokePreview(); setNotice(null); setSide("sell"); setInput(formatPaperAmount(ledger.balances.NVDA, "NVDA")); amountField.current?.focus(); }}>
+          {ledger && BigInt(ledger.balances[ticker]) > 0n && <button type="button" className="trade-text-button"
+            disabled={pending || quoting} onClick={() => { revokePreview(); setNotice(null); setSide("sell"); setInput(formatPaperAmount(ledger.balances[ticker], ticker)); amountField.current?.focus(); }}>
             Sell position
           </button>}
         </div>
         {ledger && <dl className="trade-facts">
-          {(Object.keys(PAPER_ASSETS) as Asset[]).map(asset => <div key={asset}>
-            <dt>{asset === "NVDA" ? "NVDA token position" : asset === "ETH" ? "ETH for network fees" : "USDG cash"}</dt>
+          {([ "USDG", ticker, ...(onchain ? [] : ["ETH"]) ] as Asset[]).map(asset => <div key={asset}>
+            <dt>{asset === ticker ? ticker + " token position" : asset === "ETH" ? "ETH for network fees" : "USDG cash"}</dt>
             <dd>{show({ units: ledger.balances[asset], asset })}</dd>
           </div>)}
           {estimatedSale && <div><dt>Estimated sale proceeds</dt><dd>{show(estimatedSale)}</dd></div>}
@@ -250,11 +301,11 @@ export function Trade({ underlying, openUnderlying }: { underlying?: Underlying;
       </section>
     </div>
 
-    {ledger && <details className="trade-fixture">
+    {ledger && !onchain && <details className="trade-fixture">
       <summary>Fixture controls <time dateTime={new Date(ledger.now).toISOString()}>{stamp(ledger.now)}</time></summary>
       <div>
         <label htmlFor="trade-fixture-mode">Quote scenario</label>
-        <select id="trade-fixture-mode" value={ledger.scenario} disabled={pending}
+        <select id="trade-fixture-mode" value={ledger.scenario} disabled={pending || quoting}
           onChange={event => {
             const value = event.currentTarget.value as Scenario;
             setReviewId(null);
@@ -265,7 +316,7 @@ export function Trade({ underlying, openUnderlying }: { underlying?: Underlying;
           <option value="missing-exit">Missing exit route</option>
           <option value="outage">Quote service unavailable</option>
         </select>
-        <button type="button" disabled={pending} onClick={() => void transact(state => ({ ledger: advancePaperClock(state) }))}>Advance clock by 60s</button>
+        <button type="button" disabled={pending || quoting} onClick={() => void transact(state => ({ ledger: advancePaperClock(state) }))}>Advance clock by 60s</button>
       </div>
     </details>}
   </main>;

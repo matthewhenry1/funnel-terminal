@@ -61,7 +61,8 @@ export function reportAlpacaFailure(operation, error) {
   const status = /^Alpaca HTTP (\d{3})$/.exec(error?.message)?.[1];
   const failure = status ? "HTTP " + status : error?.name === "TimeoutError" ? "timeout" :
     error?.name === "TypeError" ? describeNetworkError(error) : "unavailable";
-  console.warn("Alpaca", operation, failure);
+  if (error?.rateLimit) console.warn("Alpaca", operation, failure, error.rateLimit);
+  else console.warn("Alpaca", operation, failure);
 }
 
 async function readAlpaca(path, params, env) {
@@ -72,7 +73,16 @@ async function readAlpaca(path, params, env) {
     headers: { "APCA-API-KEY-ID": env.ALPACA_API_KEY_ID, "APCA-API-SECRET-KEY": env.ALPACA_API_SECRET_KEY },
     signal: AbortSignal.timeout(4500), redirect: "manual",
   });
-  if (!response.ok) throw new Error("Alpaca HTTP " + response.status);
+  if (!response.ok) {
+    const error = new Error("Alpaca HTTP " + response.status);
+    if (response.status === 429) {
+      error.rateLimit = Object.fromEntries(["limit", "remaining", "reset"].flatMap(name => {
+        const value = response.headers.get("X-RateLimit-" + name);
+        return /^\d{1,16}$/.test(value ?? "") ? [[name, Number(value)]] : [];
+      }));
+    }
+    throw error;
+  }
   return response.json();
 }
 
@@ -115,7 +125,7 @@ async function readBars(ids, timeframe, from, to, env) {
       seen.add(data.next_page_token);
       params.page_token = data.next_page_token;
     } catch (error) {
-      if (!page) throw error;
+      if (!page || error.message === "Alpaca HTTP 429") throw error;
       break;
     }
   }

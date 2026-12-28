@@ -88,7 +88,7 @@ export const overview = z.strictObject({
 });
 const seriesMetadata = {
   seriesId: z.string().optional(), session: z.enum(["regular", "provider-daily"]).optional(),
-  volumeUnit: z.literal("shares").optional(),
+  volumeUnit: z.enum(["shares", "UBTC", "UETH", "USOL", "HYPE"]).optional(),
 };
 export const history = z.strictObject({
   id: z.string(), range: historyRange, kind: z.enum(["daily", "oracle", "swap", "candles"]).nullable(), state,

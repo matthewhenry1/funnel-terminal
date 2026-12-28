@@ -266,7 +266,8 @@ export function createQueries(services) {
         ((instrument.group === "equity" && services.equityProviderEnabled) ||
           (services.alpacaConfigured && alpacaEquityIds.includes(id)));
       if (connected) {
-        const series = interval ? await services.equityCandles(id, range, interval, asOf) :
+        const candleInterval = interval ?? (range === "ALL" ? services.defaultSpotInterval?.(id, range) : null);
+        const series = candleInterval ? await services.equityCandles(id, range, candleInterval, asOf) :
           await services.marketHistory(id, range, asOf);
         if (permittedBars(id, series.source)) {
           const { state, adjustedForSplits, source, sourceUrl, unit, coverage, candles, retainedAt,
