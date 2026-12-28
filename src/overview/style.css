@@ -867,18 +867,21 @@ tbody small { display: block; font-weight: 400; }
   .watchlist th.trend { width: 17%; }
   .trend svg { width: 44px; }
 }
+@container (width < 264px) {
+  .watchlist tr > :nth-child(3) { display: none; }
+  .watchlist th:first-child { width: 56%; }
+  .watchlist th:nth-child(2) { width: 44%; }
+}
 @container (width < 248px) {
-  .watchlist .watch-controls, .watchlist .watch-reorder, .watchlist tr > :nth-child(3) { display: none; }
-  .watchlist .watch-select small { display: none; }
-  .watchlist th:first-child { width: 55%; }
-  .watchlist th:nth-child(2) { width: 45%; }
+  .watchlist .watch-controls { display: none; }
+  .watchlist .watch-instrument .watch-grip { width: 16px; }
 }
 @container (width < 200px) {
   .watchlist thead, .watchlist td { display: none; }
   .watchlist tbody th:first-child { width: 100%; padding: 3px 8px; }
   .watchlist .watch-select { min-height: 36px; width: 100%; }
 }
-@container (width < 112px) {
+@container (width < 128px) {
   .watchlist .section-head { min-height: 0; padding: 0; }
   .watchlist #watch-title, .watchlist .watch-select > span:last-child {
     position: absolute;
@@ -889,7 +892,20 @@ tbody small { display: block; font-weight: 400; }
   }
   .watchlist tbody th:first-child { padding-inline: 4px; }
   .watchlist .watch-select { justify-content: center; }
-  .watchlist .asset-mark { width: 24px; height: 24px; }
+  .watchlist .asset-mark { width: 26px; height: 26px; }
+  .watchlist .asset-mark svg { width: 20px; height: 20px; }
+  .watchlist .asset-mark img { width: 24px; height: 24px; }
+  .watchlist .microsoft-mark { width: 18px; height: 18px; }
+  .watchlist .watch-instrument { position: relative; }
+  .watchlist .watch-reorder { position: absolute; inset-inline-start: 0; z-index: 1; }
+  .watchlist .watch-instrument .watch-grip { width: 12px; }
+  .watchlist .watch-move-options { min-width: 0; width: min(112px, calc(100cqi - 8px)); }
+  .watchlist .watch-move-options button { padding-inline: 2px; white-space: normal; line-height: 1.2; }
+}
+@media (hover: hover) {
+  @container (width < 128px) {
+    .watchlist tr:not(:hover, :focus-within, [data-dragging]) .watch-grip { opacity: 0; }
+  }
 }
 @media (max-width: 800px) {
   .navigation-rail { display: flex; }
