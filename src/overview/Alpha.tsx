@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { AlphaActivity } from "./AlphaActivity.js";
+import "./alpha-activity.css";
 
 const tabs = ["New", "Accumulating", "Trending", "Wallets"] as const;
 type Tab = typeof tabs[number];
@@ -22,6 +24,7 @@ const short = (id: string) => id.slice(0, 8) + "…" + id.slice(-4);
 
 export function Alpha() {
   const [tab, setTab] = useState<Tab>("New");
+  const [liveTab, setLiveTab] = useState<"Activity" | "New">("Activity");
   const demo = import.meta.env.DEV && new URLSearchParams(window.location.search).get("alphaPreview") === "1";
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -29,7 +32,7 @@ export function Alpha() {
   const [error, setError] = useState(false);
 
   useEffect(() => {
-    if (demo) return;
+    if (demo || liveTab !== "New") return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
@@ -50,7 +53,7 @@ export function Alpha() {
     }
     void refresh();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [demo, page]);
+  }, [demo, liveTab, page]);
 
   const through = catalog?.coverage?.throughAt;
   const waiting = !catalog && !error;
@@ -80,7 +83,12 @@ export function Alpha() {
         <p>{examples[tab].value}</p>
         <p>{examples[tab].detail}</p>
       </section>
-    </> : <div className="alpha-columns">
+    </> : <>
+      <nav className="alpha-tabs alpha-live-tabs" aria-label="Alpha views">
+        {(["Activity", "New"] as const).map(item => <button key={item} type="button"
+          aria-current={liveTab === item ? "page" : undefined} onClick={() => setLiveTab(item)}>{item}</button>)}
+      </nav>
+      {liveTab === "Activity" ? <AlphaActivity/> : <div className="alpha-columns">
         <section aria-labelledby="alpha-launch-heading" className="alpha-launches">
           <div className="section-head">
             <h2 id="alpha-launch-heading">Recent launches</h2>
@@ -123,5 +131,6 @@ export function Alpha() {
           </dl>
         </aside>}
       </div>}
+    </>}
   </main>;
 }

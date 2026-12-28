@@ -235,4 +235,4 @@ export async function queryTendiesPool() {
   }
 }
 
-export { pool as tendiesPoolAddress, rpcUrl as tendiesRpcUrl };
+export { pool as tendiesPoolAddress, rpcUrl as tendiesRpcUrl, fallbackRpcUrl as tendiesFallbackRpcUrl };

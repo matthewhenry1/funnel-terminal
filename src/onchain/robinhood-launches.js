@@ -41,16 +41,18 @@ export function blockRequest(number) {
   return { method: "eth_getBlockByNumber", params: [typeof number === "number" ? blockTag(number) : number, false] };
 }
 
-export async function alphaRpc(requests, fetcher = fetch) {
+export async function alphaRpc(requests, fetcher = fetch, endpoint = tendiesRpcUrl) {
   const results = [];
   for (let offset = 0; offset < requests.length; offset += 10) {
     const batch = requests.slice(offset, offset + 10).map((request, id) => ({ jsonrpc: "2.0", id, ...request }));
-    const response = await fetcher(tendiesRpcUrl, {
+    const response = await fetcher(endpoint, {
       method: "POST", headers: { "Content-Type": "application/json" }, redirect: "manual",
       body: JSON.stringify(batch), signal: AbortSignal.timeout(6500),
     });
     if (!response.ok) throw new Error(response.status === 429 ? "rpc_rate_limited" : "rpc_unavailable");
-    const rows = await response.json();
+    const payload = await response.json();
+    // The existing Pinax fallback unwraps a one-request batch.
+    const rows = batch.length === 1 && !Array.isArray(payload) && payload ? [payload] : payload;
     if (!Array.isArray(rows) || rows.length !== batch.length) throw new Error("rpc_incomplete");
     const replies = new Map(rows.map(row => [row.id, row]));
     for (const { id, method } of batch) {

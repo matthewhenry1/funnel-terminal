@@ -8,6 +8,7 @@ import { historyRanges } from "./market/history.js";
 import { instruments, liveSources, tendies } from "./market/instruments.js";
 import { handleMcpRequest } from "./mcp/server.js";
 import { alphaEventsInput, launchInput } from "./mcp/contracts.js";
+import { emptyPoolActivity } from "./onchain/robinhood-activity.js";
 import { queryCompanyValuationHistory, queryCompanyValuations, queryFreshCompanyValuations } from "./market/company-valuations.js";
 import { collectHistory, equityProvider, marketCollectorName, shouldRetainHistory } from "./events/market-collector.js";
 import { loadSpotCandles, spotCandleSeries, spotInterval, spotProvider } from "./market/spot-candles.js";
@@ -28,6 +29,7 @@ async function alphaRead(env, path, args = {}) {
       // Existing market routes remain available if the Alpha collector fails.
     }
   }
+  if (path === "activity") return emptyPoolActivity("chain_activity_feed_not_connected");
   return path === "events" ? { state: "unavailable", head: 0, earliestCursor: 0, nextCursor: args.after ?? 0, hasMore: false, events: [] } :
     { chain: tendies.chain, state: "unavailable", launches: [], reason: "chain_launch_feed_not_connected" };
 }
@@ -401,6 +403,7 @@ function serve(request, env = {}, context) {
   if (pathname === "/mcp") {
     return handleMcpRequest(request, {
       alphaLaunches: args => alphaRead(env, "launches", args),
+      alphaActivity: env.ALPHA_COLLECTOR ? () => alphaRead(env, "activity") : undefined,
       alphaEvents: env.ALPHA_COLLECTOR ? args => alphaRead(env, "events", args) : undefined,
       filingLog: env.FILING_LOG ? args => filingLog(env, "read", args) : undefined,
       marketData: async () => {
@@ -423,6 +426,11 @@ function serve(request, env = {}, context) {
       articleDiscovery: env.NEWS_DISCOVERY ? () => articleDiscovery(env) : undefined,
       companyNews: async id => (await companyNews(request, context, id, env, true)).json(),
     });
+  }
+  if (pathname === "/api/alpha/activity") {
+    if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
+    if (searchParams.size) return Response.json({ error: "Invalid Alpha query" }, { status: 400 });
+    return alphaRead(env, "activity").then(data => Response.json(data, { headers: { "Cache-Control": "no-store" } }));
   }
   if (pathname === "/api/alpha/launches" || pathname === "/api/alpha/events") {
     if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });

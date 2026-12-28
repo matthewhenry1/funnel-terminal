@@ -14,7 +14,7 @@ See the [Overview redesign plan](OVERVIEW-REDESIGN.md) for visual changes and re
 
 The [Market data implementation plan](MARKET-DATA-IMPLEMENTATION.md) defines source selection by instrument type, shared collection and the work needed to meet the [Research MVP](RESEARCH-MVP.md) replay and coverage targets.
 
-The [Alpha plan](../ALPHA-PLAN.md) adds Robinhood Chain wallet and accumulation research to the discovery milestone. Listed-market research tests whether an agent can recover a filing and compare the equity's subsequent move with SPY. Alpha tests whether historical wallet outcomes improve candidate selection over ordinary accumulation, volume acceleration and new launches. Both require retained evidence as it was known at the time. Alpha uses onchain events, receipt attribution, compatible quote units and depth for its decisions.
+The [Alpha plan](../ALPHA-PLAN.md) adds Robinhood Chain wallet and accumulation research to the discovery milestone. Listed-market research tests whether an agent can recover a filing and compare the equity's subsequent move with SPY. Alpha tests whether historical wallet outcomes improve candidate selection over ordinary accumulation, volume acceleration and new launches. Both require retained evidence as it was known at the time. See the [Alpha research question and source review](ALPHA-RESEARCH.md).
 
 ## Configured data feeds
 

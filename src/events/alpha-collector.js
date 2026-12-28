@@ -1,4 +1,5 @@
 import { alphaRpc, blockRequest, blockTag, decodeLaunch, parseBlock, ponsV3, quantity, robinhoodChain, robinhoodChainId } from "../onchain/robinhood-launches.js";
+import { collectPoolActivity, emptyPoolActivity, nativeEth, summarizePoolActivity } from "../onchain/robinhood-activity.js";
 
 const maxWindow = 2000;
 const maxLogs = 80;
@@ -8,6 +9,8 @@ const backfillLookback = 7 * 86_400_000;
 // the factory's historical implementation boundaries have been verified.
 const verifiedV3Block = 148_499_085;
 const schedule = 55_000;
+const activitySchedule = 2 * 60_000;
+const activityMaxLag = 30 * 60_000;
 
 export class AlphaCollector {
   constructor(state) {
@@ -23,6 +26,12 @@ export class AlphaCollector {
       raw TEXT NOT NULL, payload TEXT NOT NULL, orphaned_cursor INTEGER
     )`);
     this.sql.exec("CREATE INDEX IF NOT EXISTS alpha_launch_order ON alpha_launches(block_time DESC, cursor DESC)");
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS alpha_activity_windows (
+      observed_at INTEGER PRIMARY KEY, through_block INTEGER NOT NULL, payload TEXT NOT NULL
+    )`);
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS alpha_activity_evidence (
+      evidence_id TEXT PRIMARY KEY, block INTEGER NOT NULL, observed_at INTEGER NOT NULL, payload TEXT NOT NULL
+    )`);
   }
 
   rows(query, ...bindings) {
@@ -49,7 +58,7 @@ export class AlphaCollector {
   }
 
   collect() {
-    this.pending ??= this.scan().finally(() => { this.pending = null; });
+    this.pending ??= this.scan().then(() => this.collectActivity()).finally(() => { this.pending = null; });
     return this.pending;
   }
 
@@ -66,6 +75,9 @@ export class AlphaCollector {
         this.sql.exec("UPDATE alpha_launches SET orphaned_cursor = ? WHERE cursor = ?", cursor, row.cursor);
       }
       this.sql.exec("DELETE FROM alpha_checkpoints WHERE block > ?", common.number);
+      this.sql.exec("DELETE FROM alpha_activity_evidence WHERE block > ?", common.number);
+      this.sql.exec("DELETE FROM alpha_activity_windows WHERE through_block > ?", common.number);
+      this.saveActivityStatus({ checkedAt: now, reason: "reorg_recovery" });
       this.save({ ...status, checkedAt: now, head: common, retryAt: now + schedule, reason: "reorg_recovery" });
     });
   }
@@ -191,6 +203,70 @@ export class AlphaCollector {
     return { head, earliestCursor: status.floor };
   }
 
+  activityStatus() {
+    const row = this.rows("SELECT payload FROM alpha_status WHERE key = 'activity'")[0];
+    return row ? JSON.parse(row.payload) : null;
+  }
+
+  saveActivityStatus(status) {
+    this.sql.exec("INSERT OR REPLACE INTO alpha_status VALUES ('activity', ?)", JSON.stringify(status));
+  }
+
+  async collectActivity() {
+    const now = Date.now();
+    const launchStatus = this.status();
+    const prior = this.activityStatus();
+    const cadence = prior?.reason === "rpc_rate_limited" ? 5 * 60_000 : activitySchedule;
+    if (!launchStatus.head || launchStatus.reason || (prior && now - prior.checkedAt < cadence)) return;
+    const launches = this.rows(`SELECT payload FROM alpha_launches WHERE orphaned_cursor IS NULL
+      ORDER BY block_time DESC, block DESC, cursor DESC LIMIT 32`).map(row => JSON.parse(row.payload));
+    const eligible = launches.filter(launch => launch.protocol === ponsV3.version && launch.pool &&
+      launch.quoteAddress === nativeEth && launch.block <= launchStatus.head.number);
+    const knownPools = new Set();
+    const covered = eligible.filter(launch => {
+      if (knownPools.has(launch.pool.id)) return false;
+      knownPools.add(launch.pool.id);
+      return true;
+    }).slice(0, 8);
+    if (!covered.length) return;
+    const through = launchStatus.head;
+    try {
+      const scan = await collectPoolActivity(through, covered, now);
+      const payload = summarizePoolActivity(through, covered, scan);
+      this.storage.transactionSync(() => {
+        this.sql.exec("INSERT OR REPLACE INTO alpha_activity_windows VALUES (?, ?, ?)", now, through.number, JSON.stringify(payload));
+        for (const evidence of scan.logs) {
+          const { block, log } = evidence.raw;
+          const id = [robinhoodChainId, block.hash, log.transactionHash, quantity(log.logIndex)].join(":");
+          this.sql.exec("INSERT OR IGNORE INTO alpha_activity_evidence VALUES (?, ?, ?, ?)",
+            id, block.number, now, JSON.stringify(evidence));
+        }
+        this.sql.exec("DELETE FROM alpha_activity_evidence WHERE observed_at < ?", now - retention);
+        this.sql.exec("DELETE FROM alpha_activity_windows WHERE observed_at < ?", now - retention);
+        this.saveActivityStatus({ checkedAt: now, reason: null });
+      });
+    } catch (error) {
+      const reason = ["activity_log_budget", "rpc_rate_limited"].includes(error.message) ? error.message : "activity_scan_incomplete";
+      console.warn("Alpha pool activity incomplete", reason);
+      this.saveActivityStatus({ checkedAt: now, reason });
+    }
+  }
+
+  activity() {
+    const launchStatus = this.status();
+    const activityStatus = this.activityStatus();
+    const row = this.rows("SELECT payload FROM alpha_activity_windows ORDER BY observed_at DESC LIMIT 1")[0];
+    if (!row) return emptyPoolActivity(activityStatus?.reason ?? launchStatus.reason ?? "pending_collection");
+    const snapshot = JSON.parse(row.payload);
+    const now = Date.now();
+    const reason = launchStatus.reason ?? activityStatus?.reason ??
+      (now - snapshot.observedAt > 3 * activitySchedule ? "activity_overdue" :
+        now - snapshot.throughAt > activityMaxLag ? "finalized_head_delayed" : null);
+    if (!reason) return snapshot;
+    return { ...snapshot, status: "stale", reason,
+      rows: snapshot.rows.map(item => ({ ...item, rank: null, unrankedReason: "stale_window" })) };
+  }
+
   launches({ limit = 25, since = 0, until = Number.MAX_SAFE_INTEGER, page } = {}) {
     const status = this.status();
     const { head, earliestCursor } = this.bounds(status);
@@ -248,6 +324,7 @@ export class AlphaCollector {
     }
     if (pathname === "/launches") return Response.json(this.launches(await request.json()));
     if (pathname === "/events") return Response.json(this.events(await request.json()));
+    if (pathname === "/activity") return Response.json(this.activity());
     return new Response(null, { status: 404 });
   }
 }

@@ -149,6 +149,24 @@ export const launches = z.strictObject({
   }).optional(),
 });
 export const alphaEventsInput = z.strictObject({ after: count.optional(), limit: alphaLimit });
+export const alphaActivity = z.strictObject({
+  chain: z.literal("Robinhood Chain"),
+  basis: z.literal("pons_v3_native_eth_pool_flow_v1"),
+  status: z.enum(["observed", "unavailable", "stale"]),
+  reason: z.string().nullable(),
+  fromAt: epoch.nullable(), throughAt: epoch.nullable(), observedAt: epoch.nullable(),
+  fromBlock: count.nullable(), throughBlock: count.nullable(), quoteUnit: z.literal("ETH"), complete: z.boolean(),
+  rpcSource: z.enum(["Robinhood Chain RPC", "Pinax Robinhood Chain RPC"]).nullable(),
+  rows: z.array(z.strictObject({
+    token: z.string().regex(/^4663:0x[0-9a-f]{40}$/), contract: address, launchedAt: epoch, poolId: hash,
+    rank: count.nullable(), unrankedReason: z.string().nullable(), buys: count, sells: count, excluded: count,
+    buyWei: z.string().regex(/^\d+$/), sellWei: z.string().regex(/^\d+$/), netWei: z.string().regex(/^-?\d+$/),
+    swaps: z.array(z.strictObject({
+      tokenId: z.string(), evidenceId: z.string(), direction: z.enum(["buy", "sell"]), at: epoch, block: count,
+      transaction: hash, quoteWei: z.string().regex(/^\d+$/), tokenDeltaRaw: z.string().regex(/^-?\d+$/), sourceUrl: z.url(),
+    })),
+  })),
+});
 export const alphaEvents = z.strictObject({
   head: count, earliestCursor: count, nextCursor: count, hasMore: z.boolean(),
   state: z.enum(["ok", "cursor_ahead", "cursor_expired", "unavailable"]),

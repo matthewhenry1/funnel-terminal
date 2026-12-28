@@ -1,0 +1,18 @@
+.alpha-live-tabs { border-bottom: 1px solid var(--border); margin-bottom: var(--surface-gap); }
+.alpha-flow-note { color: var(--muted); font-size: 12px; padding: 0 var(--gutter) 12px; }
+.alpha-swap-list { list-style: none; margin: 0; padding: 0 var(--gutter) 12px; }
+.alpha-swap-list li {
+  display: grid;
+  grid-template-columns: minmax(36px, 1fr) 1fr auto;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+}
+.alpha-swap-list a { color: var(--accent); }
+@media (max-width: 420px) {
+  .alpha-flow .alpha-launches :is(th, td) { padding-inline: 4px; }
+  .alpha-flow .alpha-launches :is(th, td):first-child { padding-inline-start: 8px; }
+  .alpha-flow .alpha-launches :is(th, td):last-child { padding-inline-end: 8px; }
+}

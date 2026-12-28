@@ -5,9 +5,11 @@ import test from "node:test";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { AlphaCollector } from "../src/events/alpha-collector.js";
 import worker from "../src/index.js";
-import { blockTag, decodeLaunch, ponsV3 } from "../src/onchain/robinhood-launches.js";
+import { alphaRpc, blockTag, decodeLaunch, ponsV3 } from "../src/onchain/robinhood-launches.js";
+import { decodePoolSwap, summarizePoolActivity, v4Swap } from "../src/onchain/robinhood-activity.js";
 
 const fixtures = JSON.parse(readFileSync(new URL("./fixtures/robinhood-receipts.json", import.meta.url)));
+const swapFixtures = JSON.parse(readFileSync(new URL("./fixtures/robinhood-alpha-swaps.json", import.meta.url)));
 const { log, at, receiptLogs } = fixtures.v3;
 const launchBlock = Number(log.blockNumber);
 
@@ -50,6 +52,48 @@ test("current and legacy launch receipts retain identities and only map a verifi
   assert.equal(decodeLaunch(swap.log, { number: Number(swap.log.blockNumber), hash: swap.log.blockHash, at: swap.at }), null);
 });
 
+test("recorded native ETH swap receipts preserve buy and sell direction without ranking ambiguous flows", () => {
+  const { launch, data } = swapFixtures;
+  const decoded = data.map(({ log, receipt, block }) => decodePoolSwap(log, receipt, block, launch));
+  assert.deepEqual(decoded.map(item => item.exclusion), ["launch", null, "launch_submitter", null]);
+  assert.equal(decoded[1].action.direction, "buy");
+  assert.equal(decoded[1].action.quoteWei, "2323440000000000");
+  assert.equal(decoded[3].action.direction, "sell");
+  assert.equal(decoded[3].action.tokenDeltaRaw, "-1346347592529140927696634");
+  assert.equal(decoded[3].action.quoteWei, "2277363611872586");
+
+  const { log, receipt, block: head } = data.at(-1);
+  assert.throws(() => decodePoolSwap(log, { ...receipt, blockHash: "0x" + "0".repeat(64) }, head, launch), /unverified_pool_swap/);
+  const scan = { fromAt: launch.launchedAt, fromBlock: launch.block, observedAt: head.at + 2000,
+    complete: true, logs: decoded };
+  const routed = data[2];
+  const ambiguous = decodePoolSwap(routed.log, { ...routed.receipt, from: data[1].receipt.from,
+    logs: [...routed.receipt.logs, { ...routed.log, logIndex: "0xff" }],
+  }, routed.block, launch);
+  assert.equal(ambiguous.exclusion, "complex_route");
+  const report = summarizePoolActivity(head, [launch], { ...scan, logs: [decoded[0], decoded[1], ambiguous, decoded[3]] });
+  assert.equal(report.rows[0].excluded, 2);
+  assert.equal(report.rows[0].netWei, "46076388127414");
+  assert.equal(report.rows[0].rank, null);
+  assert.equal(report.rows[0].unrankedReason, "ambiguous_flow");
+  const secondBuy = { ...decoded[1], action: { ...decoded[1].action, evidenceId: "fixture-second-buy" } };
+  const simple = summarizePoolActivity(head, [launch], { ...scan, logs: [decoded[0], decoded[1], secondBuy, decoded[3]] });
+  assert.equal(simple.rows[0].rank, 1);
+  assert.equal(simple.rows[0].buys, 2);
+  assert.equal(simple.rows[0].excluded, 1);
+  const reduced = summarizePoolActivity(head, [launch], { ...scan, complete: false, reduced: true,
+    logs: [decoded[0], decoded[1], secondBuy, decoded[3]] });
+  assert.equal(reduced.reason, "coverage_budget");
+  assert.equal(reduced.rows[0].rank, null);
+  assert.equal(reduced.rows[0].unrankedReason, "incomplete_window");
+});
+
+test("the Alpha RPC adapter validates an unwrapped single-request response", async () => {
+  const request = { method: "eth_chainId", params: [] };
+  assert.deepEqual(await alphaRpc([request], async () => Response.json({ id: 0, result: "0x1237" })), ["0x1237"]);
+  await assert.rejects(alphaRpc([request], async () => Response.json({ id: 1, result: "0x1237" })), /rpc_incomplete/);
+});
+
 test("Alpha serves retained launches and replay through HTTP and MCP across duplicate logs, restart and reorg", async t => {
   const launchBlock = Number(fixtures.v3.log.blockNumber) + 1;
   const log = { ...fixtures.v3.log, blockNumber: blockTag(launchBlock) };
@@ -79,6 +123,7 @@ test("Alpha serves retained launches and replay through HTTP and MCP across dupl
       if (method === "eth_chainId") result = wrongChain ? "0x1" : "0x1237";
       if (method === "eth_getBlockByNumber") result = block(params[0] === "finalized" ? tip : Number(params[0]));
       if (method === "eth_getLogs") {
+        if (params[0].topics[0] === v4Swap) return { id, result: [] };
         assert.equal(params[0].address, ponsV3.emitter);
         if (insufficientResponse) return { id, error: { code: -32000 } };
         result = !reorganized && Number(params[0].fromBlock) <= launchBlock && Number(params[0].toBlock) >= launchBlock ? [log, log] : [];
@@ -128,6 +173,10 @@ test("Alpha serves retained launches and replay through HTTP and MCP across dupl
   const catalog = await client.callTool({ name: "get_token_launches" });
   assert.equal(catalog.isError, undefined, JSON.stringify(catalog.content));
   assert.deepEqual(catalog.structuredContent, list);
+  const activity = (await client.callTool({ name: "get_alpha_activity" })).structuredContent;
+  assert.deepEqual(activity, await api("activity"));
+  assert.equal(activity.rows[0].rank, null);
+  assert.equal(activity.rows[0].unrankedReason, "fewer_than_two_buys");
   const first = (await client.callTool({ name: "get_alpha_events", arguments: { after: 0 } })).structuredContent;
   assert.deepEqual(first, await api("events", "?after=0"));
   assert.equal(first.events[0].kind, "token.launched");
@@ -137,6 +186,7 @@ test("Alpha serves retained launches and replay through HTTP and MCP across dupl
   now += 60_000;
   await collector.collect();
   assert.deepEqual((await api("launches")).launches, []);
+  assert.equal((await api("activity")).rows.length, 0);
   const changes = await api("events", "?after=" + first.nextCursor);
   assert.equal(changes.events[0].kind, "signal.corrected");
   assert.equal(changes.events[0].evidence.originalCursor, first.nextCursor);
