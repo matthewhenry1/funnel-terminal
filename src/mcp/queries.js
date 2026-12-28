@@ -4,7 +4,8 @@ import { cryptoArchiveIds, cryptoArchiveSource } from "../market/crypto-archive.
 import { tendiesPoolSource } from "../market/tendies.js";
 import { discoveryPublisherId, discoverySourceUrl } from "../market/news-discovery.js";
 import { hasCompanyNews } from "../market/company-news.js";
-import { wireChannel } from "../market/wire-channels.js";
+import { compareWireItems, wireChannel } from "../market/wire-channels.js";
+import { wirePublisherOrigins } from "../market/wire.js";
 import { instruments, liveSources, tendies, treasuryIds } from "../market/instruments.js";
 
 const encoder = new TextEncoder();
@@ -23,14 +24,7 @@ const governmentRateSources = {
   BRENT: ["U.S. Energy Information Administration via FRED", "U.S. Energy Information Administration via DataHub"],
 };
 const wireOrigins = new Map([
-  ["council", "https://www.consilium.europa.eu"],
-  ["fed", "https://www.federalreserve.gov"],
-  ["bea", "https://www.bea.gov"],
-  ["gv", "https://globalvoices.org"],
-  ["whitehouse", "https://www.whitehouse.gov"],
-  ["hn", "https://news.ycombinator.com"],
-  ["eia", "https://www.eia.gov"],
-  ["bls", "https://www.bls.gov"],
+  ...Object.entries(wirePublisherOrigins),
   ["sec", "https://www.sec.gov"],
   ["ap", "https://apnews.com"],
   ["reuters", "https://www.reuters.com"],
@@ -40,6 +34,8 @@ export const resourceUris = {
   overview: "market://overview",
   quotes: "market://quotes",
   news: "market://wire",
+  newsTech: "market://wire/tech",
+  newsWorld: "market://wire/world",
   activity: "market://robinhood/tokens/TENDIES",
   launches: "market://robinhood/launches",
   quote: id => `market://quotes/${id}`,
@@ -106,10 +102,14 @@ function projectWire(wire, filter = {}) {
       (!instrumentId || item.instruments.includes(instrumentId)) &&
       (since === undefined || (item.publishedAt !== null && item.publishedAt >= since)) &&
       (until === undefined || (item.publishedAt !== null && item.publishedAt <= until));
-  }).sort((a, b) => (b.publishedAt ?? b.observedAt ?? 0) - (a.publishedAt ?? a.observedAt ?? 0) || a.id.localeCompare(b.id)).slice(0, limit)
+  }).sort(compareWireItems).slice(0, limit)
     .map(item => ({
       id: item.id, source: item.source, sourceUrl: item.sourceUrl, publishedAt: item.publishedAt,
       observedAt: item.observedAt ?? null, title: item.title, summary: item.summary ?? null,
+      ...(item.publishedOn && { publishedOn: item.publishedOn }),
+      ...(item.effectiveOn && { effectiveOn: item.effectiveOn }),
+      ...(item.retrievedAt != null && { retrievedAt: item.retrievedAt }),
+      ...(item.referencePeriod && { referencePeriod: item.referencePeriod }),
       category: item.category ?? null, sourceCategory: item.sourceCategory ?? "",
       instruments: item.instruments,
       ...(item.discoverySourceUrl && { discoverySourceUrl: item.discoverySourceUrl }),

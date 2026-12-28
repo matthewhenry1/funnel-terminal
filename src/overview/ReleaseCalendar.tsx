@@ -26,12 +26,14 @@ export function ReleaseCalendar({ releases, onChart }: { releases: MacroReleases
   const upcoming = releases.upcoming.filter(item => (item.scheduledAt ?? Date.parse(item.date + "T23:59:59-05:00")) >= now);
   const next = upcoming[0];
   const facts = [...new Map(releases.facts.toReversed().map(item => [item.id, item])).values()].reverse();
-  if (!next && !facts.length) return <p className="wire-coverage">Economic calendar temporarily unavailable.</p>;
+  if (!next && !facts.length) return <section className="release-calendar calendar-status" aria-label="Economic calendar">
+    <h2>Economic calendar</h2><p className="muted">Schedule temporarily unavailable.</p>
+  </section>;
 
-  return <details className="release-calendar">
+  return <details className="release-calendar" aria-label="Economic calendar">
     <summary>
-      <span><small>{next ? "Next U.S. release" : "Economic releases"}</small>
-        {next && <strong>{next.title}</strong>}</span>
+      <span><strong>Economic calendar</strong>
+        {next && <small>{next.title}</small>}</span>
       {next && <time dateTime={next.scheduledAt === null ? next.date : new Date(next.scheduledAt).toISOString()}>{scheduleTime(next)}</time>}
     </summary>
     <div className="release-calendar-body">

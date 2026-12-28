@@ -1,6 +1,7 @@
 import { massiveEnabled, massiveEquityIds, queryMassiveCandles } from "./market/massive-equities.js";
 import { discoverySnapshot, queryDiscoveryNews } from "./market/news-discovery.js";
-import { hasCompanyNews, queryCompanyNews } from "./market/company-news.js";
+import { filingWire, hasCompanyNews, queryCompanyNews } from "./market/company-news.js";
+import { compareWireItems } from "./market/wire-channels.js";
 import { queryOverview } from "./overview/fixtures.js";
 import { queryMarketData } from "./market/sources.js";
 import { historyRanges } from "./market/history.js";
@@ -35,7 +36,21 @@ async function readMarketCache(cache, key) {
 }
 
 async function marketData(request, context, env) {
-  if (env?.MARKET_COLLECTOR) return collector(env, "market:" + massiveEnabled(env), "market");
+  if (env?.MARKET_COLLECTOR) {
+    const [response, filings] = await Promise.all([
+      collector(env, "market:" + massiveEnabled(env), "market"),
+      env.FILING_LOG ? filingLog(env, "read", { mode: "snapshot", limit: 100 }).then(snapshot => filingWire(snapshot, {
+        materialOnly: true,
+      })).catch(() => null) : null,
+    ]);
+    if (!response.ok || !filings) return response;
+    const data = await response.json();
+    data.wire.sources.push(...filings.sources);
+    // Keep low-frequency results visible without letting filing backfills dominate the timeline.
+    data.wire.items = [...data.wire.items, ...filings.items.slice(0, 10)].sort(compareWireItems);
+    data.wire.state = data.wire.state === "unavailable" && filings.items.length ? "partial" : data.wire.state;
+    return Response.json(data);
+  }
   const cache = globalThis.caches?.default;
   const key = marketDataKey(request, env);
   const cached = await readMarketCache(cache, key);
@@ -112,8 +127,18 @@ async function marketHistory(request, context, params, env) {
 
 async function companyNews(request, context, id, env) {
   if (!hasCompanyNews(id)) return Response.json({ error: "Unsupported company" }, { status: 400 });
+  if (env?.FILING_LOG) {
+    try {
+      const result = await filingLog(env, "read", { mode: "snapshot", ids: [id], limit: 30 });
+      return Response.json(filingWire(result));
+    } catch {
+      return Response.json({ source: "SEC EDGAR", state: "unavailable", retrievedAt: null, sources: [], items: [] });
+    }
+  }
   const cache = globalThis.caches?.default;
-  if (env?.MARKET_COLLECTOR) return collector(env, "company-news:" + id, "company-news?id=" + id);
+  if (env?.MARKET_COLLECTOR) {
+    return Response.json({ source: "SEC EDGAR", state: "unavailable", retrievedAt: null, sources: [], items: [] });
+  }
   const key = new Request(new URL("/api/company-news?id=" + id, request.url));
   const cached = await cache?.match(key).catch(() => undefined);
   if (cached) return cached;
@@ -129,7 +154,8 @@ async function discoveryNews(env, collect = false) {
   let data;
   try {
     if (env?.NEWS_DISCOVERY) {
-      const response = await env.NEWS_DISCOVERY.getByName("ap-reuters").fetch(collect ? "https://news-discovery/collect" : "https://news-discovery/snapshot");
+      if (!collect) return Response.json(discoverySnapshot([], null, false));
+      const response = await env.NEWS_DISCOVERY.getByName("ap-reuters").fetch("https://news-discovery/collect");
       if (!response.ok) throw new Error("Discovery snapshot unavailable");
       data = await response.json();
     } else {
@@ -165,13 +191,22 @@ async function companyValuations(request, context, companyId, env) {
 
 export default {
   async scheduled(_controller, env) {
-    const [snapshot] = await Promise.all([
-      filingLog(env, "collect"),
-      env.NEWS_DISCOVERY ? discoveryNews(env, true) : undefined,
-      env.MARKET_COLLECTOR ? collector(env, "market:" + massiveEnabled(env), "market?collect=1") : undefined,
+    const [filings, ...other] = await Promise.allSettled([
+      env.FILING_LOG ? filingLog(env, "collect") : null,
+      env.NEWS_DISCOVERY ? discoveryNews(env, true) : null,
+      ...(!env.MARKET_COLLECTOR ? [] : [
+        collector(env, "market:" + massiveEnabled(env), "market?collect=1"),
+        collector(env, "official-wire", "wire?collect=1"),
+        collector(env, "macro-quotes-v2", "macro-quotes?collect=1"),
+        collector(env, "macro-releases-v2", "macro-releases?collect=1"),
+        collector(env, "company-valuations", "company-valuations?collect=1"),
+      ]),
     ]);
-    if (snapshot.coverage.some(source => source.state === "unavailable")) {
+    if (filings.status === "rejected" || filings.value?.coverage.some(source => source.state === "unavailable")) {
       throw new Error("An SEC issuer submissions request failed. See MCP filing coverage.");
+    }
+    if (other.some(result => result.status === "rejected" || (result.value && !result.value.ok))) {
+      throw new Error("A scheduled market collector failed.");
     }
   },
   fetch(request, env, context) {
@@ -190,7 +225,7 @@ export default {
             .then(response => response.json()).catch(() => ({}));
           return queryMassiveCandles(id, range, env.MASSIVE_API_KEY, Date.now(), interval).catch(() => ({}));
         },
-        discoveryNews: async () => (await discoveryNews(env)).json(),
+        discoveryNews: env.NEWS_DISCOVERY ? undefined : async () => (await discoveryNews(env)).json(),
         companyNews: async id => (await companyNews(request, context, id, env)).json(),
       });
     }

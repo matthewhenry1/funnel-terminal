@@ -8,6 +8,8 @@ import { queryCompanyValuations } from "../market/company-valuations.js";
 import { dailyMacroIds, instruments, liveSources, ribbonIds, tendies, treasuryIds } from "../market/instruments.js";
 import { SearchIcon, TickerSearch } from "./TickerSearch.js";
 import { hasCompanyNews } from "../market/company-news.js";
+import { CompanyResearch } from "./NewsResearch.js";
+import { ReleaseCalendar } from "./ReleaseCalendar.js";
 import { CompanyNews } from "./CompanyNews.js";
 import { HistoryPlot } from "./HistoryPlot.js";
 import { AssetMark } from "./AssetMark.js";
@@ -1007,6 +1009,8 @@ function App() {
             </details>}
 
             </>}
+            {(quote.group === "equity" || quote.group === "private") && <CompanyResearch id={quote.id} name={quote.name}
+              articles={officialWire?.items ?? []}/>}
             {hasCompanyNews(quote.id) && <CompanyNews id={quote.id}/>}
           </section>
           <Watchlist items={tracked} selectedId={instrument}
@@ -1020,7 +1024,8 @@ function App() {
             renderChange={item => <WatchlistChange quote={item}/>}
             renderTrend={item => <Sparkline quote={item} equityHistoryEnabled={equityHistoryEnabled}/>}/>
           <aside className="sidebar" id="wire-panel" aria-label="Market context" tabIndex={-1}>
-            <Wire official={officialWire} releases={releases} onChart={focusInstrument}/>
+            {releases && <ReleaseCalendar releases={releases} onChart={focusInstrument}/>}
+            <Wire official={officialWire}/>
           </aside>
         </div>
       </main>

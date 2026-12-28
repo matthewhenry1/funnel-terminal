@@ -64,4 +64,4 @@ Connect a Streamable HTTP client to `/mcp` on the Terminal host. See [Market dat
 
 ## Filing event pilot
 
-The NVDA and AAPL pilot uses scheduled SEC submissions polling and a SQLite-backed Durable Object. MCP can recover retained filing events and read the filing snapshot at an ingestion cursor. One optional NVIDIA webhook can wake a durable agent. See the [delivery contract](src/mcp/README.md#filing-event-pilot) for replay and acknowledgment. Market-wide replay and point-in-time price and news histories remain roadmap items.
+The nine tracked SEC issuers use scheduled submissions polling and a SQLite-backed Durable Object. MCP can recover retained filing events and read the filing snapshot at an ingestion cursor. One optional NVIDIA webhook can wake a durable agent. See the [delivery contract](src/mcp/README.md#filing-event-pilot) and [Wire source review](WIRE-SOURCES.md). Market-wide replay and point-in-time price and news histories remain roadmap items.

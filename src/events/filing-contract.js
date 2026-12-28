@@ -1,6 +1,7 @@
 import { z } from "zod";
+import { filingIds } from "../market/company-news.js";
 
-export const filingIds = ["NVDA", "AAPL"];
+export { filingIds };
 export const filingsUri = "market://filings";
 const cursor = z.number().int().nonnegative();
 const time = cursor.nullable();

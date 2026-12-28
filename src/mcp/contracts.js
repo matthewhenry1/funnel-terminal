@@ -48,6 +48,8 @@ const publisher = z.strictObject({
 });
 const newsItem = z.strictObject({
   id: z.string(), source: z.string(), sourceUrl: z.string(), publishedAt: epoch.nullable(), observedAt: epoch.nullable(),
+  publishedOn: z.iso.date().optional(), effectiveOn: z.iso.date().optional(),
+  retrievedAt: epoch.optional(), referencePeriod: z.string().optional(),
   discoverySourceUrl: z.string().optional(),
   originalUrl: z.string().optional(),
   title: z.string(), summary: z.string().nullable(), category: z.string().nullable(), sourceCategory: z.string(),

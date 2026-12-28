@@ -96,11 +96,11 @@ function buildServer(services, era) {
     ({ id }) => query.tokenActivity(id));
 
   if (services.filingLog) {
-    register("get_events", "Replay stored SEC 8-K and 8-K/A events for NVDA and AAPL. Use nextCursor to continue with the same IDs.",
+    register("get_events", "Replay stored SEC 8-K and 8-K/A events for tracked issuers. Use nextCursor to continue with the same IDs.",
       filingReplayInput, filingPage, args => services.filingLog({ mode: "events", ...args }));
     register("get_filing_snapshot", "Read the latest retained SEC filings known through a given ingestion cursor. Includes current collection status.",
       filingSnapshotInput, filingPage, args => services.filingLog({ mode: "snapshot", ...args }));
-    server.registerResource("sec-filings", filingsUri, resourceMetadata("Durable SEC filings snapshot for NVDA and AAPL"),
+    server.registerResource("sec-filings", filingsUri, resourceMetadata("Durable SEC filings snapshot for tracked issuers"),
       async uri => resource(uri, await services.filingLog({ mode: "snapshot" })));
   }
 
@@ -110,6 +110,10 @@ function buildServer(services, era) {
     async uri => resource(uri, await query.quotes()));
   server.registerResource("publisher-wire", resourceUris.news, resourceMetadata("Chronological publisher reports"),
     async uri => resource(uri, await query.wire()));
+  server.registerResource("publisher-wire-tech", resourceUris.newsTech, resourceMetadata("Chronological technology reports"),
+    async uri => resource(uri, await query.wire({ channel: "tech" })));
+  server.registerResource("publisher-wire-world", resourceUris.newsWorld, resourceMetadata("Chronological world reports"),
+    async uri => resource(uri, await query.wire({ channel: "world" })));
   server.registerResource("tendies-activity", resourceUris.activity, resourceMetadata("Verified Tendies pool and observation coverage"),
     async uri => resource(uri, await query.tokenActivity("TENDIES")));
   server.registerResource("token-launches", resourceUris.launches, resourceMetadata("Robinhood Chain launch feed coverage"),

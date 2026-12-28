@@ -4,13 +4,16 @@ import { filingsUri } from "../events/filing-contract.js";
 
 async function resourceVersions(services) {
   const query = createQueries(services);
-  const [overview, { quotes }, activity] = await Promise.all([
+  const [overview, { quotes }, activity, tech, world] = await Promise.all([
     query.overview(), query.quotes(), query.tokenActivity("TENDIES"),
+    query.wire({ channel: "tech" }), query.wire({ channel: "world" }),
   ]);
   return new Map([
     [resourceUris.overview, overview.revision],
     [resourceUris.quotes, semanticSnapshot({ quotes })],
     [resourceUris.news, semanticSnapshot(overview.wire)],
+    [resourceUris.newsTech, semanticSnapshot(tech)],
+    [resourceUris.newsWorld, semanticSnapshot(world)],
     [resourceUris.activity, semanticSnapshot(activity)],
     ...quotes.map(quote => [resourceUris.quote(quote.id), semanticSnapshot(quote)]),
   ]);

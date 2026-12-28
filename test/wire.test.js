@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseOfficialWire, queryOfficialWire } from "../src/market/wire.js";
+import { parseOfficialWire, pollWirePublisher, queryOfficialWire, scheduledPublishers, storedWire } from "../src/market/wire.js";
+import { MarketCollector } from "../src/events/market-collector.js";
 
 function release(slug, title, publication, description = title) {
   return `<item><title>${title}</title><link><![CDATA[${slug}]]></link>
@@ -187,4 +188,115 @@ test("Hacker News double outage retains its original headlines for six hours", a
   });
   clock.mock.mockImplementation(() => now + 6 * 60 * 60_000);
   assert.deepEqual((await queryOfficialWire(retained)).items, []);
+});
+
+test("Wire polling honors validators, backoff, corrections, and retained item provenance", async t => {
+  const start = Date.UTC(2026, 11, 23, 22);
+  const fed = scheduledPublishers.find(source => source.id === "fed");
+  const url = fed.feeds[0];
+  const published = "Thu, 10 Dec 2026 19:00:00 GMT";
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async (_, options) => {
+    const n = ++calls;
+    if (n > 1) assert.equal(options.headers["If-None-Match"], '"v1"');
+    if (n === 2) return new Response(null, { status: 304 });
+    if (n === 3) return new Response(null, { status: 429, headers: { "Retry-After": "600" } });
+    return new Response(rss(release(latest, n === 1 ? "First headline" : "Corrected headline", published)),
+      { headers: { ETag: '"v1"' } });
+  });
+  const first = await pollWirePublisher(fed, {}, start);
+  assert.equal(first[url].items[0].retrievedAt, start);
+  assert.equal(await pollWirePublisher(fed, first, start + 60_000), first);
+  const validated = await pollWirePublisher(fed, first, start + 300_000);
+  assert.deepEqual(validated[url].items, first[url].items);
+  const limited = await pollWirePublisher(fed, validated, start + 600_000);
+  const retained = storedWire({ fed: limited }, start + 600_000);
+  assert.equal(retained.state, "partial");
+  assert.equal(retained.sources.find(source => source.id === "fed").retainedAt, start + 300_000);
+  assert.equal(await pollWirePublisher(fed, limited, start + 900_000), limited);
+  const corrected = await pollWirePublisher(fed, limited, start + 1_200_000);
+  assert.equal(corrected[url].items[0].title, "Corrected headline");
+  assert.equal(corrected[url].items[0].id, first[url].items[0].id);
+  assert.equal(corrected[url].items[0].publishedAt, first[url].items[0].publishedAt);
+  assert.equal(corrected[url].items[0].retrievedAt, start);
+});
+
+test("cold and expired Wire readers never poll publishers, and concurrent collectors coalesce", async t => {
+  const kv = new Map();
+  const object = new MarketCollector({ storage: {
+    async get(key) { return Array.isArray(key) ? new Map(key.map(k => [k, kv.get(k)])) : kv.get(key); },
+    async put(key, value) { kv.set(key, value); },
+  } });
+  const now = Date.UTC(2026, 11, 23, 22);
+  const clock = t.mock.method(Date, "now", () => now);
+  let received = 0;
+  t.mock.method(globalThis, "fetch", async url => {
+    if (url === "https://www.federalreserve.gov/feeds/press_monetary.xml") {
+      received++;
+      return new Response(rss(release(latest, "FOMC decision", "Thu, 10 Dec 2026 19:00:00 GMT")));
+    }
+    return new Response(null, { status: 503 });
+  });
+  const read = path => object.fetch(new Request("https://market-collector/" + path));
+  const cold = await Promise.all(Array.from({ length: 20 }, () => read("wire")));
+  assert.equal(received, 0);
+  assert.equal((await cold[0].json()).state, "unavailable");
+  assert.equal((await read("market")).status, 503);
+  await Promise.all([read("wire?collect=1"), read("wire?collect=1")]);
+  assert.equal(received, 1);
+  clock.mock.mockImplementation(() => now + 360_000);
+  const snapshots = await Promise.all(Array.from({ length: 20 }, async () => (await read("wire")).json()));
+  assert.equal(received, 1);
+  assert.ok(snapshots.every(snapshot => snapshot.items[0]?.title === "FOMC decision"));
+});
+
+test("official adapters reconcile reopenings, date-only releases and Eurostat product links", async t => {
+  const now = Date.UTC(2026, 11, 28, 3);
+  const provider = id => scheduledPublishers.find(source => source.id === id);
+  t.mock.method(globalThis, "fetch", async url => {
+    if (url.includes("/securities/auctioned?") && url.includes("type=Note")) return Response.json([{
+      cusip: "91282CRX1", securityTerm: "9-Year 11-Month", originalSecurityTerm: "10-Year",
+      announcementDate: "2026-12-03T00:00:00", competitiveAuctionCloseDate: "2026-12-08T00:00:00",
+      highYield: "4.977", tips: "No", floatingRate: "No",
+    }]);
+    if (url.includes("/securities/")) return Response.json([]);
+    if (url.startsWith("https://ec.europa.eu/")) return new Response('<feed><entry><title>Annual inflation down to 3.7%</title>' +
+      '<published>2026-12-17T10:00:00Z</published><link rel="alternate" href="https://ec.europa.eu/eurostat/product?code=2-17122026-ap"/>' +
+      '</entry></feed>');
+    return Response.json({ results: [{ title: "Export controls for the Entity List", type: "Rule",
+      document_number: "2026-26073", html_url: "https://www.federalregister.gov/documents/2026/12/22/2026-26073/example",
+      publication_date: "2026-12-22", effective_on: "2027-01-21" }] });
+  });
+  const states = Object.fromEntries(await Promise.all(["treasury", "eurostat", "register"].map(async id =>
+    [id, await pollWirePublisher(provider(id), {}, now)])));
+  const { items } = storedWire(states, now);
+  const auction = items.find(item => item.id.startsWith("treasury:result:"));
+  assert.equal(auction.publishedAt, null);
+  assert.equal(auction.publishedOn, "2026-12-08");
+  assert.deepEqual(auction.instruments, ["US10Y"]);
+  assert.match(auction.title, /10-year Treasury auction clears at 4.977%/);
+  assert.equal(items.find(item => item.id.startsWith("eurostat:")).sourceUrl,
+    "https://ec.europa.eu/eurostat/product?code=2-17122026-ap");
+  assert.equal(items.find(item => item.id.startsWith("register:")).effectiveOn, "2027-01-21");
+});
+
+test("regional publisher accepts verified original reporting and excludes outside authors", async t => {
+  const publisher = scheduledPublishers.find(source => source.id === "rfe");
+  const root = publisher.origin;
+  const link = id => root + "/a/article/" + id + ".html";
+  t.mock.method(globalThis, "fetch", async url => {
+    if (publisher.feeds.includes(url)) return new Response(rss(["10", "11"].map(id =>
+      `<item><title>Headline ${id}</title><link>${link(id)}</link><guid>${link(id)}</guid>
+       <pubDate>Sun, 27 Dec 2026 20:00:00 GMT</pubDate></item>`).join("")));
+    const original = url === link("10");
+    return new Response('<script type="application/ld+json">' + JSON.stringify({ url, author: {
+      url: root + "/author/example/abc", name: original ? "RFE/RL's Balkan Service" : "Reuters",
+    } }) + "</script>");
+  });
+  const now = Date.UTC(2026, 11, 28, 3);
+  const result = await pollWirePublisher(publisher, {}, now);
+  const { items } = storedWire({ rfe: result }, now);
+  assert.deepEqual(items.map(item => item.id), ["rfe:10"]);
+  assert.equal(items[0].author, "RFE/RL's Balkan Service");
+  assert.equal(items[0].summary, null);
 });

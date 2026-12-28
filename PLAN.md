@@ -138,6 +138,8 @@ Evaluate machine-readable Reuters coverage first for issuer and market reporting
 
 ### Wire acceptance
 
+Expand the zero-cost Wire with tracked SEC current reports, official market releases, geopolitical reporting, and targeted technology coverage. The economic calendar is a separate collapsible section above the chronological Wire across channels. Use the retained filing log as the shared source for company detail, Wire and MCP. Add source-specific polling, conditional requests where supported, bounded retries and independent outage states. Public Wire, company and MCP reads use stored snapshots, including on cold starts. Keep AP and Reuters discovery for coverage evaluation and direct reader searches. Gate any publisher whose public display or programmatic delivery rights remain unresolved. The [Wire source review](WIRE-SOURCES.md) tracks endpoints, rights and live verification.
+
 - Capture publisher ID, item ID, original URL, publication time, retrieval time and permitted publisher fields. Apply source instructions for embargoes, corrections and withdrawals across both surfaces and stored records. Keep publication time unknown if the source gives only a discovery time.
 - Query the newest items by publisher, time and explicit source metadata. Use publisher-provided editorial fields, approved source channels and deterministic identifier mappings. Leave absent categories or instruments unset. No generated classification, summaries, relevance ranking or inference about market moves.
 - Deduplicate repeated delivery by publisher ID and item ID, with canonical URL fallback where necessary. Handle same-item revisions and preserve separate reporting across publishers. Sort by original publication time with a stable tie-breaker.

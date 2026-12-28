@@ -1,12 +1,13 @@
 import { SaxesParser } from "saxes";
-import { wireChannel } from "./wire-channels.js";
+import { compareWireItems, wireChannel } from "./wire-channels.js";
+import { additionalPublishers } from "./wire-sources.js";
 
 const maxItems = 30;
 const hnApi = "https://hacker-news.firebaseio.com/v0";
 const hnRetention = 6 * 60 * 60_000;
 const globalVoicesLicense = { name: "CC BY 3.0", url: "https://creativecommons.org/licenses/by/3.0/" };
 const fields = new Map([
-  ["published", "pubDate"], ["a10:updated", "updated"], ["title", "title"], ["link", "link"], ["description", "description"],
+  ["published", "pubDate"], ["updated", "updated"], ["a10:updated", "updated"], ["title", "title"], ["link", "link"], ["description", "description"],
   ["category", "categories"], ["pubDate", "pubDate"], ["guid", "guid"], ["comments", "comments"],
   ["source", "source"], ["copyright", "copyright"], ["license", "license"],
   ["dc:creator", "author"], ["content:encoded", "body"],
@@ -27,25 +28,29 @@ function plainText(input = "") {
 
 function itemFromEntry(entry, publisher) {
   const link = URL.parse((publisher.referenceField === "comments" ? entry.comments : entry.link)?.trim() ?? "");
-  const publishedAt = Date.parse(entry.pubDate ?? "");
+  if (publisher.normalizeLink && link) publisher.normalizeLink(link);
+  const rawDate = entry.pubDate?.trim() ?? "";
+  const publishedAt = Date.parse(rawDate);
   const updatedAt = publisher.useUpdated ? Date.parse(entry.updated ?? "") : NaN;
   const title = plainText(entry.title);
-  if (link?.origin !== publisher.origin || !publisher.path.test(link.pathname) ||
+  if (link?.origin !== publisher.origin || link.username || link.password || !publisher.path.test(link.pathname) ||
     (!Number.isFinite(publishedAt) && !Number.isFinite(updatedAt)) || !title) return null;
 
   const rights = publisher.rights?.(entry, link);
   if (rights === null) return null;
-  const queryId = publisher.queryId ? link.searchParams.get("id") : null;
-  if (publisher.queryId && !/^\d+$/.test(queryId ?? "")) return null;
+  const queryKey = publisher.queryKey ?? (publisher.queryId ? "id" : null);
+  const queryId = queryKey ? link.searchParams.get(queryKey) : null;
+  if (queryKey && !(publisher.queryPattern ?? /^\d+$/).test(queryId ?? "")) return null;
 
   const description = publisher.headlinesOnly ? "" : plainText(entry.description)
     .replace(/\s*The post .+ appeared first on .+\.?$/i, "").trim();
   const sourceCategories = [...new Set(entry.categories.map(category => plainText(category)).filter(Boolean))];
-  const sourceUrl = link.origin + link.pathname + (queryId ? "?id=" + queryId : "");
+  const sourceUrl = link.origin + link.pathname + (queryId ? `?${queryKey}=${queryId}` : "");
   const original = publisher.id === "hn" ? URL.parse(entry.link?.trim() ?? "") : null;
   return {
     id: publisher.id + ":" + (rights?.itemId ?? queryId ?? link.pathname.split("/").filter(Boolean).at(-1).replace(/\.htm$/, "")),
-    source: publisher.name, sourceUrl, publishedAt: Number.isFinite(publishedAt) ? publishedAt : null,
+    source: publisher.name, sourceUrl, publishedAt: Number.isFinite(publishedAt) && !publisher.dateOnly ? publishedAt : null,
+    ...(publisher.dateOnly && Number.isFinite(publishedAt) && { publishedOn: new Date(publishedAt).toISOString().slice(0, 10) }),
     observedAt: Number.isFinite(updatedAt) ? updatedAt : null,
     category: publisher.category, sourceCategory: sourceCategories[0] ?? "",
     title, summary: description && description !== title ? description : null, instruments: [],
@@ -142,9 +147,12 @@ function orderedItems(items) {
   const unique = new Map();
   for (const item of items) if (!unique.has(item.id)) unique.set(item.id, item);
   return [...unique.values()]
-    .sort((a, b) => (b.publishedAt ?? b.observedAt ?? 0) - (a.publishedAt ?? a.observedAt ?? 0) || a.id.localeCompare(b.id))
+    .sort(compareWireItems)
     .slice(0, maxItems);
 }
+
+export const scheduledPublishers = [...publishers, ...additionalPublishers];
+export const wirePublisherOrigins = Object.fromEntries(scheduledPublishers.map(({ id, origin }) => [id, origin]));
 
 function parseRss(xml, publisher) {
   const parser = new SaxesParser();
@@ -167,6 +175,7 @@ function parseRss(xml, publisher) {
         fieldText = attributes.href ?? "";
       }
       if (name === "source" && attributes.url) entry.hasSourceUrl = true;
+      if (publisher.atom && name === "category" && attributes.term) fieldText = attributes.term;
     }
   });
   const append = value => {
@@ -280,6 +289,115 @@ async function queryHackerNewsApi(publisher) {
   return orderedItems(stories).slice(0, publisher.limit);
 }
 
+function retryAfter(response, now) {
+  const header = response.headers.get("Retry-After");
+  if (!header) return 0;
+  return /^\d+$/.test(header) ? now + Number(header) * 1000 : Date.parse(header) || 0;
+}
+
+async function verifyRegionalStories(items, previous, now) {
+  const known = new Map((previous?.items ?? []).map(item => [item.id, item]));
+  const recent = items.slice(0, 4);
+  const checks = await Promise.all(recent.map(async item => {
+    const prior = known.get(item.id);
+    if (prior?.title === item.title && prior.sourceUrl === item.sourceUrl && now - prior.verifiedAt < 6 * 60 * 60_000) {
+      return { ...item, author: prior.author, license: prior.license, attributionNote: prior.attributionNote,
+        verifiedAt: prior.verifiedAt };
+    }
+    const response = await fetch(item.sourceUrl, { redirect: "error", signal: AbortSignal.timeout(5000) });
+    const html = await readFeed(response, "utf-8", 512 * 1024);
+    const raw = /<script\s+type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/i.exec(html)?.[1];
+    const article = raw && JSON.parse(raw);
+    if (!article || (article.url ?? article.mainEntityOfPage?.["@id"]) !== item.sourceUrl) return null;
+    const authors = Array.isArray(article.author) ? article.author : [article.author];
+    if (!authors.length || authors.some(author => {
+      const profile = URL.parse(author?.url ?? "");
+      return profile?.origin !== "https://www.rferl.org" || !/^\/author\//.test(profile.pathname) ||
+        !/^(?:RFE\/RL(?:'s [a-z -]+ Service)?|Rikard Jozwiak)$/i.test(author.name ?? "");
+    })) return null;
+    const hasOutsideCredit = /\b(?:with (?:additional )?reporting (?:by|from)|reprinted (?:with|from)|originally published by|copyright (?:Reuters|Associated Press|AFP))\b/i
+      .test(plainText(html));
+    if (hasOutsideCredit) return null;
+    return { ...item, author: authors.map(author => author.name).join(", "), verifiedAt: now,
+      license: { name: "RFE/RL reuse terms", url: "https://about.rferl.org/use-our-content/" },
+      attributionNote: "RFE/RL original reporting. Publisher terms prohibit reuse for AI training." };
+  }).map(check => check.catch(() => null)));
+  return checks.filter(Boolean);
+}
+
+async function pollFeed(publisher, feed, previous, now) {
+  if (previous && now < previous.nextPoll) return previous;
+  const cadence = (publisher.interval ?? 5) * 60_000;
+  let retryAt = 0;
+  try {
+    const response = await fetch(feed, {
+      headers: {
+        Accept: publisher.parse ? "application/json, text/html" : "application/rss+xml, application/atom+xml, application/xml, text/xml",
+        "User-Agent": "Funnel Terminal research (+https://terminal.matthewhenry.dev)",
+        ...(previous?.etag && !publisher.verifyOwnership && { "If-None-Match": previous.etag }),
+        ...(previous?.lastModified && !publisher.verifyOwnership && { "If-Modified-Since": previous.lastModified }),
+      },
+      signal: AbortSignal.timeout(8000),
+    });
+    retryAt = retryAfter(response, now);
+    if (response.status === 304 && previous?.successAt != null) {
+      return { ...previous, nextPoll: now + cadence, successAt: now, failures: 0 };
+    }
+    const body = await readFeed(response, publisher.encoding, publisher.maxBytes);
+    const parsed = publisher.parse ? publisher.parse(body, publisher, now, feed) : parseRss(body, publisher);
+    const approved = publisher.verifyOwnership ? await verifyRegionalStories(parsed, previous, now) : parsed;
+    const known = new Map((previous?.items ?? []).map(({ id, retrievedAt }) => [id, retrievedAt]));
+    const items = orderedItems(approved).map(item => ({ ...item, retrievedAt: known.get(item.id) ?? now }));
+    return { items, successAt: now, failures: 0, nextPoll: now + cadence,
+      etag: response.headers.get("ETag"), lastModified: response.headers.get("Last-Modified") };
+  } catch {
+    const failures = (previous?.failures ?? 0) + 1;
+    const backoff = Math.min(2 * 60 * 60_000, cadence * 2 ** Math.min(failures - 1, 7));
+    return { ...previous, items: previous?.items ?? [], failures, nextPoll: Math.max(now + backoff, retryAt) };
+  }
+}
+
+export async function pollWirePublisher(publisher, previous = {}, now = Date.now()) {
+  if (publisher.feeds.every(feed => previous[feed] && now < previous[feed].nextPoll)) return previous;
+  const results = await Promise.all(publisher.feeds.map(feed => pollFeed(publisher, feed, previous[feed], now)));
+  if (publisher.id === "hn" && results.every(record => record.failures || !record.items.length)) {
+    const fallback = await queryHackerNewsApi(publisher).catch(() => null);
+    if (fallback !== null) {
+      const known = new Map((previous[publisher.feeds[0]]?.items ?? []).map(item => [item.id, item.retrievedAt]));
+      results[0] = { items: fallback.map(item => ({ ...item, retrievedAt: known.get(item.id) ?? now })),
+        successAt: now, failures: 0, nextPoll: now + 5 * 60_000 };
+    }
+  }
+  return Object.fromEntries(publisher.feeds.map((feed, index) => [feed, results[index]]));
+}
+
+export function storedWire(states, now = Date.now()) {
+  const results = scheduledPublishers.map(publisher => {
+    const records = Object.values(states[publisher.id] ?? {});
+    const usable = records.filter(record => record.successAt != null &&
+      now - record.successAt < (publisher.retention ?? hnRetention));
+    const checkedAt = usable.length ? Math.max(...usable.map(record => record.successAt)) : null;
+    const available = usable.some(record => !record.failures);
+    return {
+      id: publisher.id, name: publisher.name, state: available ? "available" : "unavailable",
+      items: orderedItems(usable.flatMap(record => record.items)).slice(0, publisher.limit ?? maxItems),
+      checkedAt, ...(checkedAt !== null && usable.some(record => record.failures) &&
+        { retainedAt: Math.min(...usable.filter(record => record.failures).map(record => record.successAt)) }),
+    };
+  });
+  const checks = results.map(result => result.checkedAt).filter(Number.isFinite);
+  return {
+    source: "Publisher feeds",
+    state: results.some(result => result.state === "available") ? "available" :
+      results.some(result => result.items.length) ? "partial" : "unavailable",
+    retrievedAt: checks.length ? Math.max(...checks) : null,
+    sources: results.map(({ id, name, state, retainedAt }) => ({ id, name, state, ...(retainedAt !== undefined && { retainedAt }) })),
+    items: ["markets", "tech", "world"].flatMap(channel =>
+      orderedItems(results.filter(result => wireChannel(result.id) === channel).flatMap(result => result.items)))
+      .sort(compareWireItems),
+  };
+}
+
 export async function queryOfficialWire(previous) {
   const results = await Promise.all(publishers.map(queryPublisher));
   const now = Date.now();
@@ -300,6 +418,6 @@ export async function queryOfficialWire(previous) {
     sources: results.map(({ id, name, state, retainedAt }) => ({ id, name, state, ...(retainedAt !== undefined && { retainedAt }) })),
     items: ["markets", "tech", "world"].flatMap(channel =>
       orderedItems(results.filter(result => wireChannel(result.id) === channel).flatMap(result => result.items)))
-      .sort((a, b) => (b.publishedAt ?? b.observedAt ?? 0) - (a.publishedAt ?? a.observedAt ?? 0) || a.id.localeCompare(b.id)),
+      .sort(compareWireItems),
   };
 }

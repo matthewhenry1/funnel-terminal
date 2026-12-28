@@ -1,7 +1,6 @@
 import { queryMarketData, queryMacroQuotes } from "../market/sources.js";
 import { queryMacroReleases } from "../market/macro-releases.js";
-import { queryOfficialWire } from "../market/wire.js";
-import { queryCompanyNews } from "../market/company-news.js";
+import { pollWirePublisher, scheduledPublishers, storedWire } from "../market/wire.js";
 import { queryFreshCompanyValuations } from "../market/company-valuations.js";
 import { massiveEnabled, massiveEquityIds, queryMassiveCandles } from "../market/massive-equities.js";
 import { queryMarketHistory } from "../market/history.js";
@@ -79,6 +78,31 @@ export class MarketCollector {
     }
   }
 
+  async wire(collect) {
+    const storage = this.state.storage;
+    const keys = scheduledPublishers.map(publisher => "wire:" + publisher.id);
+    if (collect && !this.wireCollection) {
+      this.wireCollection = (async () => {
+        const prior = await storage.get(keys);
+        for (let offset = 0; offset < scheduledPublishers.length; offset += 4) {
+          await Promise.all(scheduledPublishers.slice(offset, offset + 4).map(async publisher => {
+            const key = "wire:" + publisher.id;
+            const previous = prior.get(key);
+            const next = await pollWirePublisher(publisher, previous);
+            if (previous !== next) await storage.put(key, next);
+          }));
+        }
+      })().finally(() => { this.wireCollection = null; });
+    }
+    if (collect) await this.wireCollection;
+    const saved = await storage.get(keys);
+    if (!saved.size) {
+      const previous = await this.record;
+      if (previous?.data?.items) return previous.data;
+    }
+    return storedWire(Object.fromEntries(keys.map(key => [key.slice(5), saved.get(key)])));
+  }
+
   async fetch(request) {
     const { pathname, searchParams } = new URL(request.url);
     const id = searchParams.get("id");
@@ -86,6 +110,8 @@ export class MarketCollector {
     const interval = searchParams.get("interval") ?? undefined;
     const market = pathname === "/market";
     const history = pathname === "/history";
+    const scheduled = searchParams.has("collect");
+    if (pathname === "/wire") return Response.json(await this.wire(scheduled));
     const options = market ? {
       ttl: () => 50_000,
       load: async previous => {
@@ -129,16 +155,13 @@ export class MarketCollector {
         if (!response.ok) throw new Error("Official wire snapshot unavailable");
         return response.json();
       }),
-    } : pathname === "/wire" ? {
-      ttl: () => 300_000, load: queryOfficialWire,
-    } : pathname === "/company-news" ? {
-      ttl: () => 300_000, load: () => queryCompanyNews(id),
     } : {
       ttl: () => 3600_000, load: () => queryFreshCompanyValuations(),
     };
     const saved = await this.record;
     if (searchParams.has("peek")) return saved ? Response.json(saved.data) : new Response(null, { status: 404 });
-    const due = !saved || ((!market || searchParams.has("collect")) && saved.expiresAt <= Date.now());
+    if (!history && !scheduled && !saved) return new Response(null, { status: 503 });
+    const due = (history || scheduled) && (!saved || saved.expiresAt <= Date.now());
     if (due && Date.now() >= this.retryAt) {
       const pending = this.refresh(options, saved);
       if (!saved) return Response.json((await pending).data);

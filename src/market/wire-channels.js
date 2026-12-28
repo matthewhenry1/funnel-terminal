@@ -1,6 +1,11 @@
 export function wireChannel(publisherId, sourceUrl) {
-  if (publisherId === "hn") return "tech";
+  if (["hn", "arxiv"].includes(publisherId)) return "tech";
   if (publisherId === "reuters" && /^\/(markets|business)(\/|$)/.test(URL.parse(sourceUrl ?? "")?.pathname ?? "")) return "markets";
-  if (publisherId === "council" || publisherId === "gv" || publisherId === "whitehouse" || publisherId === "ap" || publisherId === "reuters") return "world";
+  if (["council", "gv", "whitehouse", "rfe", "register", "ap", "reuters"].includes(publisherId)) return "world";
   return "markets";
+}
+
+export function compareWireItems(a, b) {
+  const at = item => item.publishedAt ?? (item.publishedOn ? Date.parse(item.publishedOn) : item.observedAt) ?? 0;
+  return at(b) - at(a) || a.id.localeCompare(b.id);
 }

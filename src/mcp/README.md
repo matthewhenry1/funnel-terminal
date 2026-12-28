@@ -9,7 +9,7 @@ Connect a Streamable HTTP client to `/mcp` on the same host as the dashboard. Th
 | Company valuations | Dated issuer disclosures for Anthropic, OpenAI and Stripe, separate from stock quotes |
 | Candles | Equity OHLCV requires an entitled Massive feed. Other instruments return an explicit gap |
 | Movers | Ranked only within the same comparison basis, unit, start and end timestamps |
-| News | Markets by default. Request World or Tech separately. Supported company queries default to SEC 8-K and 8-K/A filings. World can include GDELT discoveries with unknown publication time |
+| News | Markets by default. Request World or Tech separately. Supported company queries default to SEC 8-K and 8-K/A filings. Date-only releases carry `publishedOn` and keep `publishedAt` empty |
 | Robinhood Chain activity | Tendies pool quote, estimated pool value and rolling 24-hour volume, a history link, and explicit coverage gaps |
 | Robinhood Chain launches | Explicit coverage gap until launch events are ingested |
 
@@ -17,7 +17,7 @@ The Tendies snapshot uses the on-chain Uniswap adapter in MCP. Pool value estima
 
 The `market://overview`, `market://quotes`, `market://quotes/{id}`, `market://wire` and `market://robinhood/tokens/TENDIES` resources support change notifications over the 2026 subscription stream. Each open stream checks the current read model once per minute and closes after five minutes. It emits updates only for resources whose source data changed. Changes in retrieval time alone do not trigger updates. Legacy clients can read the same resources and tools through their supported protocol.
 
-The wire subscription covers the default Markets query. It does not monitor separate World, Tech, company filing or valuation queries. A notification tells the client to reread a resource. Intermediate changes can disappear between polls. See the [agent readiness review](../../AGENT-READINESS.md) for the proposed recovery contract.
+The Wire has separate subscribable resources for Markets (`market://wire`), Tech (`market://wire/tech`) and World (`market://wire/world`). A notification tells the client to reread that channel. Intermediate changes can disappear between polls. The SEC filing log supports replay. See the [agent readiness review](../../AGENT-READINESS.md) for the recovery contract.
 
 Subscribe and then read a resource. After reconnecting, open a new subscription and reread the resources you need. History and launch coverage resources support on-demand reads. The overview revision is an opaque content identifier. Ordered event cursors, durable checkpoints and lossless replay remain part of the event delivery design. They require a shared ingest log with provider event or observation identities, persisted snapshots and a defined retention window.
 
@@ -27,7 +27,7 @@ For listed stocks, `change` compares the same two completed regular sessions whe
 
 ## Filing event pilot
 
-One scheduled Worker invocation per minute fetches SEC submissions for NVDA and AAPL. It commits 8-K and 8-K/A accession metadata and per-issuer checkpoints to SQLite. The log retains events for 90 days from collection and backfills up to 90 days of publication history from the SEC recent submissions window. A failed request leaves the last successful checkpoint and retained evidence intact. Coverage reports pending or unavailable collection, the last successful poll, and any detected gap where the SEC window started after the previous successful poll.
+One scheduled Worker invocation polls SEC submissions for the nine tracked issuers. NVDA and AAPL have a one-minute cadence. Other issuers have a five-minute cadence. It commits 8-K and 8-K/A accession metadata and per-issuer checkpoints to SQLite. The log retains events for 90 days from collection and backfills up to 90 days of publication history from the SEC recent submissions window. A failed request leaves the last successful checkpoint and retained evidence available. Coverage reports pending or unavailable collection, the last successful poll, and any detected gap where the SEC window started after the previous successful poll.
 
 - Call `get_filing_snapshot` with `ids: ["NVDA"]` to get a bounded newest-first snapshot and its `nextCursor`. Use `asOf` to recover the latest filings known through an earlier cursor. Coverage fields describe current collection health. Amendment accessions have their own events. SEC submissions do not identify the original accession, so `amendsAccession` is null.
 - Call `get_events` with `ids: ["NVDA"]` and `after: <saved cursor>` to read the next page in ingestion order. An omitted cursor starts at zero. Store `nextCursor` after processing and use the same issuer list when resuming. A cursor can advance past other issuers' events. An expired cursor returns `cursor_expired`, the earliest replayable cursor and the collection time through which events were discarded. Use the snapshot to resync and record that interval as missing. Event IDs are stable across retries.

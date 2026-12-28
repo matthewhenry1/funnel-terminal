@@ -5,6 +5,15 @@ const ciks = {
   META: "0001326801", MSFT: "0000789019", NET: "0001477333", NVDA: "0001045810", TSLA: "0001318605",
 };
 const publisher = { id: "sec", name: "SEC EDGAR" };
+export const filingIds = Object.keys(ciks);
+const currentReportSubjects = {
+  "1.01": "Material agreement", "1.02": "Material agreement termination",
+  "2.01": "Acquisition or disposition", "2.02": "Operating results",
+  "2.03": "Financial obligation", "2.04": "Financial obligation trigger",
+  "2.05": "Exit or disposal costs", "2.06": "Material impairment",
+  "3.01": "Listing status", "4.02": "Financial statements withdrawn",
+  "5.02": "Leadership or compensation", "8.01": "Other events",
+};
 
 export function hasCompanyNews(id) {
   return Object.hasOwn(ciks, id);
@@ -29,6 +38,34 @@ function filingUrl(cik, accession) {
   return `https://www.sec.gov/Archives/edgar/data/${Number(cik)}/${accession.replaceAll("-", "")}/${accession}-index.htm`;
 }
 
+function reportItems(recent, index) {
+  return typeof recent.items?.[index] === "string" ? recent.items[index].split(",").map(item => item.trim())
+    .filter(item => /^\d\.\d{2}$/.test(item)) : [];
+}
+
+function reportHeadline({ id, form, itemCodes }) {
+  const company = instruments.find(item => item.id === id)?.name ?? id;
+  const subjects = itemCodes.map(code => currentReportSubjects[code]).filter(Boolean);
+  const headline = `${company} files Form ${form}`;
+  return subjects.length ? `${headline} · ${subjects.join(", ")}` : headline;
+}
+
+export function filingWire(snapshot, { materialOnly = false } = {}) {
+  const times = snapshot.coverage.map(checkpoint => checkpoint.lastSuccessAt).filter(Number.isFinite);
+  const state = snapshot.coverage.every(checkpoint => checkpoint.state === "available") ? "available" : "unavailable";
+  const retrievedAt = times.length ? Math.max(...times) : null;
+  const items = snapshot.events.filter(event => !materialOnly ||
+    event.itemCodes.some(code => code !== "8.01" && Object.hasOwn(currentReportSubjects, code)))
+    .map(event => ({
+      id: event.id, source: publisher.name, sourceUrl: event.sourceUrl, publishedAt: event.publishedAt,
+      observedAt: null, retrievedAt: event.receivedAt, title: reportHeadline({ id: event.instrumentId, ...event }),
+      summary: null, category: "Filings", sourceCategory: event.form,
+      sourceCategories: [event.form, ...event.itemCodes], instruments: [event.instrumentId],
+    })).sort((a, b) => b.publishedAt - a.publishedAt || a.id.localeCompare(b.id));
+  return { source: publisher.name, state: items.length && state === "unavailable" ? "partial" : state, retrievedAt,
+    sources: [{ ...publisher, state, ...(state === "unavailable" && retrievedAt != null && { retainedAt: retrievedAt }) }], items };
+}
+
 export async function loadFilingEvents(id, fetcher = fetch, now = Date.now) {
   const recent = await loadSubmissions(id, fetcher);
   const receivedAt = now();
@@ -49,11 +86,10 @@ export async function loadFilingEvents(id, fetcher = fetch, now = Date.now) {
         !Number.isFinite(publishedAt) || publishedAt > receivedAt) {
       throw new Error("Invalid SEC current report");
     }
-    const items = typeof recent.items?.[index] === "string" ? recent.items[index].split(",").map(code => code.trim()) : [];
     filings.push({
       id: "sec:" + accession, schemaVersion: 1, topic: "sec.filing", source: publisher.name,
       instrumentId: id, cik: ciks[id], accession, form: type, publishedAt, receivedAt,
-      itemCodes: items.filter(code => /^\d\.\d{2}$/.test(code)),
+      itemCodes: reportItems(recent, index),
       sourceUrl: filingUrl(ciks[id], accession), amendsAccession: null,
     });
   }
@@ -67,7 +103,6 @@ export async function queryCompanyNews(id) {
   const cik = ciks[id];
   try {
     const recent = await loadSubmissions(id, fetch);
-    const company = instruments.find(item => item.id === id).name;
     wire.items = recent.form.flatMap((form, index) => {
       const accession = recent.accessionNumber[index];
       const accepted = recent.acceptanceDateTime[index];
@@ -77,7 +112,7 @@ export async function queryCompanyNews(id) {
       return [{
         id: "sec:" + accession, source: publisher.name,
         sourceUrl: filingUrl(cik, accession),
-        publishedAt, observedAt: null, title: `${company} files Form ${form}`, summary: null,
+        publishedAt, observedAt: null, title: reportHeadline({ id, form, itemCodes: reportItems(recent, index) }), summary: null,
         category: "Filings", sourceCategory: form, instruments: [id],
       }];
     }).sort((a, b) => b.publishedAt - a.publishedAt || a.id.localeCompare(b.id)).slice(0, 30);

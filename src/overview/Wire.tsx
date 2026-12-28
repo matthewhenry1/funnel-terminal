@@ -1,13 +1,16 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { siYcombinator } from "simple-icons";
-import { ReleaseCalendar, type MacroReleases } from "./ReleaseCalendar.js";
-import { wireChannel } from "../market/wire-channels.js";
+import { NewsSearchLinks } from "./NewsResearch.js";
+import { channelSearches, channelTopics, matchesTopic, wireTopics } from "../market/news-research.js";
+import { compareWireItems, wireChannel } from "../market/wire-channels.js";
 
-type NewsItem = {
+export type NewsItem = {
   id: string;
   publishedAt: number | null;
+  publishedOn?: string;
+  effectiveOn?: string;
+  referencePeriod?: string;
   observedAt?: number | null;
-  discoverySourceUrl?: string;
   source: string;
   title: string;
   summary?: string | null;
@@ -16,68 +19,38 @@ type NewsItem = {
   author?: string;
   license?: { name: string; url: string };
   attributionNote?: string;
+  instruments?: string[];
 };
 
 export type OfficialWire = {
   source: string;
-  state: "available" | "unavailable";
+  state: "available" | "partial" | "unavailable";
   items: NewsItem[];
   sources?: { id: string; name: string; state: "available" | "unavailable"; retainedAt?: number }[];
 };
 
 const postedAt = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "short",
   hour: "2-digit", minute: "2-digit" });
+const postedOn = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "short" });
 
-export function Wire({ official, releases, onChart }: {
+export function Wire({ official }: {
   official: OfficialWire | null;
-  releases: MacroReleases | null;
-  onChart: (id: string) => void;
 }) {
   const filterId = useId();
   const [publisher, setPublisher] = useState("");
-  const [channel, setChannel] = useState("markets");
-  const [discovery, setDiscovery] = useState<OfficialWire | "unavailable" | null>(null);
-  const showDiscovery = channel !== "tech";
-  useEffect(() => {
-    if (!showDiscovery) return;
-    const controller = new AbortController();
-    let timer: number;
-    async function load() {
-      try {
-        const response = await fetch("/api/news-discovery", { signal: controller.signal });
-        if (!response.ok) throw new Error("Headlines unavailable");
-        const result: OfficialWire = await response.json();
-        if (!controller.signal.aborted) setDiscovery(result);
-      } catch {
-        if (!controller.signal.aborted) setDiscovery("unavailable");
-      } finally {
-        if (!controller.signal.aborted) timer = window.setTimeout(load, 300_000);
-      }
-    }
-    void load();
-    return () => {
-      controller.abort();
-      window.clearTimeout(timer);
-    };
-  }, [showDiscovery]);
+  const [channel, setChannel] = useState<"markets" | "tech" | "world">("markets");
+  const [topic, setTopic] = useState("");
+  const channelTopic = channelTopics[channel] as keyof typeof wireTopics;
+  const profile = topic ? wireTopics[channelTopic] : null;
   const posts = (official?.items ?? []).filter(item => wireChannel(item.id.split(":")[0]) === channel);
-  if (discovery && discovery !== "unavailable") {
-    posts.push(...discovery.items.filter(item => wireChannel(item.id.split(":")[0], item.sourceUrl) === channel));
-  }
-  const discoverySources = channel === "tech" || !discovery || discovery === "unavailable" ? [] :
-    (discovery.sources ?? []).filter(source => channel === "world" || source.id === "reuters");
-  const missing = discoverySources.filter(source => source.state === "unavailable").map(source => source.name);
-  const discoveryMessage = channel === "tech" ? "" : discovery === "unavailable" ?
-    "AP and Reuters discovery is temporarily unavailable." :
-    missing.length ? missing.join(" and ") + " discovery is temporarily unavailable." : "";
-  posts.sort((a, b) => (b.publishedAt ?? b.observedAt ?? 0) - (a.publishedAt ?? a.observedAt ?? 0) ||
-    a.id.localeCompare(b.id));
+  posts.sort(compareWireItems);
   const sources = official?.sources?.filter(source => wireChannel(source.id) === channel);
-  const discoveryUnavailable = discovery === "unavailable" || discovery?.state === "unavailable";
-  const unavailable = sources?.length ? sources.every(source => source.state === "unavailable") : official?.state === "unavailable";
-  const publishers = [...new Set([...posts.map(item => item.source), ...discoverySources.map(source => source.name)])].sort();
+  const publishers = [...new Set([...posts.map(item => item.source), ...(sources ?? []).map(source => source.name)])].sort();
   const activePublisher = publishers.includes(publisher) ? publisher : "";
-  const visiblePosts = activePublisher ? posts.filter(item => item.source === activePublisher) : posts;
+  const selectedSources = sources?.filter(source => !activePublisher || source.name === activePublisher);
+  const unavailable = selectedSources?.length ? selectedSources.every(source => source.state === "unavailable") : official?.state === "unavailable";
+  const retained = selectedSources?.some(source => source.retainedAt != null);
+  const visiblePosts = posts.filter(item => (!activePublisher || item.source === activePublisher) && matchesTopic(item, topic));
 
   return <section className="panel wire" aria-labelledby="wire-title">
     <div className="section-head">
@@ -91,20 +64,28 @@ export function Wire({ official, releases, onChart }: {
       </>}
     </div>
     <div className="wire-channels" role="group" aria-label="Wire channel">
-      {[["markets", "Markets"], ["tech", "Tech"], ["world", "World"]].map(([id, label]) =>
+      {([["markets", "Markets"], ["tech", "Tech"], ["world", "World"]] as const).map(([id, label]) =>
         <button key={id} type="button" aria-pressed={channel === id} onClick={() => {
           setPublisher("");
+          setTopic("");
           setChannel(id);
         }}>{label}</button>)}
     </div>
-    {channel === "markets" && releases && <ReleaseCalendar releases={releases} onChart={onChart}/>}
-    {channel === "tech" && sources?.some(source => source.retainedAt != null) &&
-      <p className="wire-coverage" role="status">Showing last available Hacker News stories.</p>}
-    {discoveryMessage && <p className="wire-coverage" role="status">{discoveryMessage}</p>}
-    <Headlines key={channel + ":" + activePublisher} posts={visiblePosts}
-      empty={!official || (channel === "world" && discovery === null) ? "Loading headlines…" :
-        unavailable && (channel !== "world" || discoveryUnavailable) ?
-          "Headlines are temporarily unavailable." : "No recent headlines."}/>
+    <div className="wire-research">
+      <label className="visually-hidden" htmlFor={filterId + "-topic"}>Filter by topic</label>
+      <select id={filterId + "-topic"} value={topic} onChange={event => setTopic(event.target.value)}>
+        <option value="">All topics</option>
+        <option value={channelTopic}>{wireTopics[channelTopic].name}</option>
+      </select>
+      <details>
+        <summary>News search</summary>
+        <NewsSearchLinks query={profile?.search ?? channelSearches[channel]} subject={profile?.name ?? channel}/>
+      </details>
+    </div>
+    {retained && visiblePosts.length > 0 && <p className="wire-coverage" role="status">Some headlines are from the last available update.</p>}
+    <Headlines key={channel + ":" + activePublisher + ":" + topic} posts={visiblePosts}
+      empty={!official ? "Loading headlines…" : unavailable ? "Headlines are temporarily unavailable." :
+        topic ? "No recent matches for this topic." : "No recent headlines."}/>
   </section>;
 }
 
@@ -158,15 +139,17 @@ function Headlines({ posts, empty }: { posts: NewsItem[]; empty: string }) {
             </span>
             {stamp != null && <> · {item.publishedAt === null && (item.id.startsWith("council:") ? "Updated " : "Seen ")}<time dateTime={new Date(stamp).toISOString()}>
               {postedAt.format(stamp)} UTC</time></>}
-            {item.discoverySourceUrl && <> · via <a target="_blank" rel="noopener noreferrer" href={item.discoverySourceUrl}>GDELT</a></>}
+            {item.publishedOn && <> · <time dateTime={item.publishedOn}>{postedOn.format(Date.parse(item.publishedOn))}</time></>}
+            {item.effectiveOn && <> · Effective <time dateTime={item.effectiveOn}>{postedOn.format(Date.parse(item.effectiveOn))}</time></>}
+            {item.referencePeriod && <> · {item.referencePeriod}</>}
             {item.originalUrl && item.sourceUrl && <> · <a target="_blank" rel="noopener noreferrer" href={item.sourceUrl}>Discussion</a></>}
           </div>
           {item.summary && <details className="wire-disclosure">
             <summary>Publisher excerpt</summary>
             <p>{item.summary}</p>
           </details>}
-          {item.license && <p className="wire-credit">
-            {item.author ? item.author + " · " : ""}<a target="_blank" rel="noopener noreferrer" href={item.license.url}>{item.license.name}</a>
+          {(item.license || item.author || item.attributionNote) && <p className="wire-credit">
+            {item.author}{item.license && <>{item.author && " · "}<a target="_blank" rel="noopener noreferrer" href={item.license.url}>{item.license.name}</a></>}
             {item.attributionNote && <> · {item.attributionNote}</>}
           </p>}
         </article>;

@@ -48,6 +48,11 @@ test("scheduled SEC collection survives restart and MCP replays filings and amen
   let appleUnavailable = false;
   let shouldAcknowledge = false;
   const deliveries = [];
+  const issuerLookups = [];
+  const issuers = {
+    "0000320193": "AAPL", "0001018724": "AMZN", "0002130357": "ANT", "0001652044": "GOOGL",
+    "0001326801": "META", "0000789019": "MSFT", "0001477333": "NET", "0001045810": "NVDA", "0001318605": "TSLA",
+  };
   const originals = [["8-K", "0001045810-26-000001", now - 30_000]];
   const apple = [];
   t.mock.method(globalThis, "fetch", async (input, init) => {
@@ -57,14 +62,16 @@ test("scheduled SEC collection survives restart and MCP replays filings and amen
       return new Response(null, { status: shouldAcknowledge ? 204 : 503 });
     }
     const cik = String(input).match(/CIK(\d+)\.json$/)?.[1];
-    assert.ok(["0001045810", "0000320193"].includes(cik));
+    assert.ok(issuers[cik]);
+    issuerLookups.push(issuers[cik]);
     const isNvidia = cik === "0001045810";
-    if (!isNvidia && appleUnavailable) return new Response(null, { status: 503 });
+    const isApple = cik === "0000320193";
+    if (isApple && appleUnavailable) return new Response(null, { status: 503 });
     const records = [
-      ...(isNvidia ? originals : apple),
+      ...(isNvidia ? originals : isApple ? apple : []),
       ["4", "0001045810-26-000002", now - 300_000],
     ];
-    return Response.json({ cik, tickers: [isNvidia ? "NVDA" : "AAPL"], filings: { recent: {
+    return Response.json({ cik, tickers: [issuers[cik]], filings: { recent: {
       form: records.map(record => record[0]),
       accessionNumber: records.map(record => record[1]),
       acceptanceDateTime: records.map(record => new Date(record[2]).toISOString()),
@@ -95,11 +102,18 @@ test("scheduled SEC collection survives restart and MCP replays filings and amen
 
   await runCron();
   await runCron();
+  assert.deepEqual([...issuerLookups].sort(), Object.values(issuers).sort());
   const first = await connect();
   const snapshot = await call(first, "get_filing_snapshot", { ids: ["nvda"] });
   assert.equal(snapshot.head, snapshot.events[0].cursor);
   assert.equal(snapshot.events.length, 1);
   assert.deepEqual(snapshot.events[0].itemCodes, ["2.02", "9.01"]);
+  assert.equal((await call(first, "get_filing_snapshot", { ids: ["MSFT"] })).coverage[0].state, "available");
+  const company = await (await worker.fetch(new Request("https://terminal.example.test/api/company-news?id=NVDA"), env)).json();
+  const wire = await call(first, "get_news", { instrumentId: "NVDA" });
+  assert.deepEqual(company.items, wire.items);
+  assert.equal(company.items[0].id, snapshot.events[0].id);
+  assert.equal(issuerLookups.length, 9);
   assert.equal(JSON.parse((await first.readResource({ uri: filingsUri })).contents[0].text).head, snapshot.head);
   await first.close();
 
@@ -134,6 +148,7 @@ test("scheduled SEC collection survives restart and MCP replays filings and amen
   assert.deepEqual(pointInTime.events, snapshot.events);
 
   appleUnavailable = true;
+  clock += 60_000;
   await assert.rejects(runCron, /SEC issuer/);
   const outage = await call(resumed, "get_filing_snapshot", { ids: ["AAPL"] });
   assert.equal(outage.coverage[0].state, "unavailable");

@@ -156,8 +156,16 @@ export class FilingLog {
   }
 
   async collect() {
-    const batches = await Promise.all(filingIds.map(id => this.poll(id)));
-    this.commit(batches, Date.now());
+    const now = Date.now();
+    const due = filingIds.filter(id => {
+      const checkpoint = this.checkpoint(id);
+      return checkpoint.lastAttemptAt === null ||
+        now - checkpoint.lastAttemptAt >= (id === "AAPL" || id === "NVDA" ? 60_000 : 300_000);
+    });
+    if (due.length) {
+      const batches = await Promise.all(due.map(id => this.poll(id)));
+      this.commit(batches, Date.now());
+    }
     await this.deliver();
     return this.read({ mode: "snapshot", limit: 1 });
   }
