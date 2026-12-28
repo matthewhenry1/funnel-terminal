@@ -539,7 +539,9 @@ function ListedChart({ quote, symbol, dark, benchmark }: { quote: Quote; symbol:
   const reportedClose = quote.source === publishedCloseSource;
   return <div className="chart">
     <div className="chart-toolbar">
-      <span className="chart-status">{historyLabel}</span>
+      <span className="chart-status">
+        {historyLabel} · <a className="chart-provider" href={widgetUrl}>TradingView</a>
+      </span>
       <div className="chart-actions">
         <ChartRanges range={range} ranges={chartRanges} onSelect={next => next && setRange(next)}/>
         <ChartSource>
@@ -547,14 +549,13 @@ function ListedChart({ quote, symbol, dark, benchmark }: { quote: Quote; symbol:
             <a href={quote.sourceUrl}>Reported close</a> : quote.source}</dd></div>}
           {quote.observation && <div><dt>Quote time</dt><dd>{quoteMetadata(quote)}</dd></div>}
           {quote.comparison && <div><dt>Comparison</dt><dd>{quote.comparison}</dd></div>}
-          <div><dt>History</dt><dd><a href={widgetUrl}>TradingView</a></dd></div>
           {quote.source && !reportedClose && <div><dt>Chart view</dt><dd>
             <button type="button" onClick={() => setReference(true)}>Reference history</button>
           </dd></div>}
         </ChartSource>
       </div>
     </div>
-    <div className="chart-viewport">
+    <div className="chart-viewport listed-chart-viewport">
       {reportedClose && <div className="chart-readout"><strong>{value(quote)} USD</strong><span>
         {quote.observation?.observedAt != null ? "Close · " + date.format(quote.observation.observedAt) : "Reported close"}
       </span></div>}
@@ -562,7 +563,6 @@ function ListedChart({ quote, symbol, dark, benchmark }: { quote: Quote; symbol:
         label={(benchmark ? benchmark.proxyTicker + " ETF proxy" : quote.name) + " price history on TradingView"}
         src={"https://www.tradingview-widget.com/embed-widget/symbol-overview/?locale=en#" +
           encodeURIComponent(JSON.stringify(options))}/>
-      <div className="external-chart-credit"><a href={widgetUrl}>Chart by TradingView</a></div>
     </div>
   </div>;
 }

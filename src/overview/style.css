@@ -416,6 +416,7 @@ main {
   line-height: 16px;
   min-height: 16px;
 }
+.chart-provider { color: inherit; text-underline-offset: .18em; }
 .chart-viewport {
   display: grid;
   isolation: isolate;
@@ -926,7 +927,6 @@ tbody small { display: block; font-weight: 400; }
 .private-pricing h3 { margin: 0; font-size: 12px; }
 .private-pricing a { color: var(--accent); font-size: 12px; text-underline-offset: .18em; }
 
-.external-chart-credit a { color: var(--muted); text-underline-offset: .18em; font-size: 11px; }
 .private-history { margin-top: 20px; border-top: 1px solid var(--border); }
 .private-history-head { display: flex; align-items: center; justify-content: space-between; gap: 4px 10px; flex-wrap: wrap; padding-block: 4px; }
 .private-history-controls { display: flex; align-items: center; gap: 6px; margin-inline-start: auto; }
@@ -987,8 +987,11 @@ tbody small { display: block; font-weight: 400; }
 .private-valuation:not(.primary-valuation) > strong { font-size: 21px; font-weight: 560; letter-spacing: -.035em; }
 .primary-valuation { border-top: 0; padding-top: 8px; }
 .external-chart-slot { position: relative; background: var(--panel); }
-.chart-viewport:has(> .external-chart-slot:first-child) {
-  grid-template-rows: var(--plot-height, clamp(184px, 23vw, 320px)) 25px;
+.listed-chart-viewport {
+  grid-template-rows: none;
+}
+.listed-chart-viewport .external-chart-slot {
+  height: var(--plot-height, clamp(184px, 23vw, 320px));
 }
 .chart-placeholder {
   display: grid;
@@ -1009,4 +1012,3 @@ tbody small { display: block; font-weight: 400; }
   background-color: transparent;
 }
 .external-chart[data-ready="false"] { visibility: hidden; }
-.external-chart-credit { padding-top: 4px; }
