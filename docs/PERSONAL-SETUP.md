@@ -19,13 +19,15 @@ The dashboard and MCP use the same Alpaca configuration on the local URL and on 
 - **Local** runs with `npm run dev`. Open the URL printed by the server. Vite invokes the local Worker’s scheduled collectors at startup and once a minute, using the local Durable Objects. A fresh worktree fills progressively as the collectors complete. Restart the dev server after editing `.dev.vars`.
 - **Cloudflare** uses the [deployment command in AGENTS.md](../AGENTS.md#run-and-deploy-terminal). It sets the custom domain and uploads the same file as Worker secrets. Keep the Alpaca bindings deployed while your entitlement covers distribution through the hosted dashboard and MCP. [Alpaca redistribution policy](https://alpaca.markets/support/redistribute-alpaca-api)
 
+Hyperliquid market data is enabled by default in both environments. Pass `HYPERLIQUID_SPOT_DATA=0` to the dev or deployment command to disable the pilot. The browser refreshes perpetual snapshots about every 45 seconds and plots completed candles. Alpaca provides the listed-share and ETF history.
+
 Connect a Streamable HTTP MCP client at `/mcp` on either URL.
 
-With permission to serve Kraken data through the dashboard and MCP, add `KRAKEN_MARKET_DATA=1` to the same file. This enables native BTC/USD, ETH/USD and SOL/USD spot charts. When available, Hyperliquid supplies recent spot candles for the configured USDC pairs. The chart source details link to the external TradingView chart. HYPE uses Hyperliquid spot in USDC and Tendies uses verified Uniswap swaps in WETH. [Kraken terms](https://www.kraken.com/legal/global-terms)
+With permission to serve Kraken data through the dashboard and MCP, add `KRAKEN_MARKET_DATA=1` to the same file. With the Hyperliquid pilot disabled, that selects Kraken for native BTC/USD, ETH/USD and SOL/USD spot charts. By default, Hyperliquid supplies recent spot candles for the configured USDC pairs. The chart source details link to the external TradingView chart. HYPE uses Hyperliquid spot in USDC and Tendies uses verified Uniswap swaps in WETH. [Kraken terms](https://www.kraken.com/legal/global-terms)
 
 ## Verify the feeds
 
-- Select a listed equity such as NVDA and open the chart's **Data source** disclosure. Compare with `get_candles` using `{"id":"NVDA","range":"1D"}`. The source is **Alpaca SIP (delayed)** when Alpaca supplies the bars. Terminal uses a 16-minute cutoff and completed bars. SPY and QQQ are ETF series.
+- Select a listed equity such as NVDA and open the chart's **Data source** disclosure. Compare with `get_candles` using `{"id":"NVDA","range":"1D"}`. Choose **Alpaca SIP** when a venue selector is present. The API source is **Alpaca SIP (delayed)**. Terminal uses a 16-minute cutoff and completed bars. SPY and QQQ are ETF series.
 - Call `get_quotes` with `{"ids":["NVDA","SPY","QQQ"]}`. Check the observation time. During the session the value can reflect the latest completed five-minute bar, with `intradayChange` measured against the previous close. The `change` field compares completed regular sessions.
 - With Alpaca News configured, check **Company news** and call `get_news` with `{"instrumentId":"NVDA","publisher":"alpaca"}`. Both use ticker-filtered headlines from Fiscal.ai and Benzinga when Alpaca returns them. SEC reports appear under **Company filings**. [Alpaca News API](https://docs.alpaca.markets/us/reference/news-3)
 

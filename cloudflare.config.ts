@@ -12,7 +12,7 @@ export default defineConfig({
     assets: { runWorkerFirst: ["/", "/markets/*", "/trade/*", "/markets", "/trade"] },
     env: {
       ASSETS: { type: "assets" },
-      ...(process.env.HYPERLIQUID_SPOT_DATA === "1" ? { HYPERLIQUID_SPOT_DATA: bindings.text("1") } : {}),
+      HYPERLIQUID_SPOT_DATA: bindings.text(process.env.HYPERLIQUID_SPOT_DATA === "0" ? "0" : "1"),
       MARKET_COLLECTOR: bindings.durableObject({ worker: workerName, exportName: "MarketCollector" }),
       ALPHA_COLLECTOR: bindings.durableObject({ worker: workerName, exportName: "AlphaCollector" }),
       NEWS_DISCOVERY: bindings.durableObject({ worker: workerName, exportName: "NewsDiscoveryLog" }),
