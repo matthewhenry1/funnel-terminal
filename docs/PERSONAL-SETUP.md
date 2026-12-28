@@ -34,3 +34,15 @@ With permission to serve Kraken data through the dashboard and MCP, add `KRAKEN_
 Charts with open, high, low and close values can use candlesticks. SPY and QQQ default to a line of completed bar closes with candlesticks available. Spot gold uses the same date controls as other markets for its Chainlink reference history and links to OANDA candlesticks on TradingView. The published oil and Treasury series plot one observation per date.
 
 See [Wire sources](WIRE-SOURCES.md) for preferred publishers and GDELT coverage.
+
+## Operator paper execution
+
+The linked paper ledger, independent replay runner and execution MCP use an optional Worker secret. Add it to the same ignored file. The object maps an account ID to a distinct bearer token of 32–128 URL-safe characters. Generate a random token and keep it in your credential manager. Vite reports the binding as missing when it's unset. Use browser-local paper mode in that configuration.
+
+```dotenv
+PAPER_EXECUTOR_ACCOUNTS='{"operator":"replace_with_a_random_url_safe_token"}'
+```
+
+In Trade, link the paper account using the token. The browser keeps it in memory. Use the same token in the `Authorization: Bearer …` header for the Streamable HTTP endpoint `/mcp/execution`. The account's paper records persist independently of a browser session. The browser-local paper workspace remains available. An injected wallet connection is separate from this operator credential.
+
+Use the [durable replay proof](TRADE-PLAN.md#durable-replay-proof) with a retained NVDA filing cursor from research MCP. The authenticated runner uses deterministic fixture prices. Its `POST /api/trade/paper-runs` accepts `{"cursor": 123}` with the actual retained cursor. Poll `GET /api/trade/paper-runs?id=<returned-id>` with the same account until the run settles. Read both receipt IDs on execution MCP and compare to the linked browser ledger in fixture NVDA mode.

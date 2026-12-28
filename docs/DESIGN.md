@@ -47,3 +47,7 @@ A watchlist row pairs the asset logo with its ticker and name, or with the compa
 Review a change in both themes, at 320px, 1440px, and 1920px. Test keyboard search, panel resizing and responsive watchlist placement, selectors, chart range selection, the source disclosure, reduced motion, and reduced transparency. Verify that actual data survives the layout change and that a missing series displays an honest empty state.
 
 For Alpha, review the actual launch list and selected evidence together. Check that the table aligns with the header, the selected row is visible, long identifiers wrap in the evidence pane, and the narrow layout uses one scroll surface. Inspect the rendered page in Chrome before handing off a visual change.
+
+## Alpha and Trade
+
+Keep shared navigation, focus and themes. Alpha can develop its own visual language around research. Lead with informative charts and token context, and reveal receipts and collection evidence in the same flow. Use the [Alpha contract](ALPHA.md) to distinguish marks, estimates, activity, rank and coverage. Trade prioritizes a legible ticket, explicit simulations and accountable receipts. [Trade contract](TRADE-PLAN.md)
