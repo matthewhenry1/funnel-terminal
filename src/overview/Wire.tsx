@@ -50,7 +50,7 @@ export function Wire({ official }: {
   const selectedSources = sources?.filter(source => !activePublisher || source.name === activePublisher);
   const unavailable = selectedSources?.length ? selectedSources.every(source => source.state === "unavailable") : official?.state === "unavailable";
   const retained = selectedSources?.some(source => source.retainedAt != null);
-  const visiblePosts = posts.filter(item => (!activePublisher || item.source === activePublisher) && matchesTopic(item, topic));
+  const visiblePosts = posts.filter(item => (!activePublisher || item.source === activePublisher) && matchesTopic(item, topic)).slice(0, 30);
 
   return <section className="panel wire" aria-labelledby="wire-title">
     <div className="section-head">

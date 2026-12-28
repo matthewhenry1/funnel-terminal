@@ -392,9 +392,7 @@ export function storedWire(states, now = Date.now()) {
       results.some(result => result.items.length) ? "partial" : "unavailable",
     retrievedAt: checks.length ? Math.max(...checks) : null,
     sources: results.map(({ id, name, state, retainedAt }) => ({ id, name, state, ...(retainedAt !== undefined && { retainedAt }) })),
-    items: ["markets", "tech", "world"].flatMap(channel =>
-      orderedItems(results.filter(result => wireChannel(result.id) === channel).flatMap(result => result.items)))
-      .sort(compareWireItems),
+    items: results.flatMap(result => result.items).sort(compareWireItems),
   };
 }
 
