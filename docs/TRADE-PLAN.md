@@ -31,6 +31,20 @@ Review the Trade walkthrough before connecting providers. For step 2, record 0xâ
 
 The development build exposes the first paper walkthrough. Its regular fixture buys 0.70091936 NVDA with 100 USDG, then sells the full position for 99.073231 USDG. The final simulated cash balance is 999.073231 USDG and both network fees are accounted for in the ETH balance. Use the fixture controls to test an expired preview or a missing exit. The production bundle excludes the fixture workspace.
 
+## Reconcile the first full lifecycle
+
+Use one retained NVIDIA filing and one verified NVDA-token/USDG pair on Robinhood Chain. Keep the first run in paper mode. The walkthrough should prove that a decision and its outcome can be reconstructed from evidence available at the time. A single successful run leaves the strategy's edge unmeasured.
+
+| Stage | Record and verify |
+| --- | --- |
+| Observe | Source filing ID and revision, publication and first receipt times, replay cursor, and the equity and benchmark versions available at receipt. Preserve gaps and late amendments. |
+| Decide | Strategy version, evidence cutoff, proposed order size and a stable decision ID. Record the reason for entry or abstention. A filing alone does not determine direction. |
+| Quote | Verified contracts and share multiplier, exact input, venue, two-way output, costs, source block and expiry. Capture the quote actually available after the decision. Abstain if the exit is missing, the quotes are stale or the estimated costs exceed the strategy's limit. |
+| Fill and exit | Link the paper entry and exit to their own timestamped quotes and the decision. Apply the predeclared exit rule. Keep delayed, missed, rejected and incomplete exits visible. Reconcile token, USDG and ETH balances, and account for fees once. |
+| Recover and evaluate | Reconnect after a duplicate or restart and confirm both the decision and ledger updates are idempotent. Compare the outcome to cash and passive exposure on matched timestamps, with net return, drawdown, costs and abstentions. |
+
+Before collecting performance results, choose which filing categories qualify, what market response would support the entry, and how long the signal stays eligible. Also choose the position and loss limits, holding period, exit rule, and benchmark. Treat after-hours token movement and divergence from the last stock close as research inputs. Test quote availability and trading costs during open and closed sessions before picking those limits. Use the recorded filing for the replay drill, then freeze the strategy and evaluate forward on unseen filings. Apply the same lifecycle later to Alpha candidates while evaluating wallet convergence against the onchain baselines. [Trading readiness review](TRADING-REVIEW.md) Â· [Alpha research](ALPHA-RESEARCH.md)
+
 ## Shared execution contract
 
 Use exact-input swaps first. Represent amounts as integer strings in token base units. Identify each asset by network and contract, with a link to the issuer and underlying security. Record the share multiplier and when it was effective. Keep the quote currency, ETH network fees and any USD estimate separately attributed. Use UTC Unix milliseconds for application timestamps and preserve block or slot identifiers alongside them.
