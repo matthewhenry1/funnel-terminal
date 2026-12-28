@@ -498,7 +498,7 @@ main {
 .quote-change > span { font-weight: 570; }
 .quote-meta { margin-top: 5px; color: var(--muted); font-size: 12px; line-height: 16px; }
 .quote-meta a { color: inherit; text-underline-offset: .18em; }
-.market-options { width: fit-content; max-width: 100%; margin-top: 9px; }
+.market-options { flex: none; align-self: center; max-width: 100%; }
 
 .missing-comparison { color: var(--muted); text-decoration: none; }
 .watchlist-move-date { display: block; color: var(--muted); font-size: 0.75em; font-weight: 400; }

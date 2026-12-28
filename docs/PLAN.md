@@ -171,7 +171,7 @@ Expand the zero-cost Wire with tracked SEC current reports, official market rele
 
 Native plots render in TradingView Lightweight Charts. Native and embedded charts share Terminal's chart layout, source disclosure and range controls where the feed supports them. See the [market data source catalog](SOURCES.md) for preferred feeds and activation status.
 
-Chart cards share a Line and Candles selector. Line uses bar closes when the selected range has trade bars. Candles is disabled for ranges with only individual observations.
+Chart cards share a Line and Candles selector. Line uses bar closes when the selected range has trade bars. Candles is disabled for ranges with only individual observations. Cards with multiple venues place the source selector beside the price.
 
 The [candle source review](SOURCES.md#candle-source-review) records the verified Kraken, Hyperliquid, Tendies and ANT samples, plus the gold and macro feed options.
 

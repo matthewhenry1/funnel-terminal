@@ -13,14 +13,17 @@ export function InstrumentTitle({ id, eyebrow, title, headingId, focusable }: {
   </div>;
 }
 
-export function MarketReading({ amount, unit, change, source }: {
-  amount: string | null; unit?: string; change?: ReactNode; source?: ReactNode;
-}) {
+export type MarketReadingProps = {
+  amount: string | null; unit?: string; change?: ReactNode; source?: ReactNode; controls?: ReactNode;
+};
+
+export function MarketReading({ amount, unit, change, source, controls }: MarketReadingProps) {
   return <div className="market-reading">
     <div className="quote">
       <strong>{amount ?? "—"}</strong>
       {amount !== null && unit && <span>{unit}</span>}
       {amount !== null && change}
+      {controls}
     </div>
     {source && <p className="quote-meta">{source}</p>}
   </div>;
