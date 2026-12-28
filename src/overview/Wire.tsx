@@ -163,11 +163,11 @@ function Headlines({ posts, empty }: { posts: NewsItem[]; empty: string }) {
             <summary>Publisher excerpt</summary>
             <p>{item.summary}</p>
           </details>}
-          {(item.license || item.author || item.attributionNote) && <p className="wire-credit">
+          {(item.license || item.author || (!item.id.startsWith("gdelt:") && item.attributionNote)) && <p className="wire-credit">
             {item.author}{item.license && <>{item.author && " · "}<a target="_blank" rel="noopener noreferrer" href={item.license.url}>{item.license.name}</a></>}
-            {item.attributionNote && <>{(item.author || item.license) && " · "}{item.id.startsWith("gdelt:") && item.discoverySourceUrl
-              ? <a href={item.discoverySourceUrl} target="_blank" rel="noopener noreferrer">{item.attributionNote}</a>
-              : item.attributionNote}</>}
+            {!item.id.startsWith("gdelt:") && item.attributionNote && <>
+              {(item.author || item.license) && " · "}{item.attributionNote}
+            </>}
           </p>}
         </article>;
       })}

@@ -140,18 +140,39 @@ async function articleDiscovery(env, collect = false, seed = false) {
 
 async function marketData(request, context, env, readOnly = false) {
   const [response, discovery] = await Promise.all([
-    marketSnapshot(request, context, env, readOnly),
+    marketSnapshot(request, context, env, readOnly).catch(() => new Response(null, { status: 503 })),
     env.NEWS_DISCOVERY ? articleDiscovery(env, !readOnly) : null,
   ]);
   const markets = {
     spotHistoryIds: ["BTC", "ETH", "SOL", "HYPE"].filter(id => spotProvider(env, id)),
     perpetualTickers: env.HYPERLIQUID_SPOT_DATA === "1" ? perpetualTickers : [],
+    alpacaHistoryIds: alpacaConfigured(env) ? alpacaEquityIds : [],
   };
-  if (!response.ok) return Response.json(markets, { status: response.status });
+  if (!response.ok) {
+    const official = await storedMarketWire(env);
+    return Response.json({ ...markets, quotes: [], quoteState: response.status === 404 ? "pending_collection" : "unavailable",
+      wire: discovery ? mergeWire(official, discovery) : official }, { status: response.status });
+  }
   const data = await response.json();
+  const stored = data.wire?.items?.length ? null : await storedMarketWire(env);
+  const official = stored?.items.length ? stored : data.wire ?? stored ?? emptyWire();
   return Response.json({ ...data, ...markets, alpacaNewsEnabled: alpacaNewsEnabled(env), krakenSpot: spotProvider(env, "BTC") === "kraken",
     quotes: data.quotes.map(quote => quote.unit != null ? quote : { ...quote, unit: instrumentUnits.get(quote.id) }),
-    wire: discovery ? mergeWire(data.wire, discovery) : data.wire });
+    wire: discovery ? mergeWire(official, discovery) : official });
+}
+
+async function storedMarketWire(env) {
+  if (!env.MARKET_COLLECTOR) return emptyWire();
+  try {
+    const response = await collector(env, "official-wire", "wire");
+    if (response.ok) {
+      const snapshot = await response.json();
+      if (Array.isArray(snapshot?.items)) return snapshot;
+    }
+  } catch {
+    // An unavailable publisher should not block the quote snapshot.
+  }
+  return emptyWire();
 }
 
 async function marketSnapshot(request, context, env, readOnly) {
@@ -438,8 +459,9 @@ function serve(request, env = {}, context) {
       filingLog: env.FILING_LOG ? args => filingLog(env, "read", args) : undefined,
       marketData: async () => {
         const response = await marketData(request, context, env, true);
-        if (!response.ok) return { simulated: false, quotes: [], wire: emptyWire() };
-        return response.json();
+        const data = await response.json();
+        if (!response.ok) return { simulated: false, quotes: [], wire: data.wire ?? emptyWire() };
+        return data;
       },
       marketHistory: async (id, range, asOf) => (await marketHistory(request, context,
         new URLSearchParams({ id, range, ...(asOf !== undefined && { asOf }) }), env, true)).json(),

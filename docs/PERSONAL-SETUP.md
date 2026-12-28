@@ -16,7 +16,7 @@ The dashboard and MCP use the same Alpaca configuration on the local URL and on 
 
 ## Run Terminal
 
-- **Local** runs with `npm run dev`. Open the URL printed by the server. Restart the dev server after editing `.dev.vars`.
+- **Local** runs with `npm run dev`. Open the URL printed by the server. Vite invokes the local Worker’s scheduled collectors at startup and once a minute, using the local Durable Objects. A fresh worktree fills progressively as the collectors complete. Restart the dev server after editing `.dev.vars`.
 - **Cloudflare** uses the [deployment command in AGENTS.md](../AGENTS.md#run-and-deploy-terminal). It sets the custom domain and uploads the same file as Worker secrets. Keep the Alpaca bindings deployed while your entitlement covers distribution through the hosted dashboard and MCP. [Alpaca redistribution policy](https://alpaca.markets/support/redistribute-alpaca-api)
 
 Connect a Streamable HTTP MCP client at `/mcp` on either URL.
@@ -29,6 +29,6 @@ With permission to serve Kraken data through the dashboard and MCP, add `KRAKEN_
 - Call `get_quotes` with `{"ids":["NVDA","SPY","QQQ"]}`. Check the observation time. During the session the value can reflect the latest completed five-minute bar, with `intradayChange` measured against the previous close. The `change` field compares completed regular sessions.
 - With Alpaca News configured, check **Company news** and call `get_news` with `{"instrumentId":"NVDA","publisher":"alpaca"}`. Both use ticker-filtered headlines from Fiscal.ai and Benzinga when Alpaca returns them. SEC reports appear under **Company filings**. [Alpaca News API](https://docs.alpaca.markets/us/reference/news-3)
 
-Charts with open, high, low and close values use candlesticks. Spot gold uses the OANDA chart embedded from TradingView. The published oil and Treasury series plot daily observations.
+Charts with open, high, low and close values can use candlesticks. SPY and QQQ default to a line of completed bar closes with candlesticks available. Spot gold uses the OANDA chart embedded from TradingView with date ranges below the plot. The published oil and Treasury series plot one observation per date.
 
 See [Wire sources](WIRE-SOURCES.md) for preferred publishers and GDELT coverage.

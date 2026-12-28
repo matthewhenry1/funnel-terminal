@@ -8,7 +8,9 @@
 
 On December 28, the hosted `META` 1D series returned `pending_collection`, zero candles and `lastAttemptAt: null`. The 1W and 1M ranges had 53 and 19 candles respectively, and NVDA, AAPL and SPY served 1D history. Two direct SIP requests on the configured Alpaca account returned HTTP 200 and reported 199 then 198 of 200 requests remaining. The comparison identifies a cold series in the scheduled collector. The retained Cloudflare query returned zero events for the checked window, so the earlier screenshot's precise history state remains unverified. Collector warnings log sanitized rate-limit fields when Alpaca responds with 429. [Alpaca historical bars](https://docs.alpaca.markets/us/reference/stockbars)
 
-The chart retains same-series bars on failure. When the selected range lacks bars, it shows an available Alpaca range for the same instrument with its interval and the selected range's status. A cold chart gets priority for up to two of the four collection slots per cron tick. The other slots serve the regular queue.
+A follow-up on December 28 matched all 54 completed regular-session candles each for MSFT and GOOGL against a direct Alpaca SIP read, including OHLCV. The GOOGL gap was between the **292.99** close on the shortened December 24 session and **289.34** on the December 28 open. A perpetual has a different price basis and can continue trading through the listed market closure. [Nasdaq holiday schedule](https://www.nasdaq.com/market-activity/stock-market-holiday-schedule)
+
+The listed chart retains same-series bars on failure. When the selected range lacks bars, it shows an available Alpaca range for the same instrument with its interval and the selected range's status. A cold chart gets priority for up to two of the four collection slots per cron tick. The other slots serve the regular queue.
 
 ## Observed results
 

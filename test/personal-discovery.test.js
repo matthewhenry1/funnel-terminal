@@ -34,6 +34,7 @@ test("GDELT shares preferred publishers across browser and MCP and retains last-
     waitUntil: promise => background.push(promise),
   });
   let polls = 0;
+  let quotesPending = false;
   t.mock.method(globalThis, "fetch", async (url, options) => {
     assert.equal(String(url), "https://data.gdeltproject.org/gdeltv3/gal/feed.rss");
     polls++;
@@ -47,7 +48,8 @@ test("GDELT shares preferred publishers across browser and MCP and retains last-
       assert.equal(name, "article-list");
       return { fetch: url => log.fetch(new Request(url)) };
     }},
-    MARKET_COLLECTOR: { getByName: () => ({ fetch: async () => Response.json(market) }) },
+    MARKET_COLLECTOR: { getByName: () => ({ fetch: async url => new URL(url).pathname === "/wire"
+      ? Response.json(market.wire) : quotesPending ? new Response(null, { status: 404 }) : Response.json(market) }) },
   };
   const env = bindings;
   const browser = async () => (await worker.fetch(new Request(local + "/api/market-data"), env)).json();
@@ -79,6 +81,14 @@ test("GDELT shares preferred publishers across browser and MCP and retains last-
   const byDiscoveryTime = await query({ publisher: "gdelt", timeBasis: "observed", until: at - 90_000 });
   assert.deepEqual(byDiscoveryTime.items, first.items.slice(1));
   assert.deepEqual((await query({ publisher: "gdelt", since: at - 5 * minute })).items, []);
+  quotesPending = true;
+  const cold = await worker.fetch(new Request(local + "/api/market-data"), env);
+  assert.equal(cold.status, 404);
+  const partial = await cold.json();
+  assert.equal(partial.quoteState, "pending_collection");
+  assert.deepEqual(partial.wire.items, first.items);
+  assert.deepEqual((await query({ channel: "world" })).items, first.items.slice(0, 2));
+  quotesPending = false;
   assert.deepEqual((await query({ channel: "world", instrumentId: "NVDA" })).items, []);
 
   now += 2 * minute;
