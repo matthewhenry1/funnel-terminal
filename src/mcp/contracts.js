@@ -135,13 +135,20 @@ export const movers = z.strictObject({
 });
 const address = z.string().regex(/^0x[0-9a-f]{40}$/);
 const hash = z.string().regex(/^0x[0-9a-f]{64}$/);
+const alphaId = z.string().regex(/^4663:0x[0-9a-f]{40}$/);
+const alphaIdentity = z.strictObject({ name: z.string().nullable(), symbol: z.string().nullable(),
+  observedAt: epoch, sourceUrl: z.url() });
 const launch = z.strictObject({
   id: z.string(), contract: address, protocol: z.enum(["pons-v3", "pons-v2"]), emitter: address,
   deployer: address, quoteAddress: address, curve: address.nullable(),
   pool: z.strictObject({ manager: address, id: hash, hook: address }).nullable(),
   launchedAt: epoch, receivedAt: epoch, backfill: z.boolean(), block: count, blockHash: hash, transaction: hash,
   transactionIndex: count, logIndex: count, evidenceId: z.string(), sourceUrl: z.url(),
-  finality: z.literal("finalized"),
+  finality: z.literal("finalized"), identity: alphaIdentity.nullable().optional(),
+});
+const alphaCoverage = z.strictObject({
+  protocols: z.array(z.string()), fromBlock: count.nullable(), throughBlock: count.nullable(),
+  fromAt: epoch.nullable(), throughAt: epoch.nullable(), lastSuccessAt: epoch.nullable(), finalized: z.literal(true),
 });
 const alphaLimit = z.number().int().min(1).max(100).optional();
 export const launchInput = z.strictObject({
@@ -150,29 +157,53 @@ export const launchInput = z.strictObject({
 export const launches = z.strictObject({
   chain: z.literal("Robinhood Chain"), state, launches: z.array(launch), reason: z.string(),
   revision: count.optional(), nextPage: z.string().nullable().optional(),
-  coverage: z.strictObject({
-    protocols: z.array(z.string()), fromBlock: count.nullable(), throughBlock: count.nullable(),
-    fromAt: epoch.nullable(), throughAt: epoch.nullable(), lastSuccessAt: epoch.nullable(), finalized: z.literal(true),
-  }).optional(),
+  coverage: alphaCoverage.optional(),
 });
 export const alphaEventsInput = z.strictObject({ after: count.optional(), limit: alphaLimit });
+const alphaFlowStatus = z.enum(["observed", "unavailable", "stale"]);
+const alphaFlowValues = {
+  rank: count.nullable(), unrankedReason: z.string().nullable(), buys: count, sells: count, excluded: count,
+  buyWei: z.string().regex(/^\d+$/), sellWei: z.string().regex(/^\d+$/), netWei: z.string().regex(/^-?\d+$/),
+};
+const alphaSwap = z.strictObject({
+  tokenId: alphaId, evidenceId: z.string(), direction: z.enum(["buy", "sell"]), at: epoch, block: count,
+  transaction: hash, quoteWei: z.string().regex(/^\d+$/), tokenDeltaRaw: z.string().regex(/^-?\d+$/), sourceUrl: z.url(),
+});
+const alphaRpcSource = z.enum(["Robinhood Chain RPC", "Pinax Robinhood Chain RPC"]);
 export const alphaActivity = z.strictObject({
   chain: z.literal("Robinhood Chain"),
   basis: z.literal("pons_v3_native_eth_pool_flow_v1"),
-  status: z.enum(["observed", "unavailable", "stale"]),
+  status: alphaFlowStatus,
   reason: z.string().nullable(),
   fromAt: epoch.nullable(), throughAt: epoch.nullable(), observedAt: epoch.nullable(),
   fromBlock: count.nullable(), throughBlock: count.nullable(), quoteUnit: z.literal("ETH"), complete: z.boolean(),
-  rpcSource: z.enum(["Robinhood Chain RPC", "Pinax Robinhood Chain RPC"]).nullable(),
+  rpcSource: alphaRpcSource.nullable(),
   rows: z.array(z.strictObject({
-    token: z.string().regex(/^4663:0x[0-9a-f]{40}$/), contract: address, launchedAt: epoch, poolId: hash,
-    rank: count.nullable(), unrankedReason: z.string().nullable(), buys: count, sells: count, excluded: count,
-    buyWei: z.string().regex(/^\d+$/), sellWei: z.string().regex(/^\d+$/), netWei: z.string().regex(/^-?\d+$/),
-    swaps: z.array(z.strictObject({
-      tokenId: z.string(), evidenceId: z.string(), direction: z.enum(["buy", "sell"]), at: epoch, block: count,
-      transaction: hash, quoteWei: z.string().regex(/^\d+$/), tokenDeltaRaw: z.string().regex(/^-?\d+$/), sourceUrl: z.url(),
-    })),
+    token: alphaId, contract: address, launchedAt: epoch, poolId: hash, identity: alphaIdentity.nullable().optional(),
+    ...alphaFlowValues, swaps: z.array(alphaSwap),
   })),
+});
+export const alphaTokenInput = z.strictObject({ id: alphaId });
+const alphaPricePoint = z.strictObject({ kind: z.enum(["opening_reference", "swap_mark"]), value: z.number().positive(),
+  at: epoch, block: count, evidenceId: z.string(), sourceUrl: z.url() });
+export const alphaToken = z.strictObject({
+  schemaVersion: z.literal(1), chain: z.literal("Robinhood Chain"), chainId: z.literal(4663), id: alphaId,
+  state, reason: z.string(), revision: z.string(), evidenceCursor: count.nullable(), launch: launch.nullable(),
+  metadata: alphaIdentity.extend({ tokenId: alphaId, launchEvidenceId: z.string(), decimals: count.nullable(),
+    totalSupplyRaw: z.string().regex(/^\d+$/).nullable(), source: alphaRpcSource, block: count, blockHash: hash,
+    blockAt: epoch, finality: z.literal("safe"), isStale: z.boolean() }).nullable(),
+  market: z.strictObject({ unit: z.literal("ETH").nullable(), series: z.array(alphaPricePoint), opening: alphaPricePoint.nullable(),
+    latest: alphaPricePoint.nullable(), estimatedFdv: z.strictObject({ value: z.number().positive(), unit: z.literal("ETH"),
+      basis: z.literal("reported_total_supply_times_pool_mark"), priceAt: epoch, supplyAt: epoch,
+      supplySourceUrl: z.url(), priceEvidenceId: z.string() }).nullable(),
+    priceState: alphaFlowStatus, reason: z.string().nullable(), marketCap: z.null(), marketCapReason: z.string(),
+    depth: z.null(), depthReason: z.string() }).nullable(),
+  flow: z.strictObject({ ...alphaFlowValues, fromAt: epoch.nullable(), throughAt: epoch.nullable(), observedAt: epoch.nullable(),
+    status: alphaFlowStatus, complete: z.boolean(), reason: z.string().nullable() }).nullable(),
+  coverage: alphaCoverage.nullable(),
+  context: z.strictObject({ kind: z.literal("protocol"), description: z.string(), source: z.string(),
+    sourceUrl: z.url(), projectUrl: z.url(), evidenceId: z.string() }).nullable(), profileReason: z.string(),
+  swaps: z.array(alphaSwap.extend({ receivedAt: epoch, logIndex: count })),
 });
 export const alphaEvents = z.strictObject({
   head: count, earliestCursor: count, nextCursor: count, hasMore: z.boolean(),

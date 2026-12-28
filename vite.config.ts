@@ -55,6 +55,7 @@ export default defineConfig(({ command, isPreview }) => ({
         ALPACA_API_KEY_ID: { type: "secret" },
         ALPACA_API_SECRET_KEY: { type: "secret" },
         ALPACA_NEWS_ENABLED: { type: "secret" },
+        PAPER_EXECUTOR_ACCOUNTS: { type: "secret" },
       } } };
     },
   }), ...(command === "serve" && !isPreview ? [localCollectors()] : [])],

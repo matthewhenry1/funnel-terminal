@@ -8,11 +8,14 @@ import { marketCapForQuote } from "./market/market-cap.js";
 import { perpetualRanges, queryPerpetual } from "./market/hyperliquid-perpetuals.js";
 import { defaultTradeTicker, perpetualMarket, perpetualTickers, stockTokenPair } from "./market/venue-markets.js";
 import { loadStockTokenQuote, tradeRequest } from "./trade/robinhood-stock-token.js";
+import { handlePaperExecution } from "./trade/execution.js";
+import { handlePaperReplay } from "./agent/paper-replay.js";
 import { historyRanges } from "./market/history.js";
 import { instruments, liveSources, tendies } from "./market/instruments.js";
 import { handleMcpRequest } from "./mcp/server.js";
-import { alphaEventsInput, launchInput } from "./mcp/contracts.js";
+import { alphaEventsInput, alphaTokenInput, launchInput } from "./mcp/contracts.js";
 import { emptyPoolActivity } from "./onchain/robinhood-activity.js";
+import { emptyAlphaToken } from "./onchain/robinhood-research.js";
 import { queryCompanyValuationHistory, queryCompanyValuations, queryFreshCompanyValuations } from "./market/company-valuations.js";
 import { collectHistory, equityProvider, marketCollectorName, shouldRetainHistory } from "./events/market-collector.js";
 import { loadSpotCandles, spotCandleSeries, spotInterval, spotProvider } from "./market/spot-candles.js";
@@ -21,6 +24,8 @@ export { MarketCollector } from "./events/market-collector.js";
 export { NewsDiscoveryLog } from "./events/news-discovery-log.js";
 export { FilingLog } from "./events/filing-log.js";
 export { AlphaCollector } from "./events/alpha-collector.js";
+export { PaperExecutor } from "./events/paper-executor.js";
+export { PaperReplayAgent } from "./agent/paper-replay.js";
 const instrumentUnits = new Map([...instruments, tendies].map(item => [item.id, item.unit]));
 const marketCapCollector = "market-cap-inputs-v2";
 const privateInstrumentIds = new Set(queryCompanyValuations().valuations
@@ -37,6 +42,7 @@ async function alphaRead(env, path, args = {}) {
     }
   }
   if (path === "activity") return emptyPoolActivity("chain_activity_feed_not_connected");
+  if (path === "token") return emptyAlphaToken(args.id, "chain_activity_feed_not_connected");
   return path === "events" ? { state: "unavailable", head: 0, earliestCursor: 0, nextCursor: args.after ?? 0, hasMore: false, events: [] } :
     { chain: tendies.chain, state: "unavailable", launches: [], reason: "chain_launch_feed_not_connected" };
 }
@@ -454,6 +460,8 @@ export default {
 function serve(request, env = {}, context) {
   const url = new URL(request.url);
   const { pathname, searchParams } = url;
+  if (pathname === "/api/trade/paper" || pathname === "/mcp/execution") return handlePaperExecution(request, env);
+  if (pathname === "/api/trade/paper-runs") return handlePaperReplay(request, env);
   if (pathname === "/mcp") {
     return handleMcpRequest(request, {
       perpetualMarkets: env.HYPERLIQUID_SPOT_DATA === "1" ? perpetualTickers.map(perpetualMarket) : [],
@@ -467,6 +475,7 @@ function serve(request, env = {}, context) {
       alphaLaunches: args => alphaRead(env, "launches", args),
       alphaActivity: env.ALPHA_COLLECTOR ? () => alphaRead(env, "activity") : undefined,
       alphaEvents: env.ALPHA_COLLECTOR ? args => alphaRead(env, "events", args) : undefined,
+      alphaToken: env.ALPHA_COLLECTOR ? args => alphaRead(env, "token", args) : undefined,
       filingLog: env.FILING_LOG ? args => filingLog(env, "read", args) : undefined,
       marketData: async () => {
         const response = await marketData(request, context, env, true);
@@ -524,6 +533,12 @@ function serve(request, env = {}, context) {
     if (searchParams.size) return Response.json({ error: "Invalid Alpha query" }, { status: 400 });
     return alphaRead(env, "activity").then(data => Response.json(data, { headers: { "Cache-Control": "no-store" } }));
   }
+  if (pathname === "/api/alpha/token") {
+    if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
+    const parsed = alphaTokenInput.safeParse(Object.fromEntries(searchParams));
+    if (!parsed.success || searchParams.size !== 1) return Response.json({ error: "Invalid Alpha query" }, { status: 400 });
+    return alphaRead(env, "token", parsed.data).then(data => Response.json(data, { headers: { "Cache-Control": "no-store" } }));
+  }
   if (pathname === "/api/alpha/launches" || pathname === "/api/alpha/events") {
     if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
     const path = pathname.endsWith("/events") ? "events" : "launches";
@@ -538,8 +553,9 @@ function serve(request, env = {}, context) {
   const marketRoute = /^\/markets(?:\/([\w-]{1,40}))?\/?$/.exec(pathname);
   const marketId = marketRoute?.[1];
   const tradeRoute = /^\/trade(?:\/([\w-]{1,40}))?\/?$/.exec(pathname);
+  const alphaRoute = /^\/alpha(?:\/(4663:0x[0-9a-f]{40}))?\/?$/.test(pathname);
   const shell = pathname === "/" || (tradeRoute && (!tradeRoute[1] || stockTokenPair(tradeRoute[1]))) ||
-    (marketRoute && (!marketId || instrumentUnits.has(marketId) || privateInstrumentIds.has(marketId)));
+    alphaRoute || (marketRoute && (!marketId || instrumentUnits.has(marketId) || privateInstrumentIds.has(marketId)));
   if (!shell && !["/health", "/api/overview", "/api/market-data", "/api/history", "/api/company-valuations", "/api/company-news", "/api/news-discovery"].includes(pathname)) {
     return new Response("Not found", { status: 404 });
   }

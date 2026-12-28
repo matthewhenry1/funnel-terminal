@@ -44,7 +44,8 @@ export function blockRequest(number) {
 export async function alphaRpc(requests, fetcher = fetch, endpoint = tendiesRpcUrl) {
   const results = [];
   for (let offset = 0; offset < requests.length; offset += 10) {
-    const batch = requests.slice(offset, offset + 10).map((request, id) => ({ jsonrpc: "2.0", id, ...request }));
+    const entries = requests.slice(offset, offset + 10);
+    const batch = entries.map(({ method, params }, id) => ({ jsonrpc: "2.0", id, method, params }));
     const response = await fetcher(endpoint, {
       method: "POST", headers: { "Content-Type": "application/json" }, redirect: "manual",
       body: JSON.stringify(batch), signal: AbortSignal.timeout(6500),
@@ -57,6 +58,10 @@ export async function alphaRpc(requests, fetcher = fetch, endpoint = tendiesRpcU
     const replies = new Map(rows.map(row => [row.id, row]));
     for (const { id, method } of batch) {
       const row = replies.get(id);
+      if (row?.error && method === "eth_call" && entries[id].allowFailure) {
+        results.push(null);
+        continue;
+      }
       if (!row || row.error || !Object.hasOwn(row, "result")) {
         throw new Error(method === "eth_getLogs" ? "log_window_failed" : "rpc_incomplete");
       }

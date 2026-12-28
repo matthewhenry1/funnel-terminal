@@ -7,11 +7,18 @@ import { AlphaCollector } from "../src/events/alpha-collector.js";
 import worker from "../src/index.js";
 import { alphaRpc, blockTag, decodeLaunch, ponsV3 } from "../src/onchain/robinhood-launches.js";
 import { decodePoolSwap, summarizePoolActivity, v4Swap } from "../src/onchain/robinhood-activity.js";
+import { marketMaxAge, tokenMarket } from "../src/onchain/robinhood-research.js";
 
 const fixtures = JSON.parse(readFileSync(new URL("./fixtures/robinhood-receipts.json", import.meta.url)));
 const swapFixtures = JSON.parse(readFileSync(new URL("./fixtures/robinhood-alpha-swaps.json", import.meta.url)));
 const { log, at, receiptLogs } = fixtures.v3;
 const launchBlock = Number(log.blockNumber);
+
+const word = value => BigInt(value).toString(16).padStart(64, "0");
+function textResult(value) {
+  const bytes = Buffer.from(value);
+  return "0x" + word(32) + word(bytes.length) + bytes.toString("hex").padEnd(Math.ceil(bytes.length / 32) * 64, "0");
+}
 
 function durableState(sqlite) {
   return { storage: {
@@ -92,6 +99,39 @@ test("the Alpha RPC adapter validates an unwrapped single-request response", asy
   const request = { method: "eth_chainId", params: [] };
   assert.deepEqual(await alphaRpc([request], async () => Response.json({ id: 0, result: "0x1237" })), ["0x1237"]);
   await assert.rejects(alphaRpc([request], async () => Response.json({ id: 1, result: "0x1237" })), /rpc_incomplete/);
+  const failure = async () => Response.json({ id: 0, error: { code: -32000 } });
+  const contractRead = { method: "eth_call", params: [], allowFailure: true };
+  assert.deepEqual(await alphaRpc([contractRead], failure), [null]);
+  await assert.rejects(alphaRpc([{ ...contractRead, allowFailure: false }], failure), /rpc_incomplete/);
+});
+
+test("token research separates opening, observed prices and FDV from circulating value and executable depth", () => {
+  const launch = decodeLaunch(log, { number: launchBlock, hash: log.blockHash, at }, receiptLogs);
+  const actual = swapFixtures.data.map(({ log, receipt, block }) => decodePoolSwap(log, receipt, block, swapFixtures.launch))
+    .flatMap(item => item.action ? [item.action] : []);
+  const now = actual.at(-1).at + 2000;
+  const metadata = { decimals: 18, totalSupplyRaw: (1_000_000_000n * 10n ** 18n).toString(), blockAt: now,
+    sourceUrl: launch.sourceUrl };
+  const opening = tokenMarket(launch, { relatedLogs: receiptLogs }, metadata, [], now);
+  assert.equal(opening.series.length, 1);
+  assert.equal(opening.opening.kind, "opening_reference");
+  assert.equal(opening.opening.evidenceId, launch.evidenceId);
+  assert.equal(opening.latest, null);
+  assert.equal(opening.estimatedFdv, null);
+  const market = tokenMarket(swapFixtures.launch, { relatedLogs: [] }, metadata, actual, now);
+  assert.equal(market.latest.kind, "swap_mark");
+  assert.equal(market.latest.evidenceId, actual.at(-1).evidenceId);
+  assert.equal(market.series.length, actual.length);
+  assert.equal(market.estimatedFdv.basis, "reported_total_supply_times_pool_mark");
+  assert.equal(market.marketCap, null);
+  assert.equal(market.depth, null);
+  const stale = tokenMarket(swapFixtures.launch, { relatedLogs: [] }, metadata, actual, now + marketMaxAge);
+  assert.equal(stale.priceState, "stale");
+  assert.equal(stale.latest.at, market.latest.at);
+  assert.equal(stale.estimatedFdv, null);
+  const unsupported = tokenMarket({ ...launch, quoteAddress: launch.contract }, { relatedLogs: [] }, metadata, actual, now);
+  assert.equal(unsupported.reason, "pool_price_not_covered");
+  assert.deepEqual(unsupported.series, []);
 });
 
 test("Alpha serves retained launches and replay through HTTP and MCP across duplicate logs, restart and reorg", async t => {
@@ -125,7 +165,14 @@ test("Alpha serves retained launches and replay through HTTP and MCP across dupl
     return Response.json(batch.map(({ id, method, params }) => {
       let result;
       if (method === "eth_chainId") result = wrongChain ? "0x1" : "0x1237";
-      if (method === "eth_getBlockByNumber") result = block(params[0] === "finalized" ? tip : Number(params[0]));
+      if (method === "eth_getBlockByNumber") result = block(["finalized", "safe"].includes(params[0]) ? tip : Number(params[0]));
+      if (method === "eth_call") {
+        assert.equal(params[1], "safe");
+        result = {
+          "0x06fdde03": textResult("Fixture\u202E Coin"), "0x95d89b41": textResult("FC"),
+          "0x313ce567": "0x" + word(18), "0x18160ddd": "0x" + word(1_000_000_000n * 10n ** 18n),
+        }[params[0].data];
+      }
       if (method === "eth_getLogs") {
         if (params[0].topics[0] === v4Swap) return { id, result: [] };
         assert.equal(params[0].address, ponsV3.emitter);
@@ -140,7 +187,10 @@ test("Alpha serves retained launches and replay through HTTP and MCP across dupl
   });
   const endpoint = "https://terminal.example";
   const api = async (path, query = "") => (await worker.fetch(new Request(endpoint + "/api/alpha/" + path + query), env)).json();
+  const tokenId = "4663:0x33e2cc4a7db130b1c3e40c242a774d21e69cfd2f";
+  const tokenQuery = "?" + new URLSearchParams({ id: tokenId });
   assert.equal((await api("launches")).reason, "pending_collection");
+  assert.equal((await api("token", tokenQuery)).reason, "pending_collection");
   assert.equal(upstream, 0);
   await collector.collect();
   assert.equal((await api("launches")).coverage.throughBlock, tip);
@@ -165,6 +215,7 @@ test("Alpha serves retained launches and replay through HTTP and MCP across dupl
   assert.equal(list.launches.length, 1);
   assert.equal(list.launches[0].launchedAt, at);
   assert.equal(list.launches[0].receivedAt, now);
+  assert.equal(list.launches[0].identity.name, "Fixture Coin");
   assert.equal(list.revision, 1);
   assert.equal((await api("launches", "?since=" + (at + 1))).launches.length, 0);
   assert.equal((await api("launches", "?page=bad")).reason, "invalid_cursor");
@@ -183,6 +234,18 @@ test("Alpha serves retained launches and replay through HTTP and MCP across dupl
   assert.deepEqual(activity, await api("activity"));
   assert.equal(activity.rows[0].rank, null);
   assert.equal(activity.rows[0].unrankedReason, "fewer_than_two_buys");
+  const token = await client.callTool({ name: "get_alpha_token", arguments: { id: tokenId } });
+  assert.equal(token.isError, undefined, JSON.stringify(token.content));
+  assert.deepEqual(token.structuredContent, await api("token", tokenQuery));
+  assert.equal(token.structuredContent.metadata.symbol, "FC");
+  assert.equal(token.structuredContent.metadata.finality, "safe");
+  assert.equal(token.structuredContent.metadata.blockHash, log.blockHash);
+  assert.equal(token.structuredContent.evidenceCursor, list.revision);
+  assert.equal(token.structuredContent.market.opening.kind, "opening_reference");
+  assert.equal(token.structuredContent.market.latest, null);
+  assert.equal(token.structuredContent.profileReason, "project_description_unavailable");
+  const invalid = await worker.fetch(new Request(endpoint + "/api/alpha/token?id=FC"), env);
+  assert.equal(invalid.status, 400);
   const first = (await client.callTool({ name: "get_alpha_events", arguments: { after: 0 } })).structuredContent;
   assert.deepEqual(first, await api("events", "?after=0"));
   assert.equal(first.events[0].kind, "token.launched");
@@ -192,6 +255,10 @@ test("Alpha serves retained launches and replay through HTTP and MCP across dupl
   now += 60_000;
   await collector.collect();
   assert.deepEqual((await api("launches")).launches, []);
+  const corrected = (await client.callTool({ name: "get_alpha_token", arguments: { id: tokenId } })).structuredContent;
+  assert.deepEqual(corrected, await api("token", tokenQuery));
+  assert.equal(corrected.state, "unavailable");
+  assert.equal(corrected.metadata, null);
   assert.equal((await api("activity")).rows.length, 0);
   const changes = await api("events", "?after=" + first.nextCursor);
   assert.equal(changes.events[0].kind, "signal.corrected");

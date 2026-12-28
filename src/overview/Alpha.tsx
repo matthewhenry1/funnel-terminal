@@ -1,136 +1,179 @@
 import { useEffect, useState } from "react";
-import { AlphaActivity } from "./AlphaActivity.js";
+import type { MouseEvent } from "react";
+import type { z } from "zod";
+import type { alphaActivity, alphaToken, launches } from "../mcp/contracts.js";
+import { AlphaResearchDetail, FlowValue, TokenGlyph, age, short, stamp } from "./AlphaActivity.js";
 import "./alpha-activity.css";
 
-const tabs = ["New", "Accumulating", "Trending", "Wallets"] as const;
-type Tab = typeof tabs[number];
-type Launch = {
-  id: string; contract: string; protocol: string; deployer: string; launchedAt: number;
-  block: number; sourceUrl: string; pool: { manager: string; id: string; hook: string } | null;
-};
-type Catalog = {
-  state: "partial" | "unavailable"; launches: Launch[]; reason: string; nextPage?: string | null;
-  coverage?: { throughBlock: number | null; throughAt: number | null; lastSuccessAt: number | null };
-};
-const stamp = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
-const launchTime = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-const examples: Record<Tab, { name: string; value: string; detail: string }> = {
-  Accumulating: { name: "DEMO", value: "3 qualified clusters", detail: "Three example clusters increased net purchases within 25 minutes." },
-  New: { name: "SAMPLE", value: "Pons v3 · 14 minutes old", detail: "An example direct launch and its same-transaction pool initialization." },
-  Trending: { name: "DEMO", value: "3.2× volume", detail: "The example 15-minute volume is 3.2 times the preceding 15-minute volume." },
-  Wallets: { name: "Example cluster", value: "8 of 12 completed outcomes", detail: "Each example outcome represents one wallet-token entry evaluated at six hours." },
-};
-const short = (id: string) => id.slice(0, 8) + "…" + id.slice(-4);
+type Catalog = z.infer<typeof launches>;
+type Activity = z.infer<typeof alphaActivity>;
+type Token = z.infer<typeof alphaToken>;
+type Flow = Activity["rows"][number];
+type Tab = "New" | "Pool activity";
 
-export function Alpha() {
-  const [tab, setTab] = useState<Tab>("New");
-  const [liveTab, setLiveTab] = useState<"Activity" | "New">("Activity");
-  const demo = new URLSearchParams(window.location.search).get("alphaPreview") === "1";
-  const [catalog, setCatalog] = useState<Catalog | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [page, setPage] = useState<string | null>(null);
-  const [error, setError] = useState(false);
+const previewTabs = ["New", "Accumulating", "Trending", "Wallets"] as const;
+const previewRecords = {
+  New: "SAMPLE · Pons v3 launch 14 minutes ago",
+  Accumulating: "DEMO · Three example clusters bought on net within 25 minutes",
+  Trending: "DEMO · 3.2× volume in two consecutive 15-minute windows",
+  Wallets: "Example cluster · Eight of 12 completed six-hour outcomes",
+};
+const alphaMaxFinalityLagMs = 30 * 60_000;
 
+export function useAlphaData<T>(key: string | null, interval = 60_000) {
+  const [snapshot, setSnapshot] = useState<{ key: string; data: T } | null>(null);
+  const [errorKey, setErrorKey] = useState<string | null>(null);
   useEffect(() => {
-    if (demo || liveTab !== "New") return;
+    if (!key) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
       try {
-        const response = await fetch("/api/alpha/launches" + (page ? "?" + new URLSearchParams({ page }) : ""), {
-          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]),
-        });
-        if (!response.ok) throw new Error("Launch request failed");
-        const snapshot: Catalog = await response.json();
-        if (controller.signal.aborted) return;
-        setCatalog(snapshot);
-        setError(false);
+        const response = await fetch(key!, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]) });
+        if (!response.ok) throw new Error("Alpha response unavailable");
+        const data: T = await response.json();
+        if (!controller.signal.aborted) {
+          setSnapshot({ key: key!, data });
+          setErrorKey(null);
+        }
       } catch {
-        if (!controller.signal.aborted) setError(true);
+        if (!controller.signal.aborted) setErrorKey(key);
       } finally {
-        if (!controller.signal.aborted && !page) timer = setTimeout(refresh, 60_000);
+        if (interval && !controller.signal.aborted) timer = setTimeout(refresh, interval);
       }
     }
     void refresh();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [demo, liveTab, page]);
+  }, [key, interval]);
+  return { data: snapshot?.key === key ? snapshot?.data ?? null : null, error: key != null && errorKey === key };
+}
 
-  const through = catalog?.coverage?.throughAt;
-  const waiting = !catalog && !error;
-  const pending = catalog?.reason === "pending_collection";
-  const disconnected = catalog?.reason === "chain_launch_feed_not_connected";
-  const gap = catalog && !["pending_collection", "chain_launch_feed_not_connected", "limited_protocol_coverage",
-    "invalid_cursor", "cursor_expired"].includes(catalog.reason);
-  const selected = catalog?.launches.find(item => item.id === selectedId) ?? catalog?.launches[0];
+function coverageLabel(catalog: Catalog | null, activity: Activity | null, tab: Tab) {
+  if (tab === "Pool activity") {
+    if (!activity) return "Loading activity";
+    if (activity.status === "stale") return "Last retained activity";
+    if (activity.status === "unavailable") return "Activity unavailable";
+    return activity.complete ? "Finalized target window" : "Partial activity window";
+  }
+  if (!catalog) return "Loading launches";
+  if (catalog.reason === "cursor_expired") return "Page expired";
+  if (catalog.reason === "pending_collection") return "Waiting for the first scan";
+  return catalog.state === "unavailable" ? "Launch data unavailable" : "Pons v3 coverage";
+}
 
-  function inspect(launch: Launch) {
-    setSelectedId(launch.id);
+export function Alpha({ tokenId, onSelectToken }: { tokenId?: string | null; onSelectToken?: (id: string) => void }) {
+  const [tab, setTab] = useState<Tab>("New");
+  const [preview, setPreview] = useState<typeof previewTabs[number]>("New");
+  const [page, setPage] = useState<string | null>(null);
+  const [filter, setFilter] = useState("");
+  const demo = new URLSearchParams(window.location.search).get("alphaPreview") === "1";
+  const pageQuery = page ? "?" + new URLSearchParams({ page, limit: "25" }) : "?limit=25";
+  const catalogResult = useAlphaData<Catalog>(demo ? null : "/api/alpha/launches" + pageQuery, page ? 0 : 60_000);
+  const activityResult = useAlphaData<Activity>(demo ? null : "/api/alpha/activity");
+  const { data: catalog } = catalogResult;
+  const { data: activity } = activityResult;
+  const flowById = new Map(activity?.rows.map(row => [row.token, row]));
+  const launchesById = new Map(catalog?.launches.map(launch => [launch.id, launch]));
+  const recent = catalog?.launches.map(launch => ({ id: launch.id, contract: launch.contract,
+    identity: launch.identity, launchedAt: launch.launchedAt, flow: flowById.get(launch.id) })) ?? [];
+  const flows = [...(activity?.rows ?? [])].sort((left, right) => {
+    if (left.rank !== null && right.rank !== null) return left.rank - right.rank;
+    if (left.rank !== null) return -1;
+    if (right.rank !== null) return 1;
+    return right.launchedAt - left.launchedAt || left.token.localeCompare(right.token);
+  }).map(flow => ({ id: flow.token, contract: flow.contract,
+    identity: flow.identity ?? launchesById.get(flow.token)?.identity, launchedAt: flow.launchedAt, flow }));
+  const source = tab === "New" ? recent : flows;
+  const needle = filter.trim().toLowerCase();
+  const rows = source.filter(row => !needle || [row.identity?.name, row.identity?.symbol, row.contract]
+    .some(value => value?.toLowerCase().includes(needle)));
+  const selected = tokenId ?? rows[0]?.id ?? null;
+  const selectedRow = source.find(row => row.id === selected);
+  const detail = useAlphaData<Token>(!demo && selected ? "/api/alpha/token?" + new URLSearchParams({ id: selected }) : null);
+  const throughAt = tab === "New" ? catalog?.coverage?.throughAt : activity?.throughAt;
+  const displayAgeAt = Date.now();
+  const finalityDelayed = throughAt != null && displayAgeAt - throughAt > alphaMaxFinalityLagMs;
+  const refreshDelayed = tab === "New"
+    ? catalogResult.error || (catalog?.state === "partial" && catalog.reason !== "limited_protocol_coverage")
+    : activityResult.error || activity?.status === "stale";
+  const label = finalityDelayed ? "Finalized feed delayed" : refreshDelayed ? "Refresh delayed" : coverageLabel(catalog, activity, tab);
+  const observed = throughAt != null && !finalityDelayed && !refreshDelayed && (tab === "New" || activity?.complete);
+
+  function inspect(event: MouseEvent<HTMLAnchorElement>, id: string) {
+    if (!onSelectToken || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    event.preventDefault();
+    onSelectToken(id);
     if (window.matchMedia("(max-width: 760px)").matches) {
-      requestAnimationFrame(() => document.getElementById("alpha-evidence-heading")?.focus());
+      requestAnimationFrame(() => document.getElementById("alpha-token-title")?.focus());
     }
   }
 
-  return <main className="workspace alpha-workspace" aria-label="Alpha">
-    {demo ? <>
-      <nav className="alpha-tabs" aria-label="Alpha preview views">
-        {tabs.map(item => <button key={item} type="button" aria-current={tab === item ? "page" : undefined} onClick={() => setTab(item)}>
-          {item}
-        </button>)}
-      </nav>
-      <section className="alpha-detail alpha-preview" aria-label="Synthetic preview">
-        <p className="muted">Synthetic example</p>
-        <h3>{examples[tab].name}</h3>
-        <p>{examples[tab].value}</p>
-        <p>{examples[tab].detail}</p>
-      </section>
-    </> : <>
-      <nav className="alpha-tabs alpha-live-tabs" aria-label="Alpha views">
-        {(["Activity", "New"] as const).map(item => <button key={item} type="button"
-          aria-current={liveTab === item ? "page" : undefined} onClick={() => setLiveTab(item)}>{item}</button>)}
-      </nav>
-      {liveTab === "Activity" ? <AlphaActivity/> : <div className="alpha-columns">
-        <section aria-labelledby="alpha-launch-heading" className="alpha-launches">
-          <div className="section-head">
-            <h2 id="alpha-launch-heading">Recent launches</h2>
-            <span className="alpha-scope">Robinhood Chain · Pons v3</span>
-          </div>
-          {catalog?.launches.length ? <table>
-            <thead><tr><th scope="col">Contract</th><th scope="col">Launched</th><th scope="col">Pool</th></tr></thead>
-            <tbody>{catalog.launches.map(launch => <tr key={launch.id} className={selected?.id === launch.id ? "selected" : ""}>
-              <th scope="row"><button type="button" className="alpha-row-action" aria-pressed={selected?.id === launch.id}
-                aria-label={`Inspect ${launch.contract}`} onClick={() => inspect(launch)}>{short(launch.contract)}</button></th>
-              <td><time dateTime={new Date(launch.launchedAt).toISOString()} title={stamp.format(launch.launchedAt)}>
-                {launchTime.format(launch.launchedAt)}</time></td>
-              <td>{launch.pool ? "Uniswap v4" : "Unverified"}</td>
+  if (demo) return <main className="workspace alpha-workspace alpha-research" aria-label="Alpha">
+    <header className="alpha-masthead"><h1>Alpha</h1><span>Synthetic preview</span></header>
+    <nav className="alpha-tabs" aria-label="Alpha preview views">
+      {previewTabs.map(item => <button type="button" key={item} aria-current={preview === item ? "page" : undefined}
+        onClick={() => setPreview(item)}>{item}</button>)}
+    </nav>
+    <p className="alpha-empty">{previewRecords[preview]}</p>
+  </main>;
+
+  return <main className="workspace alpha-workspace alpha-research" aria-label="Alpha">
+    <header className="alpha-masthead">
+      <div><h1>Alpha</h1><p>Robinhood Chain · Pons v3</p></div>
+      <div className="alpha-network" aria-label="Discovery coverage" role="status">
+        <strong><span data-state={observed ? "observed" : "partial"}/>{label}</strong>
+        <span>{throughAt ? <>Finalized through <time dateTime={new Date(throughAt).toISOString()}>{stamp.format(throughAt)}</time>
+          {finalityDelayed && <> · {age(throughAt, displayAgeAt)} ago</>}</> : "Robinhood Chain · 4663"}</span>
+      </div>
+    </header>
+    <div className="alpha-research-grid">
+      <section className="alpha-directory" aria-label="Discover tokens">
+        <div className="alpha-directory-controls">
+          <nav className="alpha-tabs" aria-label="Alpha views">
+            {(["New", "Pool activity"] as const).map(item => <button key={item} type="button"
+              aria-current={tab === item ? "page" : undefined} onClick={() => setTab(item)}>{item}</button>)}
+          </nav>
+          <label className="alpha-search"><span className="visually-hidden">Filter listed tokens</span>
+            <input type="search" placeholder="Name, ticker or address" value={filter} onChange={event => setFilter(event.target.value)}/>
+          </label>
+        </div>
+        <div className="alpha-table-wrap">
+          {rows.length ? <table className="alpha-directory-table">
+            <thead><tr><th scope="col">Token</th><th scope="col">Age</th><th scope="col">Net pool flow</th>
+              <th scope="col" className="alpha-table-swaps">Buys / sells</th></tr></thead>
+            <tbody>{rows.map(row => <tr key={row.id} className={row.id === selected ? "selected" : undefined}>
+              <th scope="row"><a href={"/alpha/" + row.id} onClick={event => inspect(event, row.id)}
+                aria-current={row.id === selected ? "page" : undefined} className="alpha-token-link">
+                <TokenGlyph identity={row.identity} contract={row.contract}/>
+                <span><strong>{row.identity?.name ?? row.identity?.symbol ?? short(row.contract)}</strong>
+                  <small>{row.identity?.symbol && row.identity.name && row.identity.symbol !== row.identity.name ? row.identity.symbol + " · " : ""}
+                    {row.identity?.name || row.identity?.symbol ? short(row.contract) : "Contract"}</small></span>
+              </a></th>
+              <td><time dateTime={new Date(row.launchedAt).toISOString()} title={stamp.format(row.launchedAt)}>{age(row.launchedAt, displayAgeAt)}</time></td>
+              <td><FlowValue flow={row.flow}/></td>
+              <td className="alpha-table-swaps">{flowCount(row.flow)}</td>
             </tr>)}</tbody>
-          </table> : catalog?.reason === "cursor_expired" ? <p className="muted">This page has expired.</p> :
-            catalog?.state === "partial" && through != null && <p className="muted">No launches in this window.</p>}
-          <p className="alpha-coverage" role="status">{error ? "Couldn’t refresh the launch feed." : waiting ? "Loading launches…" :
-            pending ? "Waiting for the first scheduled chain scan." : disconnected ? "Launch collector unavailable." :
-              through != null ? `Finalized through ${stamp.format(through)} · ${gap ? "Last known coverage" : "Partial coverage"}` :
-                "Chain coverage unavailable."}</p>
-          {(page || catalog?.nextPage) && <div className="alpha-pages">
+          </table> : <p className="alpha-empty">{source.length && needle ? "No listed token matches this filter."
+            : tab === "New" && catalog?.state === "partial" ? "No launches in this page."
+            : tab === "Pool activity" && activity?.status === "unavailable" ? "Waiting for covered pool activity."
+            : refreshDelayed ? "Couldn’t refresh this feed." : label}</p>}
+        </div>
+        <footer className="alpha-directory-footer">
+          <span>{rows.length ? `${rows.length} ${tab === "New" ? "launches" : "covered pools"}` : "Robinhood Chain"}
+            {tab === "Pool activity" && activity?.fromAt && activity.throughAt
+              ? ` · ${Math.round((activity.throughAt - activity.fromAt) / 60_000)}m sample` : ""}</span>
+          {tab === "New" && (page || catalog?.nextPage) && <div className="alpha-pages">
             {page && <button type="button" onClick={() => setPage(null)}>Latest</button>}
             {catalog?.nextPage && <button type="button" onClick={() => setPage(catalog.nextPage ?? null)}>Older</button>}
           </div>}
-        </section>
-        {selected && <aside className="alpha-detail" aria-labelledby="alpha-evidence-heading">
-          <div className="section-head">
-            <h2 id="alpha-evidence-heading" tabIndex={-1}>Launch evidence</h2>
-            <a href={selected.sourceUrl} target="_blank" rel="noreferrer">View transaction ↗</a>
-          </div>
-          <dl>
-            <div><dt>Token contract</dt><dd><code>{selected.contract}</code></dd></div>
-            <div><dt>Launch submitter</dt><dd><code>{selected.deployer}</code></dd></div>
-            <div><dt>Launched</dt><dd>{stamp.format(selected.launchedAt)}</dd></div>
-            <div><dt>Finalized block</dt><dd>{selected.block.toLocaleString()}</dd></div>
-            {selected.pool && <>
-              <div><dt>Uniswap v4 pool ID</dt><dd><code>{selected.pool.id}</code></dd></div>
-              <div><dt>Hook</dt><dd><code>{selected.pool.hook}</code></dd></div>
-            </>}
-          </dl>
-        </aside>}
-      </div>}
-    </>}
+        </footer>
+      </section>
+      <AlphaResearchDetail key={selected ?? "empty"} token={detail.data} selected={selectedRow} error={detail.error} pending={Boolean(selected && !detail.data)}/>
+    </div>
   </main>;
+}
+
+function flowCount(flow: Flow | undefined) {
+  return flow?.buys || flow?.sells ? `${flow.buys} / ${flow.sells}` : flow?.unrankedReason && flow.unrankedReason !== "incomplete_window"
+    && flow.unrankedReason !== "stale_window" && flow.unrankedReason !== "ambiguous_flow" ? "0 / 0" : "—";
 }

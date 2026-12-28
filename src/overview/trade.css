@@ -8,6 +8,28 @@
   padding-block: var(--surface-gap) 18px;
   overflow-y: auto;
 }
+.trade-connections, .trade-connection, .trade-link-form, .trade-position-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  min-width: 0;
+}
+.trade-connections {
+  justify-content: space-between;
+  padding: 0 0 8px;
+  font-size: 12px;
+}
+.trade-connection-account {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+.trade-link-form label { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
+.trade-connection button, .trade-connection select, .trade-link-form input { min-height: 28px; }
+.trade-link-form input { max-width: 100%; }
+.trade-connection p { flex-basis: 100%; }
 .trade-workbench {
   display: grid;
   grid-template-columns: minmax(300px, .9fr) minmax(0, 1.1fr);

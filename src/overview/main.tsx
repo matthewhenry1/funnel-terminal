@@ -18,7 +18,6 @@ import type { ChartStyle, MarketReadingProps } from "./MarketCard.js";
 import { AssetMark } from "./AssetMark.js";
 import { Watchlist } from "./Watchlist.js";
 import { Wire } from "./Wire.js";
-import { Alpha } from "./Alpha.js";
 import type { MacroReleases } from "./ReleaseCalendar.js";
 import type { OfficialWire } from "./Wire.js";
 import "@fontsource-variable/inter";
@@ -841,6 +840,7 @@ function Appearance({ dark, onChange }: { dark: boolean; onChange: (value: "ligh
 }
 
 const refreshKey = "terminal-refresh-instrument";
+const AlphaResearch = lazy(() => import("./Alpha.js").then(module => ({ default: module.Alpha })));
 const PaperTrade = lazy(() => import("./Trade.js").then(module => ({ default: module.Trade })));
 type TerminalView = "markets" | "alpha" | "trade";
 type MarketMode = "perpetual" | "listed" | null;
@@ -851,19 +851,21 @@ function readRoute() {
   const [, section, symbol] = location.pathname.split("/");
   const params = new URLSearchParams(location.search);
   const view: TerminalView = section === "trade" || params.get("view") === "trade" ? "trade" :
-    params.get("view") === "alpha" ? "alpha" : "markets";
+    section === "alpha" || params.get("view") === "alpha" ? "alpha" : "markets";
   const id = section === "markets" ? symbol : params.get("instrument") ?? history.state?.instrument ?? sessionStorage.getItem(refreshKey);
   const instrument = instrumentIds.has(id) ? id : "SPY";
   const tradeInstrument = stockTokenPair(section === "trade" ? symbol : history.state?.tradeInstrument)?.ticker ?? defaultTradeTicker;
   const fixture = tradeInstrument === fixtureTicker && (section === "trade" ? params.get("mode") === "fixture" : history.state?.fixture === true);
   const preference = view === "markets" ? params.get("market") : history.state?.marketMode;
   const marketMode: MarketMode = preference === "listed" || preference === "perpetual" ? preference : null;
-  return { view, instrument, tradeInstrument, fixture, marketMode };
+  const alphaSelection = view === "alpha" ? symbol : history.state?.alphaToken;
+  const alphaToken: string | null = /^4663:0x[0-9a-f]{40}$/.test(alphaSelection ?? "") ? alphaSelection : null;
+  return { view, instrument, tradeInstrument, fixture, marketMode, alphaToken };
 }
 
 function App() {
   const [route, setRoute] = useState(readRoute);
-  const { view, instrument, tradeInstrument, fixture, marketMode } = route;
+  const { view, instrument, tradeInstrument, fixture, marketMode, alphaToken } = route;
   const [openedAlpha, setOpenedAlpha] = useState(view === "alpha");
   const [openedTrade, setOpenedTrade] = useState(view === "trade");
   useEffect(() => { sessionStorage.removeItem(refreshKey); }, []);
@@ -881,7 +883,8 @@ function App() {
 
   function navigate(next: typeof route) {
     const path = next.view === "markets" ? "/markets/" + next.instrument + (next.marketMode ? "?market=" + next.marketMode : "") :
-      next.view === "trade" ? "/trade/" + next.tradeInstrument + (next.fixture ? "?mode=fixture" : "") : "/?view=alpha";
+      next.view === "trade" ? "/trade/" + next.tradeInstrument + (next.fixture ? "?mode=fixture" : "") :
+        next.alphaToken ? "/alpha/" + next.alphaToken : "/alpha";
     if (path !== location.pathname + location.search) history.pushState(next, "", path);
     if (next.view === "alpha") setOpenedAlpha(true);
     if (next.view === "trade") setOpenedTrade(true);
@@ -1137,10 +1140,14 @@ function App() {
     </div></header>
     {searchOpen && <TickerSearch instruments={quotes.filter(item => item.state !== "unconnected" || item.disclosure || benchmarks[item.id] || externalSymbols[item.id])}
       onClose={closeSearch} onSelect={id => { setSearchOpen(false); focusInstrument(id); }}/> }
-    {openedAlpha && <div style={{ display: "contents" }} hidden={view !== "alpha"}><Alpha/></div>}
+    {openedAlpha && <div style={{ display: "contents" }} hidden={view !== "alpha"}>
+      <Suspense fallback={<main className="workspace"><p role="status">Loading Alpha…</p></main>}>
+        <AlphaResearch tokenId={alphaToken} onSelectToken={id => navigate({ ...route, view: "alpha", alphaToken: id })}/>
+      </Suspense>
+    </div>}
     {openedTrade && <div style={{ display: "contents" }} hidden={view !== "trade"}>
       <Suspense fallback={<main className="workspace"><p role="status">Loading Trade…</p></main>}>
-        <PaperTrade key={tradeInstrument + ":" + fixture} market={currentTradeMarket} fixture={fixture}
+        <PaperTrade market={currentTradeMarket} fixture={fixture}
           underlying={quotes.find(item => item.id === tradeInstrument)}
           openUnderlying={() => focusInstrument(tradeInstrument)} selectPair={openTrade}/>
       </Suspense>

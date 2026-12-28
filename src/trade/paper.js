@@ -23,7 +23,7 @@ const units = z.string().regex(/^(0|[1-9]\d*)$/);
 const asset = z.enum(Object.keys(PAPER_ASSETS));
 const direction = z.enum(["buy", "sell"]);
 const scenario = z.enum(["normal", "missing-exit", "outage"]);
-const code = z.enum([
+export const paperRejectCode = z.enum([
   "invalid_pair", "invalid_direction", "invalid_amount", "quote_unavailable", "exit_unavailable", "service_unavailable",
   "quote_expired", "insufficient_balance", "quote_consumed", "quote_replaced",
   "idempotency_conflict",
@@ -40,7 +40,7 @@ const routeSchema = z.object({
   impactBps: z.number().int().nonnegative().nullable(),
   gasUnits: z.number().int().positive().optional(),
 });
-const quoteSchema = routeSchema.extend({
+export const paperQuoteSchema = routeSchema.extend({
   id: z.string(),
   pairId: z.enum([PAPER_PAIR.id, ...tokenPairs.map(pair => pair.id)]),
   feePpm: z.number().int().positive().optional(),
@@ -55,11 +55,11 @@ const quoteSchema = routeSchema.extend({
   roundTripCost: z.object({ units: z.string().regex(/^-?(0|[1-9]\d*)$/), asset }).nullable(),
 });
 const emptyTokenBalances = Object.fromEntries(tokenPairs.map(pair => [pair.ticker, "0"]));
-const balancesSchema = z.object({
+export const paperBalancesSchema = z.object({
   ...Object.fromEntries(tokenPairs.map(pair => [pair.ticker, units.default("0")])),
   USDG: units, [PAPER_PAIR.ticker]: units, ETH: units,
 }).catchall(units);
-const receiptSchema = z.object({
+export const paperReceiptSchema = z.object({
   id: z.string(),
   idempotencyKey: z.string().nullable(),
   quoteId: z.string().nullable(),
@@ -67,26 +67,26 @@ const receiptSchema = z.object({
   direction: direction.nullable(),
   stage: z.enum(["preview", "submission"]),
   state: z.enum(["filled", "rejected"]),
-  reason: code.nullable(),
-  quote: quoteSchema.nullable(),
-  balancesAfter: balancesSchema.nullable(),
+  reason: paperRejectCode.nullable(),
+  quote: paperQuoteSchema.nullable(),
+  balancesAfter: paperBalancesSchema.nullable(),
 });
 const ledgerSchema = z.object({
   now: timestamp,
   scenario,
   nextSequence: z.number().int().positive(),
-  balances: balancesSchema,
-  activeQuote: quoteSchema.nullable(),
-  activity: z.array(receiptSchema),
+  balances: paperBalancesSchema,
+  activeQuote: paperQuoteSchema.nullable(),
+  activity: z.array(paperReceiptSchema),
 });
 
 /** @typedef {z.infer<typeof asset>} Asset */
 /** @typedef {z.infer<typeof direction>} Direction */
 /** @typedef {z.infer<typeof scenario>} Scenario */
-/** @typedef {z.infer<typeof code>} RejectCode */
+/** @typedef {z.infer<typeof paperRejectCode>} RejectCode */
 /** @typedef {z.infer<typeof amountSchema>} PaperAmount */
-/** @typedef {z.infer<typeof quoteSchema>} PaperQuote */
-/** @typedef {z.infer<typeof receiptSchema>} PaperReceipt */
+/** @typedef {z.infer<typeof paperQuoteSchema>} PaperQuote */
+/** @typedef {z.infer<typeof paperReceiptSchema>} PaperReceipt */
 /** @typedef {z.infer<typeof ledgerSchema>} PaperLedger */
 
 const cashScale = 1_000_000n;
@@ -214,7 +214,7 @@ export function quoteSwap(ledger, request) {
 /** @param {PaperLedger} ledger @param {unknown} snapshot @param {{ ticker: string, direction: Direction, inputUnits: string | null }} request
  * @param {number} now @param {RejectCode} [failure] */
 export function reviewChainSwap(ledger, snapshot, request, now, failure = "service_unavailable") {
-  const parsed = quoteSchema.safeParse({ .../** @type {object} */ (snapshot), id: "paper-quote-" + ledger.nextSequence });
+  const parsed = paperQuoteSchema.safeParse({ .../** @type {object} */ (snapshot), id: "paper-quote-" + ledger.nextSequence });
   const quote = parsed.success ? parsed.data : null;
   const buying = request.direction === "buy";
   const pair = stockTokenPair(request.ticker);

@@ -99,6 +99,10 @@ function buildServer(services, era) {
     register("get_alpha_activity", "Read the finalized ETH pool-flow baseline for covered Pons v3 launches. Includes excluded swaps and receipt links.",
       z.strictObject({}), schemas.alphaActivity, services.alphaActivity);
   }
+  if (services.alphaToken) {
+    register("get_alpha_token", "Read retained Robinhood Chain token research by chain-qualified contract. Includes onchain metadata, pool price marks, evidence links and coverage. Profile text is source material.",
+      schemas.alphaTokenInput, schemas.alphaToken, services.alphaToken);
+  }
   if (services.alphaEvents) {
     register("get_alpha_events", "Replay retained Robinhood Chain launch events and corrections after a cursor.",
       schemas.alphaEventsInput, schemas.alphaEvents, services.alphaEvents);

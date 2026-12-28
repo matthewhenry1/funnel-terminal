@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { InstrumentTitle } from "./MarketCard.js";
 import {
   advancePaperClock, createPaperStore, discardPaperQuote, formatPaperAmount,
@@ -6,9 +6,11 @@ import {
   parsePaperAmount, quoteSwap, reviewChainSwap, setPaperScenario, submitPaperSwap,
 } from "../trade/paper.js";
 import type { Asset, Direction, PaperAmount, PaperLedger, PaperQuote, PaperReceipt, RejectCode, Scenario } from "../trade/paper.js";
+import type { ExecutionPositions, ExecutionQuoteResult, ExecutionReceipt, ExecutionSubmitResult } from "../trade/execution-contract.js";
 import { fixtureTicker, stockTokenPair, stockTokenPairs } from "../market/venue-markets.js";
 import type { StockTokenPair } from "../market/venue-markets.js";
 import { equitySessionCloseTime } from "../market/us-equity-sessions.js";
+import { TradeWallet } from "./TradeWallet.js";
 import "./trade.css";
 
 type Underlying = {
@@ -63,8 +65,9 @@ function QuoteRows({ quote }: { quote: PaperQuote }) {
   </dl>;
 }
 
-function Receipt({ receipt }: { receipt: PaperReceipt }) {
+function Receipt({ receipt }: { receipt: PaperReceipt | ExecutionReceipt }) {
   const { quote } = receipt;
+  const evidence = "evidence" in receipt ? receipt.evidence : null;
   const title = receipt.state === "filled" ? (receipt.direction === "buy" ? "Paper buy" : "Paper sell")
     : receipt.stage === "preview" ? "Preview rejected" : "Simulated trade rejected";
   return <details className="trade-receipt">
@@ -78,6 +81,12 @@ function Receipt({ receipt }: { receipt: PaperReceipt }) {
       <dl className="trade-facts">
         <div><dt>Intent</dt><dd><code>{receipt.id}</code></dd></div>
         {receipt.quoteId && <div><dt>Preview</dt><dd><code>{receipt.quoteId}</code></dd></div>}
+        {evidence && <>
+          <div><dt>Run</dt><dd><code>{evidence.runId}</code></dd></div>
+          <div><dt>Research event</dt><dd><code>{evidence.eventId}</code> · Cursor {evidence.cursor}</dd></div>
+          <div><dt>Decision</dt><dd><code>{evidence.decisionId}</code></dd></div>
+          <div><dt>Strategy</dt><dd>{evidence.strategyVersion} · {stamp(evidence.evidenceAt)}</dd></div>
+        </>}
         {receipt.balancesAfter && <div><dt>USDG balance after</dt>
           <dd>{show({ units: receipt.balancesAfter.USDG, asset: "USDG" })}</dd></div>}
       </dl>
@@ -85,9 +94,82 @@ function Receipt({ receipt }: { receipt: PaperReceipt }) {
   </details>;
 }
 
-export function Trade({ market, fixture, underlying, openUnderlying, selectPair }: {
+type TradeProps = {
   market: StockTokenPair; fixture: boolean; underlying?: Underlying; openUnderlying: () => void;
   selectPair: (ticker: string, fixture?: boolean) => void;
+};
+
+const executionErrors = {
+  ...PAPER_ERRORS,
+  not_found: "This paper trade is unavailable for the linked account.",
+  invalid_request: "The paper request is invalid.",
+  unauthorized: "The paper account credential was rejected.",
+  executor_unavailable: "The shared paper service is unavailable.",
+};
+
+async function paperCall<Result extends ExecutionPositions | ExecutionQuoteResult | ExecutionSubmitResult>(
+  token: string, operation: string, args: object, signal?: AbortSignal,
+): Promise<Result> {
+  const timeout = AbortSignal.timeout(25_000);
+  const response = await fetch("/api/trade/paper", {
+    method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+    credentials: "omit", redirect: "error", referrerPolicy: "no-referrer",
+    body: JSON.stringify({ operation, args }), signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
+  });
+  return response.json() as Promise<Result>;
+}
+
+export function Trade(props: TradeProps) {
+  const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [linking, setLinking] = useState(false);
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const [sharedBusy, setSharedBusy] = useState(false);
+  const [showLink, setShowLink] = useState(false);
+
+  async function link(token: string) {
+    setLinking(true);
+    setLinkError(null);
+    try {
+      const result = await paperCall<ExecutionPositions>(token, "get_positions", {
+        ticker: props.market.ticker, mode: props.fixture ? "fixture" : "observed",
+      });
+      if (result.error) setLinkError(executionErrors[result.error]);
+      else if (result.balances) { setAccessToken(token); setShowLink(false); }
+      else setLinkError(executionErrors.executor_unavailable);
+    } catch {
+      setLinkError(executionErrors.executor_unavailable);
+    } finally {
+      setLinking(false);
+    }
+  }
+
+  const connections = <div className="trade-connections">
+    <TradeWallet chainId={props.market.chainId}/>
+    <section className="trade-connection" aria-label="Paper account">
+      {accessToken ? <button type="button" disabled={sharedBusy} onClick={() => setAccessToken(null)}>Unlink paper account</button>
+        : <button type="button" aria-expanded={showLink} disabled={linking || sharedBusy} onClick={() => { setShowLink(!showLink); setLinkError(null); }}>Link paper account</button>}
+      {!accessToken && showLink && <form className="trade-link-form" onSubmit={event => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const token = String(new FormData(form).get("paper-token") ?? "").trim();
+        form.reset();
+        void link(token);
+      }}>
+        <label>Paper account token <input type="password" name="paper-token" required autoComplete="off" minLength={32} maxLength={128} disabled={linking}/></label>
+        <button type="submit" disabled={linking || sharedBusy}>{linking ? "Linking…" : "Link"}</button>
+      </form>}
+      {linkError && <p role="status" className="down">{linkError}</p>}
+    </section>
+  </div>;
+  return <main className="workspace trade-workspace" aria-labelledby="trade-heading">
+    {connections}
+    <TradeTicket key={`${props.market.ticker}:${props.fixture}:${Boolean(accessToken)}`} {...props}
+      accessToken={accessToken} linking={linking} setSharedBusy={setSharedBusy}/>
+  </main>;
+}
+
+function TradeTicket({ market, fixture, underlying, openUnderlying, selectPair, accessToken, linking, setSharedBusy }: TradeProps & {
+  accessToken: string | null; linking: boolean; setSharedBusy: (busy: boolean) => void;
 }) {
   const { ticker } = market;
   const onchain = !fixture;
@@ -96,9 +178,12 @@ export function Trade({ market, fixture, underlying, openUnderlying, selectPair 
   const tokenDecimals = onchain ? market.decimals : undefined;
   const [side, setSide] = useState<Direction>("buy");
   const [input, setInput] = useState("100");
-  const [ledger, setLedger] = useState<PaperLedger | null>(() => {
+  const [browserLedger, setBrowserLedger] = useState<PaperLedger | null>(() => {
     try { return createPaperStore(window.localStorage, ledgerKey).read(); } catch { return null; }
   });
+  const [sharedPositions, setSharedPositions] = useState<ExecutionPositions | null>(null);
+  const [sharedQuote, setSharedQuote] = useState<PaperQuote | null>(null);
+  const [uncertainSubmission, setUncertainSubmission] = useState(false);
   const [wallTime, setWallTime] = useState(Date.now);
   const [quoting, setQuoting] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
@@ -106,14 +191,40 @@ export function Trade({ market, fixture, underlying, openUnderlying, selectPair 
   const [pending, setPending] = useState(false);
   const [reviewId, setReviewId] = useState<string | null>(null);
   const amountField = useRef<HTMLInputElement>(null);
+  const positionsRequest = useRef(0);
+  const mode = onchain ? "observed" : "fixture";
+
+  const refreshPositions = useCallback(async (signal?: AbortSignal) => {
+    if (!accessToken) return;
+    const requestId = ++positionsRequest.current;
+    try {
+      const result = await paperCall<ExecutionPositions>(accessToken, "get_positions", { ticker, mode }, signal);
+      if (signal?.aborted || requestId !== positionsRequest.current) return;
+      if (result.error) setNotice({ text: executionErrors[result.error], error: true });
+      else setSharedPositions(result);
+    } catch {
+      if (!signal?.aborted && requestId === positionsRequest.current) setNotice({ text: executionErrors.executor_unavailable, error: true });
+    }
+  }, [accessToken, ticker, mode]);
+
+  useEffect(() => {
+    if (!accessToken) return;
+    const controller = new AbortController();
+    void refreshPositions(controller.signal);
+    return () => controller.abort();
+  }, [accessToken, refreshPositions]);
+
+  const ledger = accessToken ? sharedPositions?.balances && {
+    balances: sharedPositions.balances, activity: sharedPositions.activity, now: wallTime, scenario: "normal" as const,
+  } : browserLedger;
 
   useEffect(() => {
     function sync(event: StorageEvent) {
       if (event.key !== ledgerKey && event.key !== null) return;
       try {
-        setLedger(createPaperStore(window.localStorage, ledgerKey).read());
+        setBrowserLedger(createPaperStore(window.localStorage, ledgerKey).read());
       } catch {
-        setLedger(null);
+        setBrowserLedger(null);
       }
     }
     window.addEventListener("storage", sync);
@@ -124,10 +235,11 @@ export function Trade({ market, fixture, underlying, openUnderlying, selectPair 
     if (busy.current) return null;
     busy.current = true;
     setPending(true);
+    setSharedBusy(true);
     try {
       const execute = () => createPaperStore(window.localStorage, ledgerKey).transact(change);
       const result = navigator.locks ? await navigator.locks.request(ledgerKey, execute) : execute();
-      setLedger(result.ledger);
+      setBrowserLedger(result.ledger);
       return result;
     } catch {
       setNotice({ text: "Paper storage is unavailable. No change was saved.", error: true });
@@ -135,24 +247,28 @@ export function Trade({ market, fixture, underlying, openUnderlying, selectPair 
     } finally {
       busy.current = false;
       setPending(false);
+      setSharedBusy(false);
     }
   }
 
   useEffect(() => {
-    if (!onchain || !reviewId) return;
+    if ((!onchain && !accessToken) || !reviewId) return;
     setWallTime(Date.now());
     const timer = window.setInterval(() => setWallTime(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, [onchain, reviewId]);
+  }, [onchain, accessToken, reviewId]);
 
   const inputAsset: Asset = side === "buy" ? "USDG" : ticker;
   const inputUnits = parsePaperAmount(input, inputAsset, side === "sell" ? tokenDecimals : undefined);
-  const quote = ledger?.activeQuote?.id === reviewId ? ledger?.activeQuote : null;
-  const expired = Boolean(quote && ledger && (onchain ? wallTime : ledger.now) >= quote.expiresAt);
-  const canSubmit = Boolean(quote && !expired && quote.direction === side && quote.input.units === inputUnits);
+  const candidateQuote = accessToken ? sharedQuote : browserLedger?.activeQuote;
+  const quote = candidateQuote?.id === reviewId ? candidateQuote : null;
+  const expired = Boolean(quote && ledger && (onchain || accessToken ? wallTime : ledger.now) >= quote.expiresAt);
+  const canSubmit = Boolean(quote && (uncertainSubmission || !expired) && quote.direction === side && quote.input.units === inputUnits);
 
   function revokePreview() {
-    if (reviewId !== null) void transact(state => ({ ledger: discardPaperQuote(state, reviewId) }));
+    if (reviewId !== null && !accessToken) void transact(state => ({ ledger: discardPaperQuote(state, reviewId) }));
+    setSharedQuote(null);
+    setUncertainSubmission(false);
     setReviewId(null);
   }
 
@@ -167,10 +283,33 @@ export function Trade({ market, fixture, underlying, openUnderlying, selectPair 
   async function preview() {
     setReviewId(null);
     setNotice(null);
+    setUncertainSubmission(false);
     if (quoting) return;
     const request = { ticker, direction: side, inputUnits };
+    if (accessToken) {
+      if (!inputUnits) { setNotice({ text: PAPER_ERRORS.invalid_amount, error: true }); return; }
+      setQuoting(true);
+      setSharedBusy(true);
+      try {
+        const result = await paperCall<ExecutionQuoteResult>(accessToken, "quote_swap", { ...request, mode, requestId: crypto.randomUUID() });
+        if (result.error) setNotice({ text: executionErrors[result.error], error: true });
+        if (result.quote) {
+          setSharedQuote(result.quote);
+          setWallTime(Date.now());
+          setReviewId(result.quote.id);
+        }
+        if (result.receipt) await refreshPositions();
+      } catch {
+        setNotice({ text: executionErrors.executor_unavailable, error: true });
+      } finally {
+        setQuoting(false);
+        setSharedBusy(false);
+      }
+      return;
+    }
     if (onchain) {
       setQuoting(true);
+      setSharedBusy(true);
       let snapshot: unknown = null;
       let failure: RejectCode = inputUnits ? "service_unavailable" : "invalid_amount";
       try {
@@ -185,6 +324,7 @@ export function Trade({ market, fixture, underlying, openUnderlying, selectPair 
         // Record the unavailable route with the other paper attempts.
       } finally {
         setQuoting(false);
+        setSharedBusy(false);
       }
       const result = await transact(state => reviewChainSwap(state, snapshot, request, Date.now(), failure));
       if (result?.quote) {
@@ -205,6 +345,31 @@ export function Trade({ market, fixture, underlying, openUnderlying, selectPair 
 
   async function submit() {
     if (!quote || !canSubmit) return;
+    if (accessToken) {
+      if (busy.current) return;
+      busy.current = true;
+      setPending(true);
+      setSharedBusy(true);
+      try {
+        const result = await paperCall<ExecutionSubmitResult>(accessToken, "submit_paper_swap", {
+          quoteId: quote.id, idempotencyKey: "confirm:" + quote.id,
+        });
+        if (result.error === "executor_unavailable") throw new Error("Paper confirmation did not return a status");
+        setUncertainSubmission(false);
+        setReviewId(null);
+        if (result.error) setNotice({ text: executionErrors[result.error], error: true });
+        else if (result.receipt?.quote) setNotice({ text: `Paper ${side} filled. Received ${show(result.receipt.quote.output, onchain)}.`, error: false });
+        await refreshPositions();
+      } catch {
+        setUncertainSubmission(true);
+        setNotice({ text: "The confirmation status is unknown. Retry the same confirmation to recover the result.", error: true });
+      } finally {
+        busy.current = false;
+        setSharedBusy(false);
+        setPending(false);
+      }
+      return;
+    }
     const result = await transact(state => submitPaperSwap(state, { quoteId: quote.id, idempotencyKey: "confirm:" + quote.id }));
     if (!result) return;
     if (result.error) setNotice({ text: PAPER_ERRORS[result.error as keyof typeof PAPER_ERRORS], error: true });
@@ -220,16 +385,17 @@ export function Trade({ market, fixture, underlying, openUnderlying, selectPair 
   const stockSource = actual ? underlying.observation?.source ?? underlying.source : onchain ? "Reference unavailable" : "Synthetic reference";
   const estimatedSale = quote?.direction === "sell" && !expired && quote.input.units === ledger?.balances[ticker]
     ? quote.output : null;
+  const editingLocked = pending || quoting || uncertainSubmission || linking;
 
-  return <main className="workspace trade-workspace" aria-labelledby="trade-heading">
+  return <>
     <div className="trade-workbench">
       <section className="trade-context" aria-labelledby="trade-heading">
         <header className="trade-context-heading">
           <InstrumentTitle id={ticker} eyebrow="Robinhood Stock Token" title={pair.symbol} headingId="trade-heading"/>
-          <span className="trade-paper-label">Simulation</span>
+          <span className="trade-paper-label">{accessToken ? "Shared paper simulation" : "Simulation"}</span>
         </header>
         <p className="trade-chain muted">{pair.chain} · Chain {pair.chainId} · {pair.issuer}</p>
-        <label className="trade-pair-select">Pair <select value={fixture ? "fixture" : ticker} disabled={pending || quoting}
+        <label className="trade-pair-select">Pair <select value={fixture ? "fixture" : ticker} disabled={editingLocked}
           onChange={event => {
             const selected = event.currentTarget.value;
             if (selected === "fixture") selectPair(fixtureTicker, true);
@@ -254,29 +420,29 @@ export function Trade({ market, fixture, underlying, openUnderlying, selectPair 
         <div className="trade-section-head">
           <h2 id="trade-ticket-heading">Swap ticket</h2>
           <div className="trade-directions" role="group" aria-label="Swap direction">
-            <button type="button" aria-pressed={side === "buy"} disabled={pending || quoting} onClick={() => changeSide("buy")}>Buy</button>
-            <button type="button" aria-pressed={side === "sell"} disabled={pending || quoting} onClick={() => changeSide("sell")}>Sell</button>
+            <button type="button" aria-pressed={side === "buy"} disabled={editingLocked} onClick={() => changeSide("buy")}>Buy</button>
+            <button type="button" aria-pressed={side === "sell"} disabled={editingLocked} onClick={() => changeSide("sell")}>Sell</button>
           </div>
         </div>
         <form onSubmit={event => { event.preventDefault(); void preview(); }}>
           <label htmlFor="paper-trade-amount">You pay</label>
           <div className="trade-input">
             <input id="paper-trade-amount" ref={amountField} inputMode="decimal" autoComplete="off" value={input}
-              placeholder="0.00" disabled={pending || quoting}
+              placeholder="0.00" disabled={editingLocked}
               onChange={event => { setInput(event.currentTarget.value); setNotice(null); revokePreview(); }} />
-            {side === "sell" && ledger?.balances[ticker] !== "0" && ledger && <button type="button" disabled={pending || quoting}
+            {side === "sell" && ledger?.balances[ticker] !== "0" && ledger && <button type="button" disabled={editingLocked}
               onClick={() => { revokePreview(); setInput(formatPaperAmount(ledger.balances[ticker], ticker, 0, tokenDecimals)); amountField.current?.focus(); }}>Max</button>}
             <span>{inputAsset}</span>
           </div>
           <p className="trade-input-meta muted">{ledger
             ? `Available ${show({ units: ledger.balances[inputAsset], asset: inputAsset }, onchain)}`
-            : "Paper storage is unavailable."}</p>
-          <button className="trade-action" type="submit" disabled={!ledger || pending || quoting}>{quoting ? "Quoting…" : "Preview swap"}</button>
+            : accessToken ? "Shared paper balances are unavailable." : "Paper storage is unavailable."}</p>
+          <button className="trade-action" type="submit" disabled={!ledger || editingLocked}>{quoting ? "Quoting…" : "Preview swap"}</button>
         </form>
 
         <div className="trade-notice" aria-live="polite" aria-atomic="true">
           {notice && <p className={notice.error ? "down" : "up"}>{notice.text}</p>}
-          {expired && <p className="down">Preview expired. Request a new preview.</p>}
+          {expired && !uncertainSubmission && <p className="down">Preview expired. Request a new preview.</p>}
         </div>
         {quote && <section className="trade-preview" aria-label="Swap preview">
           <h3>{onchain ? "Onchain quote · Simulated fill" : "Simulated preview"}</h3>
@@ -285,17 +451,21 @@ export function Trade({ market, fixture, underlying, openUnderlying, selectPair 
             quote.exit && <p className="muted trade-estimate-note">Round-trip cost includes both venue fees, price impact and both network costs.
               Network fees are charged to the simulated ETH balance.</p>}
           <button className="trade-action trade-confirm" type="button" onClick={() => void submit()}
-            disabled={!canSubmit || pending}>Simulate trade</button>
+            disabled={!canSubmit || pending}>{uncertainSubmission ? "Retry confirmation" : "Simulate trade"}</button>
         </section>}
       </section>
 
       <section className="trade-positions" aria-labelledby="trade-positions-heading">
         <div className="trade-section-head">
           <h2 id="trade-positions-heading">Paper balances</h2>
-          {ledger && BigInt(ledger.balances[ticker]) > 0n && <button type="button" className="trade-text-button"
-            disabled={pending || quoting} onClick={() => { revokePreview(); setNotice(null); setSide("sell"); setInput(formatPaperAmount(ledger.balances[ticker], ticker, 0, tokenDecimals)); amountField.current?.focus(); }}>
-            Sell position
-          </button>}
+          <span className="trade-position-actions">
+            {accessToken && <button type="button" className="trade-text-button" disabled={pending || quoting}
+              onClick={() => { setNotice(null); void refreshPositions(); }}>Refresh</button>}
+            {ledger && BigInt(ledger.balances[ticker]) > 0n && <button type="button" className="trade-text-button"
+              disabled={editingLocked} onClick={() => { revokePreview(); setNotice(null); setSide("sell"); setInput(formatPaperAmount(ledger.balances[ticker], ticker, 0, tokenDecimals)); amountField.current?.focus(); }}>
+              Sell position
+            </button>}
+          </span>
         </div>
         {ledger && <dl className="trade-facts">
           {([ "USDG", ticker, ...(onchain ? [] : ["ETH"]) ] as Asset[]).map(asset => <div key={asset}>
@@ -313,7 +483,7 @@ export function Trade({ market, fixture, underlying, openUnderlying, selectPair 
       </section>
     </div>
 
-    {ledger && !onchain && <details className="trade-fixture">
+    {ledger && !onchain && !accessToken && <details className="trade-fixture">
       <summary>Fixture controls <time dateTime={new Date(ledger.now).toISOString()}>{stamp(ledger.now)}</time></summary>
       <div>
         <label htmlFor="trade-fixture-mode">Quote scenario</label>
@@ -331,5 +501,5 @@ export function Trade({ market, fixture, underlying, openUnderlying, selectPair 
         <button type="button" disabled={pending || quoting} onClick={() => void transact(state => ({ ledger: advancePaperClock(state) }))}>Advance clock by 60s</button>
       </div>
     </details>}
-  </main>;
+  </>;
 }

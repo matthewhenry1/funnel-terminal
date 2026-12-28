@@ -1,6 +1,7 @@
 import { tendiesFallbackRpcUrl } from "../market/tendies.js";
 import { alphaRpc, blockRequest, blockTag, decodeLaunch, parseBlock, ponsV3, quantity, robinhoodChain, robinhoodChainId } from "../onchain/robinhood-launches.js";
 import { collectPoolActivity, emptyPoolActivity, nativeEth, summarizePoolActivity } from "../onchain/robinhood-activity.js";
+import { collectTokenMetadata, emptyAlphaToken, launchContext, metadataMaxAge, tokenMarket } from "../onchain/robinhood-research.js";
 
 const maxWindow = 2000;
 const maxLogs = 80;
@@ -12,6 +13,7 @@ const verifiedV3Block = 148_499_085;
 const schedule = 55_000;
 const activitySchedule = 2 * 60_000;
 const activityMaxLag = 30 * 60_000;
+const metadataSchedule = 2 * 60_000;
 
 export class AlphaCollector {
   constructor(state) {
@@ -27,11 +29,17 @@ export class AlphaCollector {
       raw TEXT NOT NULL, payload TEXT NOT NULL, orphaned_cursor INTEGER
     )`);
     this.sql.exec("CREATE INDEX IF NOT EXISTS alpha_launch_order ON alpha_launches(block_time DESC, cursor DESC)");
+    this.sql.exec("CREATE INDEX IF NOT EXISTS alpha_launch_token ON alpha_launches(json_extract(payload, '$.id'), cursor DESC)");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS alpha_activity_windows (
       observed_at INTEGER PRIMARY KEY, through_block INTEGER NOT NULL, payload TEXT NOT NULL
     )`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS alpha_activity_evidence (
       evidence_id TEXT PRIMARY KEY, block INTEGER NOT NULL, observed_at INTEGER NOT NULL, payload TEXT NOT NULL
+    )`);
+    this.sql.exec("CREATE INDEX IF NOT EXISTS alpha_activity_pool ON alpha_activity_evidence(json_extract(payload, '$.raw.log.topics[1]'), block DESC)");
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS alpha_token_metadata (
+      token_id TEXT PRIMARY KEY, launch_evidence_id TEXT NOT NULL, block INTEGER NOT NULL,
+      observed_at INTEGER NOT NULL, payload TEXT NOT NULL
     )`);
   }
 
@@ -59,7 +67,10 @@ export class AlphaCollector {
   }
 
   collect() {
-    this.pending ??= this.scan().then(() => this.collectActivity()).finally(() => { this.pending = null; });
+    this.pending ??= this.scan().then(async () => {
+      await this.collectActivity();
+      await this.collectMetadata();
+    }).finally(() => { this.pending = null; });
     return this.pending;
   }
 
@@ -78,6 +89,7 @@ export class AlphaCollector {
       this.sql.exec("DELETE FROM alpha_checkpoints WHERE block > ?", common.number);
       this.sql.exec("DELETE FROM alpha_activity_evidence WHERE block > ?", common.number);
       this.sql.exec("DELETE FROM alpha_activity_windows WHERE through_block > ?", common.number);
+      this.sql.exec("DELETE FROM alpha_token_metadata WHERE block > ?", common.number);
       this.saveActivityStatus({ checkedAt: now, reason: "reorg_recovery" });
       this.save({ ...status, checkedAt: now, head: common, retryAt: now + schedule, reason: "reorg_recovery" });
     });
@@ -204,6 +216,10 @@ export class AlphaCollector {
       if (floor > prior.floor) {
         this.sql.exec("DELETE FROM alpha_launches WHERE cursor <= ?", floor);
         this.sql.exec("DELETE FROM alpha_events WHERE cursor <= ?", floor);
+        this.sql.exec(`DELETE FROM alpha_token_metadata WHERE NOT EXISTS (
+          SELECT 1 FROM alpha_launches WHERE orphaned_cursor IS NULL
+            AND json_extract(payload, '$.id') = token_id AND json_extract(payload, '$.evidenceId') = launch_evidence_id
+        )`);
       }
       this.save({ fromBlock: backfill ? first.number : prior.fromBlock ?? first.number,
         fromAt: backfill ? first.at : prior.fromAt ?? first.at, head: backfill ? prior.head : end,
@@ -223,6 +239,45 @@ export class AlphaCollector {
 
   saveActivityStatus(status) {
     this.sql.exec("INSERT OR REPLACE INTO alpha_status VALUES ('activity', ?)", JSON.stringify(status));
+  }
+
+  async collectMetadata() {
+    const now = Date.now();
+    const status = this.status();
+    const prior = this.rows("SELECT payload FROM alpha_status WHERE key = 'metadata'")[0];
+    if (!status.head || status.reason || (prior && JSON.parse(prior.payload).retryAt > now)) return;
+    const launches = this.rows(`SELECT recent.payload FROM (
+      SELECT payload FROM alpha_launches WHERE orphaned_cursor IS NULL
+      ORDER BY block_time DESC, block DESC, cursor DESC LIMIT 64
+    ) recent LEFT JOIN alpha_token_metadata metadata
+      ON metadata.token_id = json_extract(recent.payload, '$.id') AND metadata.launch_evidence_id = json_extract(recent.payload, '$.evidenceId')
+    WHERE metadata.observed_at IS NULL OR metadata.observed_at < ? LIMIT 4`, now - metadataMaxAge)
+      .map(row => JSON.parse(row.payload));
+    let retryAt = now + metadataSchedule;
+    try {
+      const metadata = launches.length ? await collectTokenMetadata(launches, now) : [];
+      this.storage.transactionSync(() => {
+        for (const item of metadata) {
+          this.sql.exec("INSERT OR REPLACE INTO alpha_token_metadata VALUES (?, ?, ?, ?, ?)",
+            item.tokenId, item.launchEvidenceId, item.block, item.observedAt, JSON.stringify(item));
+        }
+      });
+    } catch (error) {
+      retryAt = now + 5 * 60_000;
+      console.warn("Alpha token metadata incomplete", error.name);
+    }
+    this.sql.exec("INSERT OR REPLACE INTO alpha_status VALUES ('metadata', ?)", JSON.stringify({ retryAt }));
+  }
+
+  metadata(id, evidenceId = null) {
+    const row = this.rows(`SELECT metadata.payload FROM alpha_token_metadata metadata
+      WHERE metadata.token_id = ? AND (? IS NULL OR metadata.launch_evidence_id = ?)`, id, evidenceId, evidenceId)[0];
+    return row ? JSON.parse(row.payload) : null;
+  }
+
+  identity(id, evidenceId) {
+    const metadata = this.metadata(id, evidenceId);
+    return metadata ? { name: metadata.name, symbol: metadata.symbol, observedAt: metadata.observedAt, sourceUrl: metadata.sourceUrl } : null;
   }
 
   async collectActivity() {
@@ -275,9 +330,16 @@ export class AlphaCollector {
     const reason = launchStatus.reason ?? activityStatus?.reason ??
       (now - snapshot.observedAt > 3 * activitySchedule ? "activity_overdue" :
         now - snapshot.throughAt > activityMaxLag ? "finalized_head_delayed" : null);
-    if (!reason) return snapshot;
+    const rows = snapshot.rows.map(item => ({ ...item, identity: this.identity(item.token) }));
+    if (!reason) return { ...snapshot, rows };
     return { ...snapshot, status: "stale", reason,
-      rows: snapshot.rows.map(item => ({ ...item, rank: null, unrankedReason: "stale_window" })) };
+      rows: rows.map(item => ({ ...item, rank: null, unrankedReason: "stale_window" })) };
+  }
+
+  launchCoverage(status) {
+    return { protocols: [ponsV3.version], fromBlock: status.fromBlock, throughBlock: status.head?.number ?? null,
+      fromAt: status.fromAt === null ? null : Math.max(status.fromAt, Date.now() - retention), throughAt: status.head?.at ?? null,
+      lastSuccessAt: status.lastSuccessAt, finalized: true };
   }
 
   launches({ limit = 25, since = 0, until = Number.MAX_SAFE_INTEGER, page } = {}) {
@@ -290,9 +352,7 @@ export class AlphaCollector {
     const overdue = status.checkedAt !== null && Date.now() - status.checkedAt > 3 * schedule;
     const base = { chain: robinhoodChain, state: status.head ? "partial" : "unavailable", launches: [],
       reason: status.reason ?? (overdue ? "collection_overdue" : "limited_protocol_coverage"), revision: head, nextPage: null,
-      coverage: { protocols: [ponsV3.version], fromBlock: status.fromBlock, throughBlock: status.head?.number ?? null,
-        fromAt: status.fromAt === null ? null : Math.max(status.fromAt, Date.now() - retention), throughAt: status.head?.at ?? null,
-        lastSuccessAt: status.lastSuccessAt, finalized: true } };
+      coverage: this.launchCoverage(status) };
     if (page) {
       let decoded;
       try { decoded = JSON.parse(atob(page)); } catch { /* Invalid page token. */ }
@@ -311,10 +371,45 @@ export class AlphaCollector {
         AND (orphaned_cursor IS NULL OR orphaned_cursor > ?) AND block_time BETWEEN ? AND ?
       ORDER BY block_time DESC, block DESC, cursor DESC LIMIT ?`,
     snapshot, beforeTime, beforeTime, beforeBlock, beforeBlock, before, snapshot, since, until, limit + 1);
-    const launches = rows.slice(0, limit).map(row => JSON.parse(row.payload));
+    const launches = rows.slice(0, limit).map(row => {
+      const launch = JSON.parse(row.payload);
+      return { ...launch, identity: this.identity(launch.id, launch.evidenceId) };
+    });
     const edge = rows[limit - 1];
     const nextPage = rows.length > limit ? btoa(JSON.stringify(["alpha-v1", since, until, snapshot, edge.cursor, edge.block_time, edge.block])) : null;
     return { ...base, revision: snapshot, nextPage, launches };
+  }
+
+  token({ id }) {
+    const status = this.status();
+    const row = this.rows(`SELECT cursor, raw, payload FROM alpha_launches
+      WHERE orphaned_cursor IS NULL AND json_extract(payload, '$.id') = ? ORDER BY cursor DESC LIMIT 1`, id)[0];
+    if (!row) return emptyAlphaToken(id, status.head ? "token_not_in_retained_catalog" : status.reason ?? "pending_collection");
+    const now = Date.now();
+    const launch = JSON.parse(row.payload);
+    const metadata = this.metadata(launch.id, launch.evidenceId);
+    const metadataIsStale = metadata != null && now - metadata.blockAt > metadataMaxAge;
+    const records = launch.pool ? this.rows(`SELECT observed_at, payload FROM alpha_activity_evidence
+      WHERE json_extract(payload, '$.raw.log.topics[1]') = ? AND block >= ?
+      ORDER BY block DESC, evidence_id DESC LIMIT 100`, launch.pool.id, launch.block) : [];
+    const swaps = records.flatMap(record => {
+      const { action, raw } = JSON.parse(record.payload);
+      return action ? [{ ...action, receivedAt: record.observed_at, logIndex: quantity(raw.log.logIndex) }] : [];
+    }).sort((a, b) => a.block - b.block || a.logIndex - b.logIndex);
+    const market = tokenMarket(launch, JSON.parse(row.raw), metadata, swaps, now);
+    const activity = this.activity();
+    const flow = activity.rows.find(item => item.token === id);
+    const coverage = this.launchCoverage(status);
+    const reason = status.reason ?? (now - status.checkedAt > 3 * schedule ? "collection_overdue" : "limited_protocol_coverage");
+    return { ...emptyAlphaToken(id), state: "partial", reason, launch, coverage, market, evidenceCursor: row.cursor,
+      metadata: metadata ? { ...metadata, isStale: metadataIsStale } : null, context: launchContext(launch),
+      swaps: swaps.slice(-12).reverse(),
+      flow: flow ? { fromAt: activity.fromAt, throughAt: activity.throughAt, observedAt: activity.observedAt,
+        status: activity.status, complete: activity.complete, reason: activity.reason, rank: flow.rank,
+        unrankedReason: flow.unrankedReason, buys: flow.buys, sells: flow.sells, excluded: flow.excluded,
+        buyWei: flow.buyWei, sellWei: flow.sellWei, netWei: flow.netWei } : null,
+      revision: ["alpha-v1", row.cursor, coverage.throughBlock, coverage.fromBlock, reason, metadata?.observedAt,
+        metadataIsStale, activity.observedAt, activity.status, activity.reason, market.priceState].join(":") };
   }
 
   events({ after = 0, limit = 25 }) {
@@ -338,6 +433,7 @@ export class AlphaCollector {
     if (pathname === "/launches") return Response.json(this.launches(await request.json()));
     if (pathname === "/events") return Response.json(this.events(await request.json()));
     if (pathname === "/activity") return Response.json(this.activity());
+    if (pathname === "/token") return Response.json(this.token(await request.json()));
     return new Response(null, { status: 404 });
   }
 }
