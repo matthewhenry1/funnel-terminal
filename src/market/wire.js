@@ -5,6 +5,7 @@ import { additionalPublishers } from "./wire-sources.js";
 const maxItems = 30;
 const hnApi = "https://hacker-news.firebaseio.com/v0";
 const hnRetention = 6 * 60 * 60_000;
+const userAgent = "Funnel Terminal research (+https://terminal.matthewhenry.dev)";
 const globalVoicesLicense = { name: "CC BY 3.0", url: "https://creativecommons.org/licenses/by/3.0/" };
 const fields = new Map([
   ["published", "pubDate"], ["updated", "updated"], ["a10:updated", "updated"], ["title", "title"], ["link", "link"], ["description", "description"],
@@ -238,7 +239,7 @@ async function queryPublisher(publisher) {
     const response = await fetch(feed, {
       headers: {
         Accept: "application/atom+xml, application/rss+xml, application/xml, text/xml",
-        "User-Agent": "Funnel Terminal research (+https://terminal.matthewhenry.dev)",
+        "User-Agent": userAgent,
       },
       signal: AbortSignal.timeout(5000),
     });
@@ -298,13 +299,15 @@ function retryAfter(response, now) {
 async function verifyRegionalStories(items, previous, now) {
   const known = new Map((previous?.items ?? []).map(item => [item.id, item]));
   const recent = items.slice(0, 4);
-  const checks = await Promise.all(recent.map(async item => {
+  const checks = await Promise.allSettled(recent.map(async item => {
     const prior = known.get(item.id);
     if (prior?.title === item.title && prior.sourceUrl === item.sourceUrl && now - prior.verifiedAt < 6 * 60 * 60_000) {
       return { ...item, author: prior.author, license: prior.license, attributionNote: prior.attributionNote,
         verifiedAt: prior.verifiedAt };
     }
-    const response = await fetch(item.sourceUrl, { redirect: "error", signal: AbortSignal.timeout(5000) });
+    const response = await fetch(item.sourceUrl, {
+      headers: { Accept: "text/html", "User-Agent": userAgent }, redirect: "error", signal: AbortSignal.timeout(8000),
+    });
     const html = await readFeed(response, "utf-8", 512 * 1024);
     const raw = /<script\s+type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/i.exec(html)?.[1];
     const article = raw && JSON.parse(raw);
@@ -313,7 +316,7 @@ async function verifyRegionalStories(items, previous, now) {
     if (!authors.length || authors.some(author => {
       const profile = URL.parse(author?.url ?? "");
       return profile?.origin !== "https://www.rferl.org" || !/^\/author\//.test(profile.pathname) ||
-        !/^(?:RFE\/RL(?:'s [a-z -]+ Service)?|Rikard Jozwiak)$/i.test(author.name ?? "");
+        !/^(?:RFE\/RL(?:['’]s [a-z -]+ Service)?|Rikard Jozwiak)$/i.test(author.name ?? "");
     })) return null;
     const hasOutsideCredit = /\b(?:with (?:additional )?reporting (?:by|from)|reprinted (?:with|from)|originally published by|copyright (?:Reuters|Associated Press|AFP))\b/i
       .test(plainText(html));
@@ -321,8 +324,12 @@ async function verifyRegionalStories(items, previous, now) {
     return { ...item, author: authors.map(author => author.name).join(", "), verifiedAt: now,
       license: { name: "RFE/RL reuse terms", url: "https://about.rferl.org/use-our-content/" },
       attributionNote: "RFE/RL original reporting. Publisher terms prohibit reuse for AI training." };
-  }).map(check => check.catch(() => null)));
-  return checks.filter(Boolean);
+  }));
+  if (checks.length && checks.every(check => check.status === "rejected")) {
+    const failure = checks[0].reason;
+    throw new Error("RFE/RL article verification failed: " + (failure instanceof Error ? failure.message : "request failed"));
+  }
+  return checks.flatMap(check => check.status === "fulfilled" && check.value ? [check.value] : []);
 }
 
 async function pollFeed(publisher, feed, previous, now) {
@@ -333,7 +340,7 @@ async function pollFeed(publisher, feed, previous, now) {
     const response = await fetch(feed, {
       headers: {
         Accept: publisher.parse ? "application/json, text/html" : "application/rss+xml, application/atom+xml, application/xml, text/xml",
-        "User-Agent": "Funnel Terminal research (+https://terminal.matthewhenry.dev)",
+        "User-Agent": userAgent,
         ...(previous?.etag && !publisher.verifyOwnership && { "If-None-Match": previous.etag }),
         ...(previous?.lastModified && !publisher.verifyOwnership && { "If-Modified-Since": previous.lastModified }),
       },
@@ -350,7 +357,9 @@ async function pollFeed(publisher, feed, previous, now) {
     const items = orderedItems(approved).map(item => ({ ...item, retrievedAt: known.get(item.id) ?? now }));
     return { items, successAt: now, failures: 0, nextPoll: now + cadence,
       etag: response.headers.get("ETag"), lastModified: response.headers.get("Last-Modified") };
-  } catch {
+  } catch (error) {
+    console.warn("Wire publisher refresh unavailable", publisher.id, new URL(feed).hostname,
+      error instanceof Error ? error.message : "request failed");
     const failures = (previous?.failures ?? 0) + 1;
     const backoff = Math.min(2 * 60 * 60_000, cadence * 2 ** Math.min(failures - 1, 7));
     return { ...previous, items: previous?.items ?? [], failures, nextPoll: Math.max(now + backoff, retryAt) };

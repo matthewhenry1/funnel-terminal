@@ -131,7 +131,7 @@ export const additionalPublishers = [
     id: "treasury", name: "U.S. Treasury", origin: "https://www.treasurydirect.gov", category: "Markets",
     feeds: ["auctioned?format=json&type=Note&days=45", "auctioned?format=json&type=Bond&days=45",
       "announced?format=json&type=Note&days=15", "announced?format=json&type=Bond&days=15"]
-      .map(path => "https://www.treasurydirect.gov/TA_WS/securities/" + path),
+      .map(path => "https://treasurydirect.gov/TA_WS/securities/" + path),
     interval: 20, limit: 8, parse: parseAuctions,
   },
   {
@@ -160,7 +160,8 @@ export const additionalPublishers = [
   },
   {
     id: "rfe", name: "Radio Free Europe/Radio Liberty", origin: "https://www.rferl.org", category: "Geopolitics",
-    feeds: ["https://www.rferl.org/api/zkvtmvl-vomx-tpejqgmt", "https://www.rferl.org/api/zrqtmol-vomx-tpeoukmo"],
+    feeds: ["https://www.rferl.org/api/zbqiml-vomx-tpeqkmy", "https://www.rferl.org/api/zkvtmvl-vomx-tpejqgmt",
+      "https://www.rferl.org/api/zrqtmol-vomx-tpeoukmo"],
     path: /^\/a\/[a-z0-9-]+\/\d+\.html$/i, interval: 15, limit: 6, headlinesOnly: true, verifyOwnership: true,
     rights: (entry, link) => URL.parse(entry.guid ?? "")?.href === link.href &&
       !entry.hasSourceUrl && !entry.source ? { itemId: link.pathname.split("/").at(-1).replace(/\.html$/, "") } : null,
