@@ -177,7 +177,14 @@ export default {
     if (!["GET", "HEAD"].includes(request.method)) {
       return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
     }
-    if (pathname === "/") return env.ASSETS.fetch(request);
+    if (pathname === "/") {
+      return env.ASSETS.fetch(request).then(asset => {
+        const headers = new Headers(asset.headers);
+        headers.set("Cache-Control", "no-store");
+        headers.set("Cloudflare-CDN-Cache-Control", "no-store");
+        return new Response(asset.body, { status: asset.status, headers });
+      });
+    }
 
     if (["/api/market-data", "/api/history", "/api/company-news", "/api/news-discovery", "/api/company-valuations"].includes(pathname)) {
       const result = pathname === "/api/history"

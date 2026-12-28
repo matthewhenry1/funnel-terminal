@@ -11,6 +11,20 @@
         const theme = localStorage.getItem("market-theme");
         if (theme === "dark" || theme === "light") document.documentElement.dataset.theme = theme;
       } catch {}
+      // During rollout, the HTML and its hashed entry assets can reach an edge at different times.
+      window.addEventListener("error", event => {
+        const element = event.target;
+        if (!(element instanceof HTMLScriptElement && element.type === "module") &&
+            !(element instanceof HTMLLinkElement && element.rel === "stylesheet")) return;
+        const url = new URL(element.src || element.href);
+        if (url.origin !== location.origin || !url.pathname.startsWith("/assets/")) return;
+        try {
+          const key = "terminal-asset-retry";
+          if (Date.now() - Number(sessionStorage.getItem(key)) < 60000) return;
+          sessionStorage.setItem(key, String(Date.now()));
+          setTimeout(() => location.reload(), 800);
+        } catch {}
+      }, true);
     </script>
     <link rel="icon" type="image/svg+xml" href="/marks/tomahawk-refined-black.svg" />
     <link rel="icon" type="image/svg+xml" href="/marks/tomahawk-refined-white.svg" media="(prefers-color-scheme: dark)" />

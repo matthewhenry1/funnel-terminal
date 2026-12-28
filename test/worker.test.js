@@ -6,7 +6,7 @@ import { queryOverview } from "../src/overview/fixtures.js";
 
 function request(path, method = "GET", context) {
   return worker.fetch(new Request("https://example.test" + path, { method }), {
-    ASSETS: { fetch: (request) => new Response(request.method === "HEAD" ? null : "<title>Terminal</title>") },
+    ASSETS: { fetch: async (request) => new Response(request.method === "HEAD" ? null : "<title>Terminal</title>") },
   }, context);
 }
 
@@ -21,8 +21,13 @@ test("unknown routes and writes are rejected", () => {
 });
 
 test("root serves the Overview asset", async () => {
-  assert.match(await request("/").text(), /Terminal/);
-  assert.equal(request("/", "HEAD").body, null);
+  const root = await request("/");
+  assert.match(await root.text(), /Terminal/);
+  for (const response of [root, await request("/", "HEAD")]) {
+    assert.equal(response.headers.get("Cache-Control"), "no-store");
+    assert.equal(response.headers.get("Cloudflare-CDN-Cache-Control"), "no-store");
+  }
+  assert.equal((await request("/", "HEAD")).body, null);
 });
 
 test("company valuations keep issuer disclosures and dated fund marks distinct", async t => {
