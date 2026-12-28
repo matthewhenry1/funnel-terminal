@@ -10,6 +10,7 @@ import { handleMcpRequest } from "./mcp/server.js";
 import { queryCompanyValuationHistory, queryCompanyValuations, queryFreshCompanyValuations } from "./market/company-valuations.js";
 import { collectHistory, equityProvider, marketCollectorName, shouldRetainHistory } from "./events/market-collector.js";
 import { loadSpotCandles, spotCandleSeries, spotInterval, spotProvider } from "./market/spot-candles.js";
+import { listedInterval, listedIntervals, listedPilotIds, listedSeriesId } from "./market/listed-history.js";
 export { MarketCollector } from "./events/market-collector.js";
 export { NewsDiscoveryLog } from "./events/news-discovery-log.js";
 export { FilingLog } from "./events/filing-log.js";
@@ -35,6 +36,22 @@ function registerIngestion(context, env, request) {
   }).catch(() => {}));
 }
 
+function listedHistoryRequest(env, id, range, interval, { collect = false, asOf } = {}) {
+  const query = new URLSearchParams({ id, range, interval });
+  if (collect) query.set("collect", "1");
+  if (asOf !== undefined) query.set("asOf", String(asOf));
+  return collector(env, "listed-history:" + listedSeriesId(id, interval), "listed-history?" + query);
+}
+
+async function collectPilotHistory(env) {
+  if (!alpacaConfigured(env)) return;
+  const series = Object.entries(listedIntervals);
+  for (const [range, interval] of series) {
+    const results = await Promise.all(listedPilotIds.map(id => listedHistoryRequest(env, id, range, interval, { collect: true })));
+    if (results.some(response => !response.ok)) throw new Error("A listed history collector failed.");
+  }
+}
+
 async function collectRequestedData(env) {
   const response = await collector(env, "ingestion-requests", "ingestion-requests");
   if (!response.ok) return response;
@@ -42,6 +59,7 @@ async function collectRequestedData(env) {
   for (const { kind, id, range, interval } of requests) {
     try {
       if (kind === "news") await alpacaWire(env, id);
+      else if (kind === "listed") await listedHistoryRequest(env, id, range, interval, { collect: true });
       else {
         const url = new URL("https://terminal.internal/api/history");
         url.search = new URLSearchParams({ id, range });
@@ -109,7 +127,7 @@ async function marketData(request, context, env, readOnly = false) {
 async function marketSnapshot(request, context, env, readOnly) {
   if (env?.MARKET_COLLECTOR) {
     const [response, filings] = await Promise.all([
-      collector(env, marketCollectorName(env), readOnly ? "market?peek=1" : "market"),
+      collector(env, marketCollectorName(env), "market?peek=1"),
       env.FILING_LOG ? filingLog(env, "read", { mode: "snapshot", limit: 100 }).then(snapshot => filingWire(snapshot, {
         materialOnly: true,
       })).catch(() => null) : null,
@@ -163,6 +181,21 @@ async function marketHistory(request, context, params, env, readOnly = false) {
   }
 
   const requested = params.get("interval");
+  const asOfParam = params.get("asOf");
+  const asOf = asOfParam === null ? undefined : Number(asOfParam);
+  if (asOf !== undefined && (!/^\d{1,16}$/.test(asOfParam) || !Number.isSafeInteger(asOf) || asOf > Date.now())) {
+    return Response.json({ error: "asOf must be a past or current Unix millisecond timestamp" }, { status: 400 });
+  }
+  const resolution = providerEquity === "alpaca" && listedInterval(range, requested);
+  if (env.MARKET_COLLECTOR && resolution) {
+    if (asOf === undefined && !listedPilotIds.includes(id)) {
+      registerIngestion(context, env, { kind: "listed", id, range: "1M", interval: resolution });
+    }
+    return listedHistoryRequest(env, id, range, resolution, { asOf });
+  }
+  if (asOf !== undefined) {
+    return Response.json({ ...await unavailableHistory(id, range).json(), emptyReason: "as_of_not_supported" });
+  }
   if (readOnly && (providerEquity || providerSpot || !requested)) {
     registerIngestion(context, env, { kind: "history", id, range, interval: requested });
   }
@@ -322,6 +355,7 @@ export default {
         collector(env, "macro-releases-v2", "macro-releases?collect=1"),
         collector(env, "company-valuations", "company-valuations?collect=1"),
         collector(env, "tendies-trades", "tendies-candles?collect=1"),
+        collectPilotHistory(env),
         collectRequestedData(env),
       ]),
     ]);
@@ -346,16 +380,16 @@ function serve(request, env = {}, context) {
         if (!response.ok) return { simulated: false, quotes: [], wire: emptyWire() };
         return response.json();
       },
-      marketHistory: async (id, range) => (await marketHistory(request, context,
-        new URLSearchParams({ id, range }), env, true)).json(),
+      marketHistory: async (id, range, asOf) => (await marketHistory(request, context,
+        new URLSearchParams({ id, range, ...(asOf !== undefined && { asOf }) }), env, true)).json(),
       companyValuations: async id => (await companyValuations(request, context, id, env, true)).json(),
       equityProviderEnabled: Boolean(equityProvider(env)),
       alpacaConfigured: alpacaConfigured(env),
       alpacaNewsEnabled: alpacaNewsEnabled(env),
       candleFeedConnected: id => Boolean(equityProvider(env, id) || spotProvider(env, id) || (id === tendies.id && env.MARKET_COLLECTOR)),
-      equityCandles: (id, range, interval) => {
+      equityCandles: (id, range, interval, asOf) => {
         if (!["1m", "5m", "30m", "1h", "1d", "1mo"].includes(interval)) return {};
-        return marketHistory(request, context, new URLSearchParams({ id, range, interval }), env, true)
+        return marketHistory(request, context, new URLSearchParams({ id, range, interval, ...(asOf !== undefined && { asOf }) }), env, true)
           .then(response => response.json()).catch(() => ({}));
       },
       articleDiscovery: env.NEWS_DISCOVERY ? () => articleDiscovery(env) : undefined,

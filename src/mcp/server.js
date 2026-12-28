@@ -82,12 +82,13 @@ function buildServer(services, era) {
   register("get_quotes", "Latest observations with sources and timestamps. Listed-stock change uses completed regular sessions when available. Fallback moves are labeled separately.",
     z.strictObject({ ids: schemas.instrumentIds }), z.strictObject({ quotes: z.array(schemas.quote) }),
     ({ ids }) => query.quotes(ids));
-  register("get_history", "Timestamped daily, oracle or swap observations with actual coverage. ALL is bounded by the source and can be partial.",
-    z.strictObject({ id: schemas.instrumentId, range: schemas.historyRange }), schemas.history,
-    ({ id, range }) => query.history(id, range));
+  const asOfInput = schemas.time.refine(value => value <= Date.now(), "asOf cannot be in the future").optional();
+  register("get_history", "Timestamped daily, oracle, swap or candle-derived observations with actual coverage. Pass asOf for retained listed history.",
+    z.strictObject({ id: schemas.instrumentId, range: schemas.historyRange, asOf: asOfInput }), schemas.history,
+    ({ id, range, asOf }) => query.history(id, range, asOf));
   register("get_candles", "Return source-backed OHLCV bars where available. Use get_history for sampled observations.",
     z.strictObject({ id: schemas.instrumentId, range: schemas.historyRange,
-      interval: z.string().trim().min(1).max(16).optional() }), schemas.candles, query.candles);
+      interval: z.string().trim().min(1).max(16).optional(), asOf: asOfInput }), schemas.candles, query.candles);
   register("get_movers", "Rank tracked gainers and losers only within matching comparison windows and units. Results explain exclusions.",
     z.strictObject({ trackedIds: schemas.instrumentIds.optional(), limit: schemas.limit.optional() }),
     schemas.movers, query.movers);

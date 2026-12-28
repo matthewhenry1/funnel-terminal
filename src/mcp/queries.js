@@ -234,14 +234,14 @@ export function createQueries(services) {
     },
     quotes: async (ids = catalogs.map(item => item.id)) => ({ quotes: await readQuotes(ids) }),
     wire: readWire,
-    history: async (id, range) => {
+    history: async (id, range, asOf) => {
       const instrument = instrumentFor(id);
       if (!instrument.connected) return {
         id, range, state: "unavailable", kind: null, unit: instrument.unit, source: null, points: [],
         coverage: { requestedFrom: null, requestedTo: Date.now(), observedFrom: null, observedTo: null },
         emptyReason: "source_not_connected",
       };
-      const series = await services.marketHistory(id, range);
+      const series = await services.marketHistory(id, range, asOf);
       const permitted = series.state === "unavailable" ||
         (series.kind === "candles" && permittedBars(id, series.source)) || (
         id === tendies.id ? series.source === tendiesPoolSource && series.kind === "swap" :
@@ -256,24 +256,27 @@ export function createQueries(services) {
         emptyReason: "source_not_available_for_programmatic_delivery",
       };
       const { id: resultId, range: resultRange, kind, state, unit, source, sourceUrl,
-        points, retainedAt, emptyReason, coverage, license } = series;
-      return { id: resultId, range: resultRange, kind, state, unit, source, sourceUrl, points, retainedAt, emptyReason, coverage, license };
+        points, retainedAt, emptyReason, coverage, license, seriesId, session, volumeUnit } = series;
+      return { id: resultId, range: resultRange, kind, state, unit, source, sourceUrl, points, retainedAt, emptyReason, coverage, license,
+        seriesId, session, volumeUnit };
     },
-    candles: async ({ id, range, interval }) => {
+    candles: async ({ id, range, interval, asOf }) => {
       const instrument = instrumentFor(id);
       const connected = services.candleFeedConnected?.(id) ??
         ((instrument.group === "equity" && services.equityProviderEnabled) ||
           (services.alpacaConfigured && alpacaEquityIds.includes(id)));
       if (connected) {
-        const series = interval ? await services.equityCandles(id, range, interval) :
-          await services.marketHistory(id, range);
+        const series = interval ? await services.equityCandles(id, range, interval, asOf) :
+          await services.marketHistory(id, range, asOf);
         if (permittedBars(id, series.source)) {
-          const { state, adjustedForSplits, source, sourceUrl, unit, coverage, candles, retainedAt } = series;
-          return { id, range, interval: series.interval, state, adjustedForSplits, source, sourceUrl, unit, coverage, candles, ...(retainedAt && { retainedAt }) };
+          const { state, adjustedForSplits, source, sourceUrl, unit, coverage, candles, retainedAt,
+            emptyReason, seriesId, session, volumeUnit } = series;
+          return { id, range, interval: series.interval, state, adjustedForSplits, source, sourceUrl, unit, coverage, candles,
+            retainedAt, emptyReason, seriesId, session, volumeUnit };
         }
       }
       return { id, range, interval: interval ?? null, state: "unavailable", candles: [],
-        reason: connected ? "ohlc_feed_unavailable" : "ohlc_feed_not_connected",
+        reason: asOf !== undefined ? "as_of_not_supported" : connected ? "ohlc_feed_unavailable" : "ohlc_feed_not_connected",
         historyTool: "get_history" };
     },
     movers: async ({ trackedIds = watchlist, limit = 5 }) => {

@@ -86,27 +86,37 @@ export const overview = z.strictObject({
   simulated: z.literal(false), asOf: epoch.nullable(), revision: z.string(),
   instruments: z.array(instrumentSchema), quotes: z.array(quote), wire, releases: releases.optional(),
 });
+const seriesMetadata = {
+  seriesId: z.string().optional(), session: z.enum(["regular", "provider-daily"]).optional(),
+  volumeUnit: z.literal("shares").optional(),
+};
 export const history = z.strictObject({
   id: z.string(), range: historyRange, kind: z.enum(["daily", "oracle", "swap", "candles"]).nullable(), state,
   unit: z.string().nullable(), source: z.string().nullable(), sourceUrl: z.string().optional(),
   points: z.array(point), retainedAt: epoch.optional(), emptyReason: z.string().optional(),
   license: z.strictObject({ name: z.string(), url: z.string() }).optional(),
+  ...seriesMetadata,
   coverage: z.strictObject({
     requestedFrom: epoch.nullable(), requestedTo: epoch,
     observedFrom: epoch.nullable(), observedTo: epoch.nullable(), samplingFrom: epoch.nullable().optional(),
+    expectedBars: count.optional(), missingBars: count.optional(), missingStarts: z.array(epoch).optional(),
+    lastAttemptAt: epoch.nullable().optional(), lastSuccessAt: epoch.nullable().optional(),
+    nextUpdateAt: epoch.nullable().optional(), oldestAsOf: epoch.nullable().optional(), asOf: epoch.optional(),
   }),
 });
 export const candles = z.union([
   z.strictObject({
     id: z.string(), range: historyRange, state: z.literal("unavailable"), interval: z.string().nullable(),
-    candles: z.tuple([]), reason: z.enum(["ohlc_feed_not_connected", "ohlc_feed_unavailable"]), historyTool: z.literal("get_history"),
+    candles: z.tuple([]), reason: z.enum(["ohlc_feed_not_connected", "ohlc_feed_unavailable", "as_of_not_supported"]), historyTool: z.literal("get_history"),
   }),
   z.strictObject({
     id: z.string(), range: historyRange, state, interval: z.string(),
     source: z.string(), sourceUrl: z.string(), unit: z.enum(["USD", "USDC", "WETH"]), adjustedForSplits: z.boolean(),
-    coverage: history.shape.coverage, retainedAt: epoch.optional(),
+    coverage: history.shape.coverage, retainedAt: epoch.optional(), emptyReason: z.string().optional(),
+    ...seriesMetadata,
     candles: z.array(z.strictObject({ at: epoch, open: z.number(), high: z.number(), low: z.number(),
-      close: z.number(), volume: z.number() })),
+      close: z.number(), volume: z.number(), closeAt: epoch.optional(), receivedAt: epoch.optional(),
+      complete: z.literal(true).optional(), backfill: z.boolean().optional() })),
   }),
 ]);
 export const movers = z.strictObject({

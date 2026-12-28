@@ -4,7 +4,8 @@ import { intradayComparison, sessionCloseComparison } from "./equity-comparison.
 import { completedEquitySessions, equitySessionCloseTime } from "./us-equity-sessions.js";
 
 export const alpacaSource = "Alpaca SIP (delayed)";
-const sourceUrl = "https://docs.alpaca.markets/us/reference/stockbars";
+export const alpacaBarsUrl = "https://docs.alpaca.markets/us/reference/stockbars";
+const sourceUrl = alpacaBarsUrl;
 export const alpacaEquityIds = instruments.filter(item => item.unit === "USD" &&
   (item.group === "equity" || item.tracksBenchmark)).map(item => item.id);
 const alpacaNewsPublishers = [
@@ -32,7 +33,8 @@ const alpacaNewsSourceUrl = "https://docs.alpaca.markets/us/reference/news-3";
 
 const day = 86_400_000;
 const minute = 60_000;
-const delay = 16 * minute;
+export const alpacaDelay = 16 * minute;
+const delay = alpacaDelay;
 const timezone = "America/New_York";
 const sessionDate = new Intl.DateTimeFormat("en-CA", { timeZone: timezone });
 const sessionClock = new Intl.DateTimeFormat("en-GB", { timeZone: timezone,
@@ -74,13 +76,13 @@ async function readAlpaca(path, params, env) {
   return response.json();
 }
 
-function easternTime(date, clock) {
+export function easternTime(date, clock) {
   const offset = utcOffset.formatToParts(Date.parse(date + "T17:00:00Z"))
     .find(part => part.type === "timeZoneName").value.slice(3);
   return Date.parse(date + "T" + clock + ":00" + offset);
 }
 
-function sessionCloseAt(date) {
+export function sessionCloseAt(date) {
   const close = equitySessionCloseTime(date);
   return close ? easternTime(date, close) : null;
 }
@@ -118,6 +120,16 @@ async function readBars(ids, timeframe, from, to, env) {
     }
   }
   return { byId, complete: false };
+}
+
+export function alpacaSessionDate(at) {
+  return sessionDate.format(at);
+}
+
+export async function readAlpacaSeries(id, interval, from, to, env) {
+  const [timeframe] = intervals[interval];
+  const { byId, complete } = await readBars([id], timeframe, from, to, env);
+  return { bars: [...byId.get(id).values()], complete };
 }
 
 export async function queryAlpacaQuotes(env, now = Date.now()) {

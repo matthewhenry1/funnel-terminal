@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { DatabaseSync } from "node:sqlite";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import worker from "../src/index.js";
 import { MarketCollector } from "../src/events/market-collector.js";
@@ -14,16 +15,41 @@ const env = {
 const local = "http://127.0.0.1:5173";
 const hosted = "https://terminal.example";
 
+function testStorage(database) {
+  const values = new Map();
+  return {
+    get: async key => Array.isArray(key) ? new Map(key.filter(id => values.has(id)).map(id => [id, values.get(id)])) : values.get(key),
+    put: async (key, value) => typeof key === "string" ? values.set(key, value) :
+      Object.entries(key).forEach(([id, saved]) => values.set(id, saved)),
+    list: async ({ prefix }) => new Map([...values].filter(([key]) => key.startsWith(prefix))),
+    sql: { exec(statement, ...args) {
+      const query = database.prepare(statement);
+      if (query.columns().length) return { toArray: () => query.all(...args) };
+      query.run(...args);
+      return { toArray: () => [] };
+    } },
+    transactionSync(callback) {
+      database.exec("BEGIN");
+      try {
+        const result = callback();
+        database.exec("COMMIT");
+        return result;
+      } catch (error) {
+        database.exec("ROLLBACK");
+        throw error;
+      }
+    },
+  };
+}
+
 test("configured Alpaca data matches across local, hosted browser, and MCP reads", async t => {
   t.mock.method(Date, "now", () => now);
   const instances = new Map();
   const bindings = { ...env, MARKET_COLLECTOR: { getByName(name) {
     if (!instances.has(name)) {
-      const values = new Map();
-      const storage = {
-        get: async key => Array.isArray(key) ? new Map(key.flatMap(id => values.has(id) ? [[id, values.get(id)]] : [])) : values.get(key),
-        put: async (key, value) => values.set(key, value),
-      };
+      const database = new DatabaseSync(":memory:");
+      t.after(() => database.close());
+      const storage = testStorage(database);
       instances.set(name, new MarketCollector({ storage, waitUntil: promise => void promise }, bindings));
     }
     return { fetch: url => instances.get(name).fetch(new Request(url)) };
@@ -65,6 +91,12 @@ test("configured Alpaca data matches across local, hosted browser, and MCP reads
   });
 
   const request = path => worker.fetch(new Request(local + path), bindings);
+  const coldHistory = await (await request("/api/history?id=SPY&range=1D")).json();
+  assert.equal(coldHistory.emptyReason, "pending_collection");
+  assert.equal(upstream, 0);
+  const collect = (name, path) => bindings.MARKET_COLLECTOR.getByName(name).fetch("https://collector/" + path);
+  await collect("listed-history:SPY:sip:USD:5m:regular:split", "listed-history?id=SPY&range=1D&interval=5m&collect=1");
+  await collect("market:alpaca", "market?collect=1");
   const history = await request("/api/history?id=SPY&range=1D");
   assert.equal(history.headers.get("Cache-Control"), "private, no-store");
   const browser = await history.json();
@@ -105,8 +137,17 @@ test("configured Alpaca data matches across local, hosted browser, and MCP reads
   assert.ok(Math.abs(quote.change - 4) < 1e-8);
   assert.ok(Math.abs(quote.intradayChange.value - (107 / 104 - 1) * 100) < 1e-8);
   const cold = await call("get_candles", { id: "TSLA", range: "1D" });
-  assert.equal(cold.reason, "ohlc_feed_unavailable");
+  assert.equal(cold.emptyReason, "pending_collection");
   assert.equal(upstream, fetchedBeforeMcp);
+
+  for (const id of ["SPY", "AAPL"]) {
+    const before = upstream;
+    const results = await Promise.all(Array.from({ length: 1000 }, (_, i) => i % 2
+      ? call("get_candles", { id, range: "1D" }).then(data => data.candles)
+      : request("/api/history?id=" + id + "&range=1D").then(response => response.json()).then(data => data.candles)));
+    assert.ok(results.every(result => result.length === (id === "SPY" ? 2 : 0)));
+    assert.equal(upstream, before);
+  }
 });
 
 test("an incomplete Alpaca key pair falls back without contacting Alpaca", async t => {
@@ -116,4 +157,63 @@ test("an incomplete Alpaca key pair falls back without contacting Alpaca", async
   });
   const response = await worker.fetch(new Request(hosted + "/api/history?id=NVDA&range=1D"), { ...env, ALPACA_API_SECRET_KEY: undefined });
   assert.notEqual((await response.json()).source, alpacaSource);
+});
+
+test("stored bars retain corrections, enforce session hours and survive a collector restart", async t => {
+  const { ListedHistory } = await import("../src/events/listed-history.js");
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  const storage = testStorage(db);
+  let clock = Date.parse("2026-12-24T18:17:00Z");
+  const initial = clock;
+  t.mock.method(Date, "now", () => clock);
+  let revision = 100;
+  let failure = 0;
+  const starts = [];
+  t.mock.method(globalThis, "fetch", async input => {
+    const url = new URL(input);
+    starts.push(Date.parse(url.searchParams.get("start")));
+    if (failure === 408) throw new DOMException("fixture timeout", "TimeoutError");
+    if (failure) return new Response(null, { status: failure });
+    const prices = [
+      ["2026-12-24T14:00:00Z", 110], ["2026-12-24T14:30:00Z", revision],
+      ["2026-12-24T17:55:00Z", 99], ["2026-12-24T18:00:00Z", 120],
+      ["2026-12-25T14:30:00Z", 130],
+    ];
+    return Response.json({ bars: { NVDA: prices.map(([t, c]) => ({ t, o: c, h: c + 1, l: c - 1, c, v: 40 })) } });
+  });
+  let collector = new ListedHistory(storage, env);
+  await Promise.all([collector.collect("NVDA", "5m"), collector.collect("NVDA", "5m")]);
+  assert.equal(starts.length, 1);
+  const first = collector.read("NVDA", "1D", "5m");
+  assert.equal(first.coverage.expectedBars, 42);
+  assert.equal(first.coverage.missingBars, 40);
+  assert.equal(first.candles.length, 2);
+  assert.equal(first.candles.at(-1).closeAt, Date.parse("2026-12-24T18:00:00Z"));
+  assert.equal(first.candles[0].receivedAt, initial);
+  assert.equal(first.emptyReason, "missing_bars");
+
+  clock = Date.parse("2026-12-28T14:55:00Z");
+  revision = 105;
+  collector = new ListedHistory(storage, env);
+  await collector.collect("NVDA", "5m");
+  const current = collector.read("NVDA", "1W", "5m");
+  assert.equal(current.candles[0].close, 105);
+  assert.equal(current.candles[0].receivedAt, clock);
+  assert.equal(current.candles[1].receivedAt, initial);
+  assert.deepEqual(collector.read("NVDA", "1D", "5m", initial).candles, first.candles);
+  assert.equal(collector.read("NVDA", "1D", "5m", initial - 1).emptyReason, "as_of_outside_retention");
+
+  clock += 4 * 60_000;
+  failure = 429;
+  await collector.collect("NVDA", "5m");
+  assert.ok(starts.at(-1) > starts[0]);
+  const limited = collector.read("NVDA", "1W", "5m");
+  assert.equal(limited.emptyReason, "rate_limited");
+  assert.deepEqual(limited.candles, current.candles);
+  assert.equal(limited.coverage.nextUpdateAt, clock + 5 * 60_000);
+  clock = limited.coverage.nextUpdateAt + 1;
+  failure = 408;
+  await collector.collect("NVDA", "5m");
+  assert.equal(collector.read("NVDA", "1W", "5m").emptyReason, "provider_timeout");
 });

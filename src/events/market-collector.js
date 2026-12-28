@@ -8,6 +8,8 @@ import { queryMarketHistory } from "../market/history.js";
 import { dailyMacroIds, liveSources } from "../market/instruments.js";
 import { loadSpotCandles, spotInterval, spotProvider } from "../market/spot-candles.js";
 import { TendiesCandles } from "./tendies-candles.js";
+import { ListedHistory } from "./listed-history.js";
+import { listedInterval } from "../market/listed-history.js";
 
 export function equityProvider(env, id) {
   if (alpacaConfigured(env) && (!id || alpacaEquityIds.includes(id))) return "alpaca";
@@ -163,6 +165,12 @@ export class MarketCollector {
   }
 
   async ingestionRequests(request) {
+    const operation = (this.ingestionTail ?? Promise.resolve()).then(() => this.updateIngestionRequests(request));
+    this.ingestionTail = operation.catch(() => {});
+    return operation;
+  }
+
+  async updateIngestionRequests(request) {
     const storage = this.state.storage;
     const now = Date.now();
     if (request.method === "POST") {
@@ -195,6 +203,18 @@ export class MarketCollector {
     const scheduled = searchParams.has("collect");
     const env = this.env;
     if (pathname === "/ingestion-requests") return this.ingestionRequests(request);
+    if (pathname === "/listed-history") {
+      if (equityProvider(env, id) !== "alpaca" || !interval || !listedInterval(range, interval)) {
+        return new Response(null, { status: 404 });
+      }
+      this.listed ??= new ListedHistory(this.state.storage, env);
+      if (scheduled) {
+        await this.listed.collect(id, interval);
+        return new Response(null, { status: 204 });
+      }
+      const asOf = searchParams.has("asOf") ? Number(searchParams.get("asOf")) : undefined;
+      return Response.json(this.listed.read(id, range, interval, asOf));
+    }
     if (pathname === "/tendies-candles") {
       this.tendies ??= new TendiesCandles(this.state);
       if (scheduled) {
@@ -206,7 +226,6 @@ export class MarketCollector {
       return series ? Response.json(series) : new Response(null, { status: 400 });
     }
     if (pathname === "/spot-bars") return this.spot(id, interval, searchParams.has("peek"));
-    const refreshMarketOnRead = market && Boolean(env?.MARKET_COLLECTOR);
     if (pathname === "/wire") return Response.json(await this.wire(scheduled));
     const news = pathname === "/alpaca-news";
     if (news && (!alpacaNewsEnabled(env) || !alpacaEquityIds.includes(id))) {
@@ -225,10 +244,10 @@ export class MarketCollector {
           return fallback;
         };
         const data = await queryMarketData(this.env.MASSIVE_API_KEY,
-          () => read("official-wire", "wire" + (refreshMarketOnRead && !previous && !scheduled ? "?collect=1" : ""), previous?.wire ?? { source: "Publisher feeds", state: "unavailable", items: [] }),
+          () => read("official-wire", "wire", previous?.wire ?? { source: "Publisher feeds", state: "unavailable", items: [] }),
           async () => {
             const [macro, releases] = await Promise.all([
-              read("macro-quotes-v2", "macro-quotes" + (refreshMarketOnRead && !previous && !scheduled ? "?collect=1" : ""), { quotes: previous?.quotes.filter(item => dailyMacroIds.includes(item.id)) ?? [] }),
+              read("macro-quotes-v2", "macro-quotes", { quotes: previous?.quotes.filter(item => dailyMacroIds.includes(item.id)) ?? [] }),
               read("macro-releases-v2", "macro-releases", previous?.releases),
             ]);
             return { ...macro, releases };
@@ -267,7 +286,7 @@ export class MarketCollector {
     const saved = await this.record;
     const readOnly = searchParams.has("peek");
     if (readOnly && !saved) return new Response(null, { status: 404 });
-    const refreshOnRead = !readOnly && (history || news || refreshMarketOnRead);
+    const refreshOnRead = !readOnly && (history || news);
     if (!refreshOnRead && !scheduled && !saved) return new Response(null, { status: 503 });
     const due = (refreshOnRead || scheduled) && (!saved || saved.expiresAt <= Date.now());
     if (due && Date.now() >= this.retryAt) {

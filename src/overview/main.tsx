@@ -236,11 +236,13 @@ type History = {
   sourceUrl?: string;
   license?: { name: string; url: string };
   retainedAt?: number;
-  emptyReason?: "feed" | "range";
+  emptyReason?: string;
+  session?: "regular" | "provider-daily";
   points: Quote["points"];
   coverage: {
     requestedFrom: number | null; requestedTo: number;
     observedFrom: number | null; observedTo: number | null; samplingFrom?: number;
+    missingBars?: number; lastSuccessAt?: number | null; nextUpdateAt?: number | null;
   };
 };
 
@@ -448,11 +450,19 @@ function Chart({ quote, showListedHistory, initialRange }: {
   const partialMessage = preview ? "Recent preview" :
     current?.retainedAt || (refreshFailed && points.length && range) ? "Last-known history" :
       refreshing && current?.points.length ? "Saved history" :
+        current?.emptyReason === "pending_collection" ? "Waiting for scheduled history" :
+          current?.emptyReason === "no_completed_bars" ? "No completed bars" :
+            current?.coverage.missingBars && current.emptyReason === "missing_bars" ?
+              `${current.coverage.missingBars} missing bars` :
         current?.points.length === 1 ? "1 observation in this range" :
           current?.state === "partial" ? "Partial history" : null;
   const canRetry = !refreshing && (unavailable || refreshFailed);
   const basis = current?.kind === "candles" ?
-    (isAlpacaHistory(current.source) ? "Split-adjusted consolidated trades, delayed at least 15 minutes. Intraday bars may include extended hours." :
+    (isAlpacaHistory(current.source) ? current.session === "regular"
+      ? "Regular-session consolidated bars, split-adjusted and delayed."
+      : current.session === "provider-daily"
+        ? "Alpaca daily consolidated bars, split-adjusted and available after the delayed session close."
+        : "Split-adjusted consolidated trades, delayed at least 15 minutes. Intraday bars may include extended hours." :
       current.source === "Massive" ? "Split-adjusted trade bars. May include extended-hours trading." :
         isTendies ? "Trades in the Uniswap pool, in WETH per TENDIES. Only finalized blocks are included." :
           "Completed spot trade bars · " + chartUnit) :
