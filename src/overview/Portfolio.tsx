@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import bs58 from "bs58";
-import { AssetMark } from "./AssetMark.js";
+import { AssetMark, assetName } from "./AssetMark.js";
 import type { queryPortfolio } from "../onchain/portfolio.js";
 import { useBrowserWallet } from "./WalletPicker.js";
 import type { WalletConnection } from "./WalletPicker.js";
@@ -12,7 +12,6 @@ type Balance = Snapshot["balances"][number] & { lastKnown?: boolean };
 type Reading = { snapshot: (Omit<Snapshot, "balances"> & { balances: Balance[] }) | null; failed: boolean };
 
 const networkNames = { ethereum: "Ethereum", solana: "Solana" };
-const assetNames = { ETH: "Ether", SOL: "Solana", USDC: "USD Coin" };
 const numbers = new Intl.NumberFormat();
 const observationTime = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", timeZoneName: "short" });
@@ -46,7 +45,7 @@ function BalanceTable({ balances, sharedObservation }: { balances: Balance[]; sh
       const age = observation?.observedAt ? observationTime.format(observation.observedAt) : null;
       return <tr key={symbol}>
         <th scope="row"><span className="portfolio-asset"><AssetMark id={symbol}/>
-          <span><strong>{symbol}</strong><small>{assetNames[symbol as keyof typeof assetNames]}</small></span>
+          <span><strong>{symbol}</strong><small>{assetName(symbol)}</small></span>
         </span></th>
         <td>{amount ? amount.exact !== amount.visible ?
           <details className="portfolio-precision"><summary aria-label={`Exact ${symbol} balance`}>{amount.visible} {symbol}</summary>
@@ -153,19 +152,27 @@ export function Portfolio() {
   return <main className="workspace portfolio-workspace" aria-label="Portfolio">
     {connection?.networkReady && network && account ?
       <ConnectedPortfolio key={`${network}:${account}`} network={network} account={account} wallet={connection.wallet.name}/> :
-      <div className="portfolio-empty">
+      <section className="portfolio-balances portfolio-empty" aria-labelledby="portfolio-start-title">
+        <h1 id="portfolio-start-title">Wallet balances</h1>
         {wrongNetwork ? <>
           <p>Switch to {networkNames[connection.network]} mainnet to see this account’s balances.</p>
-          {connection.wallet.switchNetwork && <button type="button" disabled={switching} onClick={async () => {
+          {connection.wallet.switchNetwork && <button className="glass-control" type="button" disabled={switching} onClick={async () => {
             setSwitching(true);
             setSwitchFailed(false);
             try { await switchNetwork(); } catch { setSwitchFailed(true); } finally { setSwitching(false); }
           }}>{switching ? "Switching network…" : `Switch to ${networkNames[connection.network]}`}</button>}
           {switchFailed && <p role="status">Switch networks in your wallet, then try again.</p>}
         </> : <>
-          {connection?.account ? <p role="status">Wallet address unavailable.</p> : <p>Ethereum and Solana · ETH, SOL and USDC</p>}
-          <button className="glass-control" type="button" onClick={event => openWallet(undefined, event.currentTarget)}>Connect wallet</button>
+          {connection?.account ? <p role="status">Wallet address unavailable.</p> :
+            <p>View finalized balances for the account you connect.</p>}
+          <ul className="portfolio-coverage" aria-label="Supported balances">
+            <li><AssetMark id="ETH"/><span><strong>Ethereum</strong><small>ETH and USDC</small></span></li>
+            <li><AssetMark id="SOL"/><span><strong>Solana</strong><small>SOL and USDC</small></span></li>
+          </ul>
+          <button className="glass-control portfolio-connect" type="button"
+            onClick={event => openWallet(undefined, event.currentTarget)}>Connect wallet</button>
+          <small>No signature needed to view balances.</small>
         </>}
-      </div>}
+      </section>}
   </main>;
 }

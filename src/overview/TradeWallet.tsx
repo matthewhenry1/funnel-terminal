@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AssetMark } from "./AssetMark.js";
-import { ChoiceDialog } from "./ChoiceDialog.js";
+import { TradeAssetPicker, swapNetworkName as chainLabel, type SwapAsset as Asset, type SwapRoute as Route } from "./TradeAssetPicker.js";
 import { useBrowserWallet, walletDeclined } from "./WalletPicker.js";
 import { sameWalletAccount } from "./trade-wallets.js";
 import type { WalletNetwork, WalletTransaction } from "./trade-wallets.js";
@@ -9,8 +8,6 @@ import { ethereumMainnetId, ethereumSepoliaChainId, ethereumSepoliaId, solanaMai
 const endpoint = "/api/trade/onchain";
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", second: "2-digit", timeZoneName: "short" });
 
-type Asset = { symbol: string; decimals: number };
-type Route = { id: string; chain: string; input: Asset; output: Asset; venue?: string; maxAmountIn?: string; testnet?: boolean };
 type Config = { routes: Route[] };
 type Quote = {
   routeId: string; chain: string; account?: string | null; amountIn: string; expectedOut: string; minimumOut: string;
@@ -29,12 +26,6 @@ function networkFor(chain: string | undefined): WalletNetwork | null {
   if (chain === ethereumSepoliaId) return { chain: "ethereum", chainId: ethereumSepoliaChainId };
   if (chain === solanaMainnetId) return { chain: "solana", cluster: "solana:mainnet" };
   return null;
-}
-
-function chainLabel(chain: string | undefined) {
-  if (chain === ethereumMainnetId) return "Ethereum";
-  if (chain === ethereumSepoliaId) return "Sepolia testnet";
-  return chain === solanaMainnetId ? "Solana" : "Unavailable";
 }
 
 function parseAmount(value: string, decimals: number) {
@@ -126,7 +117,7 @@ export function TradeWallet() {
   const [notice, setNotice] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now);
   const generation = useRef(0);
-  const route = config?.routes.find(item => item.id === routeId) ?? config?.routes[0];
+  const route = config?.routes.find(item => item.id === routeId) ?? config?.routes.find(item => !item.testnet) ?? config?.routes[0];
   const network = networkFor(route?.chain);
   const evmChain = network?.chain === "ethereum" ? network.chainId : undefined;
   const currentConnection = connection && connection.network === network?.chain ? connection : null;
@@ -277,18 +268,12 @@ export function TradeWallet() {
       {configError ? <p className="trade-empty" role="status">Trade routes unavailable. <button className="trade-glass-control" type="button" onClick={() => {
         setConfigError(false); setLoadAttempt(attempt => attempt + 1);
       }}>Retry</button></p> : !route && <p className="trade-empty" role="status">{config ? "No swap routes are configured." : "Loading trade routes…"}</p>}
-      {route && <form onSubmit={event => { event.preventDefault(); if (!quote || expired) void requestQuote(); }}>
+      {route && config && <form onSubmit={event => { event.preventDefault(); if (!quote || expired) void requestQuote(); }}>
         <label htmlFor="trade-swap-amount">Sell</label>
         <div className="trade-input"><input id="trade-swap-amount" inputMode="decimal" autoComplete="off" value={amount} placeholder="0"
           aria-describedby={maximum ? "trade-onchain-cap" : undefined} aria-invalid={exceedsMaximum}
           disabled={Boolean(busy)} onChange={event => { setAmount(event.currentTarget.value); invalidate(); }}/>
-          <ChoiceDialog title="Select a swap pair" disabled={Boolean(busy)}
-            triggerLabel={<span className="trade-asset"><AssetMark id={route.input.symbol}/>{route.testnet ? "Test " : ""}{route.input.symbol} <span aria-hidden="true">▾</span></span>}>
-            {close => <div className="choice-list">{config?.routes.map(item => <button key={item.id} type="button"
-              aria-pressed={item.id === route.id} onClick={() => { if (item.id !== route.id) selectRoute(item.id); close(); }}>
-              <AssetMark id={item.input.symbol}/><span><strong>{item.input.symbol} → {item.output.symbol}</strong>
-                <small>{chainLabel(item.chain)}{item.venue ? " · " + item.venue : ""}</small></span></button>)}</div>}
-          </ChoiceDialog>
+          <TradeAssetPicker side="input" selected={route} routes={config.routes} disabled={Boolean(busy)} onSelect={selectRoute}/>
         </div>
         {maximum && <p id="trade-onchain-cap" className={`trade-input-meta ${exceedsMaximum ? "down" : "muted"}`}>
           {exceedsMaximum ? "Amount exceeds route maximum of " : "Route maximum "}{formatAmount(maximum, route.input)}</p>}
@@ -297,7 +282,9 @@ export function TradeWallet() {
           <label htmlFor="trade-buy-amount">Buy</label>
           <div className="trade-input"><output id="trade-buy-amount" htmlFor="trade-swap-amount">
             {quote && !expired ? formatAmount(quote.expectedOut, route.output, false) : "—"}
-          </output><span className="trade-asset"><AssetMark id={route.output.symbol}/>{route.testnet ? "Test " : ""}{route.output.symbol}</span></div>
+          </output>
+            <TradeAssetPicker side="output" selected={route} routes={config.routes} disabled={Boolean(busy)} onSelect={selectRoute}/>
+          </div>
         </div>
         {(!quote || expired) && <button className="trade-action glass-control" type="submit" disabled={!amountIn || exceedsMaximum || !network || Boolean(busy) || awaitingReceipt}>
           {busy === "quote" ? "Getting quote…" : expired ? "Refresh quote" : "Get quote"}</button>}

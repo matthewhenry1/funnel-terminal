@@ -275,7 +275,7 @@
 .trade-onchain .trade-input { min-height: 60px; border-radius: 12px; padding: 4px 10px; }
 .trade-onchain .trade-input output { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 26px; }
 .trade-asset { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
-.trade-onchain .trade-input > button { padding: 4px 9px; }
+.trade-onchain .trade-input > .glass-control { padding: 4px 9px; border-radius: 20px; color: var(--ink); }
 .trade-direction { margin: 4px auto; width: fit-content; color: var(--muted); font-size: 18px; }
 .trade-onchain .trade-action { min-height: 44px; }
 .trade-test-faucet { justify-self: center; color: var(--accent); }

@@ -34,7 +34,44 @@ a.portfolio-address { text-underline-offset: 3px; }
 .portfolio-anchor { color: var(--accent); font-size: 12px; text-underline-offset: 3px; }
 .portfolio-caption { flex-wrap: wrap; border-top: 1px solid var(--border); }
 .portfolio-caption, .portfolio-status { padding: 9px var(--gutter); color: var(--muted); font-size: 11px; }
-.portfolio-empty { display: grid; justify-items: start; gap: 8px; padding-block: 12px; }
+.portfolio-empty {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  max-width: 520px;
+  margin: clamp(14px, 5vh, 55px) auto 0;
+  padding: clamp(18px, 4vw, 36px) var(--gutter);
+  text-align: center;
+}
+.portfolio-empty h1 { font-size: 20px; letter-spacing: -.025em; }
+.portfolio-coverage {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding: 0;
+  margin: 7px 0 11px;
+  list-style: none;
+}
+.portfolio-coverage li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 11px;
+  background: var(--section);
+  text-align: start;
+}
+.portfolio-coverage small { display: block; }
+.portfolio-empty .portfolio-connect {
+  min-height: 44px;
+  padding-inline: 24px;
+  border-radius: 24px;
+  background: var(--ink);
+  color: var(--panel);
+  font-weight: 650;
+}
+.portfolio-empty .portfolio-connect:hover { background: color-mix(in srgb, var(--ink) 90%, var(--accent)); }
 .portfolio-empty p { color: var(--muted); }
 @media (max-width: 480px) {
   .portfolio-table :is(th, td) { padding: 9px 7px; }
