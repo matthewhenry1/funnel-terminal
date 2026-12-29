@@ -54,7 +54,7 @@ The production DEX Screener collector received HTTP 429 for all four pools. Rele
 
 ### Forward paper capture, 2026-12-29 UTC
 
-The official Robinhood public RPC successfully simulated a 0.01 ETH EPOD entry pinned by canonical block hash at block 149,132,246. This was a recent-state control from an earlier signal. The collector test verified due times, missed windows, restart, finality and matching browser and MCP records. Chrome tested labeled paper fixtures at 320, 390 and 1440 CSS pixels. The production probe at 14:55 UTC found zero new signal publications after cursor 709. The forward sample remains pending until a new eligible signal arrives.
+The official Robinhood public RPC successfully simulated a 0.01 ETH EPOD entry pinned by canonical block hash at block 149,132,246. This was a recent-state control from an earlier signal. The collector test verified due times, missed windows, restart, finality and matching browser and MCP records. Chrome tested labeled paper fixtures at 320, 390 and 1440 CSS pixels. The production probe at 14:55 UTC found zero new signal publications after cursor 709. The 15:02 UTC scan then published cursors 718–720. All three used the ticker `gln` with distinct contract addresses, pools and deployers. Browser and MCP agreed on the three queued paper samples. The first available entry window elapsed without a captured quote, so those outcomes have no matched entry and exit. The collector now retries on the documented alternate RPC when the primary transport fails and records the reason when an attempt cannot complete. The ticker adds a contract suffix when distinct visible tokens share a symbol.
 
 ### Hosted signal ticker, 2026-12-29 14:43 UTC
 

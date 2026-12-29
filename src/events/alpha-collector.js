@@ -38,6 +38,7 @@ const paperSampleLimit = 4;
 const paperSampleInterval = 86_400_000;
 const paperSampleRetention = 7 * paperSampleInterval;
 const paperRetryInterval = 45_000;
+const paperQuoteTransportErrors = new Set(["rpc_rate_limited", "rpc_unavailable", "rpc_incomplete"]);
 
 function retainMarketSwaps(previous, next) {
   if (!previous?.history || !next.history || (previous.anchor.position === next.anchor.position &&
@@ -734,9 +735,21 @@ export class AlphaCollector {
     return this.pendingPaperSamples;
   }
 
+  async capturePaperObservation(key, zeroForOne, amount, dueAt, useBackup) {
+    const backup = { rpc: fallbackScanRpc, source: "Pinax Robinhood Chain RPC" };
+    if (useBackup) return observePonsPaperQuote(key, zeroForOne, amount, dueAt, backup);
+    try {
+      return await observePonsPaperQuote(key, zeroForOne, amount, dueAt);
+    } catch (error) {
+      if (!paperQuoteTransportErrors.has(error.message) && error.name !== "TimeoutError" && !(error instanceof TypeError)) throw error;
+      return observePonsPaperQuote(key, zeroForOne, amount, dueAt, backup);
+    }
+  }
+
   async capturePaperSamples() {
     const now = Date.now();
-    const head = this.status().head;
+    const { head, primaryRetryAt = 0 } = this.status();
+    const useBackup = primaryRetryAt > now;
     const rows = this.rows(`SELECT cursor, payload FROM alpha_paper_quotes WHERE corrected_at IS NULL
       AND next_at <= ? ORDER BY next_at, cursor LIMIT ?`, now, paperSampleLimit);
     for (const row of rows) {
@@ -748,17 +761,23 @@ export class AlphaCollector {
           const amount = step.minutes === 0 ? paperQuoteInputWei : entry.amountOut;
           if (!amount || entry.state === "orphaned") Object.assign(step, { state: "unavailable", reason: "entry_quote_unavailable" });
           else if (now >= step.dueAt + paperQuoteGraceMs) Object.assign(step, { state: "missed", reason: "capture_window_elapsed" });
-          else Object.assign(step, await observePonsPaperQuote(job.key, step.minutes === 0, amount, step.dueAt));
+          else {
+            const observation = await this.capturePaperObservation(job.key, step.minutes === 0, amount, step.dueAt, useBackup);
+            if (observation) Object.assign(step, observation);
+            else step.lastAttemptReason = "quote_head_behind";
+          }
         }
         const provisional = job.observations.find(item => item.state === "provisional" && head && item.block <= head.number);
-        if (provisional) Object.assign(provisional, await confirmPonsPaperQuote(provisional, head));
+        if (provisional) Object.assign(provisional, await confirmPonsPaperQuote(provisional, head, useBackup ? fallbackScanRpc : alphaRpc));
         if (["unavailable", "missed", "orphaned"].includes(entry.state)) {
           for (const pending of job.observations.filter(item => item.state === "pending")) {
             Object.assign(pending, { state: "unavailable", reason: "entry_quote_unavailable" });
           }
         }
       } catch (error) {
-        console.warn("Alpha paper capture deferred", error.name);
+        const reason = paperQuoteTransportErrors.has(error.message) ? error.message : "quote_service_unavailable";
+        if (step?.state === "pending") step.lastAttemptReason = reason;
+        console.warn("Alpha paper capture deferred", reason);
       }
       const active = job.observations.filter(item => item.state === "pending" || item.state === "provisional");
       const nextAt = active.length ? Math.min(...active.map(item =>

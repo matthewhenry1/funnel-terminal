@@ -32,7 +32,8 @@ export const paperQuoteDelayMs = 60_000;
 export const paperQuoteGraceMs = 100_000;
 export const paperQuoteInputWei = "10000000000000000";
 
-export async function observePonsPaperQuote(poolKey, zeroForOne, amount, dueAt, { rpc = alphaRpc, now = Date.now } = {}) {
+export async function observePonsPaperQuote(poolKey, zeroForOne, amount, dueAt,
+  { rpc = alphaRpc, source = "Robinhood Chain RPC", now = Date.now } = {}) {
   const [chain, latest] = await rpc([{ method: "eth_chainId", params: [] }, blockRequest("latest")]);
   if (Number(chain) !== robinhoodChainId) throw new Error("invalid_quote_chain");
   const block = parseBlock(latest);
@@ -44,7 +45,7 @@ export async function observePonsPaperQuote(poolKey, zeroForOne, amount, dueAt, 
   const [result] = await rpc([{
     method: "eth_call", params: [{ to: ponsQuoter, data }, { blockHash: block.hash, requireCanonical: true }], allowFailure: true,
   }]);
-  const observed = { block: block.number, blockHash: block.hash, blockAt: block.at, receivedAt: now(),
+  const observed = { source, block: block.number, blockHash: block.hash, blockAt: block.at, receivedAt: now(),
     sourceUrl: "https://robinhoodchain.blockscout.com/block/" + block.number };
   if (!result || result === "0x") return { state: "unavailable", reason: "quote_unavailable", ...observed };
   const [amountOut, gasUnits] = decodeFunctionResult({ abi: quoteAbi, functionName, data: result });

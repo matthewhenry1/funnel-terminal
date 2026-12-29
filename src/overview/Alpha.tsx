@@ -289,6 +289,15 @@ function PoolWalletActivity({ id, poolId }: { id: string; poolId: string }) {
   </details>;
 }
 
+function tickerNames(rows: Array<{ identity: Candidate["identity"]; id: string }>) {
+  const names = rows.map(row => row.identity.symbol || row.identity.name || short(row.id.split(":")[1]));
+  return rows.map((row, index) => {
+    const name = names[index];
+    const shared = rows.some((other, otherIndex) => other.id !== row.id && names[otherIndex].toLowerCase() === name.toLowerCase());
+    return shared ? name + " · " + row.id.slice(-4) : name;
+  });
+}
+
 function CandidateBoard({ board, error, tokenId, poolId, inspect, children }: {
   board: Board | null; error: boolean; tokenId?: string | null; poolId?: string | null;
   inspect: (event: MouseEvent<HTMLAnchorElement>, candidate: Candidate) => void; children: (navigation: ReactNode) => ReactNode;
@@ -314,6 +323,8 @@ function CandidateBoard({ board, error, tokenId, poolId, inspect, children }: {
   }, [tokenId, poolId]);
   const rows = board?.candidates ?? [];
   const recent = board?.recentPublications ?? [];
+  const currentTicker = rows.toSorted((left, right) => right.window.throughAt - left.window.throughAt).slice(0, 3);
+  const names = tickerNames(currentTicker.length ? currentTicker : recent);
   const sorted = sort === "signal" ? rows : rows.toSorted((a, b) => {
     if (sort === "recent") return b.window.throughAt - a.window.throughAt;
     const value = (row: Candidate) => sort === "gross" ? BigInt(row.buyWei) + BigInt(row.sellWei) : BigInt(row.netWei);
@@ -345,17 +356,17 @@ function CandidateBoard({ board, error, tokenId, poolId, inspect, children }: {
       <button type="button" onClick={() => openView("signals")} className="alpha-strip-label" aria-label="Open Robinhood signals">
         <span aria-hidden="true" data-active={rows.length > 0 || undefined}/> Robinhood <span aria-hidden="true">›</span>
       </button>
-      {rows.length > 0 ? <ul>{rows.toSorted((left, right) => right.window.throughAt - left.window.throughAt).slice(0, 3).map(candidate => <li key={candidate.id}>
+      {rows.length > 0 ? <ul>{currentTicker.map((candidate, index) => <li key={candidate.id}>
         <a href={`/alpha/${candidate.id}`} onClick={event => inspect(event, candidate)}>
-          <strong>{candidate.identity.symbol || candidate.identity.name || short(candidate.contract)}</strong>
+          <strong title={candidate.contract}>{names[index]}</strong>
           <span>{signals[candidate.signal]}</span>
           <span className="up">{eth(candidate.netWei, true)}</span>
         </a>
       </li>)}</ul> : recent.length > 0 ? <>
         <span className="alpha-published-label">Earlier</span>
-        <ul aria-label="Earlier signal publications">{recent.map(publication => <li key={publication.cursor}>
+        <ul aria-label="Earlier signal publications">{recent.map((publication, index) => <li key={publication.cursor}>
           <a href={`/alpha/${publication.id}`} title={signals[publication.signal]}>
-            <strong>{publication.identity.symbol || publication.identity.name || short(publication.id.split(":")[1])}</strong>
+            <strong title={publication.id.split(":")[1]}>{names[index]}</strong>
             <span>{eth(publication.netWei, true)}</span>
             <time dateTime={new Date(publication.publishedAt).toISOString()} title={stamp.format(publication.publishedAt)}>
               {age(publication.publishedAt, now)} ago

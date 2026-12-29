@@ -320,13 +320,17 @@ test("scheduled Alpha paper quotes retain only on-time read-only samples and ver
   const publishedAt = at + 1_000;
   let now = publishedAt;
   let quoted = 0;
+  let backupCalls = 0;
   const blockNo = launchBlock + 100;
   const hash = number => "0x" + word(number);
   const block = (number, blockHash) => ({ number: blockTag(number), timestamp: blockTag(Math.trunc(now / 1_000)),
     hash: blockHash, parentHash: hash(number - 1) });
   t.mock.method(Date, "now", () => now);
-  t.mock.method(globalThis, "fetch", async (_url, options) => {
+  t.mock.method(globalThis, "fetch", async (url, options) => {
     const batch = JSON.parse(options.body);
+    const viaBackup = new URL(url).hostname === "robinhood.rpc.pinax.network";
+    if (viaBackup) backupCalls++;
+    if (!viaBackup && batch.some(request => request.method === "eth_chainId")) return new Response(null, { status: 429 });
     return Response.json(batch.map(({ id, method, params }) => {
       if (method === "eth_chainId") return { id, result: "0x1237" };
       if (method === "eth_getBlockByNumber") return { id, result: block(blockNo, hash(blockNo)) };
@@ -349,6 +353,8 @@ test("scheduled Alpha paper quotes retain only on-time read-only samples and ver
   assert.equal(stored().inWei, paperQuoteInputWei);
   assert.equal(stored().observations[0].state, "provisional");
   assert.equal(stored().observations[0].amountOut, "2000000");
+  assert.equal(stored().observations[0].source, "Pinax Robinhood Chain RPC");
+  assert.equal(backupCalls, 2);
   collector = new AlphaCollector(state);
   collector.save({ ...collector.status(), head: { number: blockNo, hash: hash(blockNo) } });
   now += 60_000;
