@@ -73,7 +73,7 @@ function durableState(sqlite) {
   } };
 }
 
-test("covered pools share finalized snapshots through HTTP and MCP and retain them on RPC failure", async t => {
+test("covered pools share finalized snapshots through HTTP and MCP across RPC failover and outage", async t => {
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
   const state = durableState(db);
@@ -86,7 +86,7 @@ test("covered pools share finalized snapshots through HTTP and MCP and retain th
   const blockTime = at / 1000;
   let now = at + 1_000;
   let upstream = 0;
-  let rateLimited = false;
+  const endpoints = new Set([market.endpoint, market.fallback.endpoint]);
   const hex = (...values) => "0x" + values.map(word).join("");
   const log = { removed: false, address: market.pool, blockNumber: blockTag(tip), blockHash: hex(tip),
     transactionHash: hex(1), logIndex: "0x0", data: hex(0, 5n * 10n ** 18n, 1000n * 10n ** 18n, 0),
@@ -99,7 +99,7 @@ test("covered pools share finalized snapshots through HTTP and MCP and retain th
   t.mock.method(Date, "now", () => now);
   t.mock.method(globalThis, "fetch", async (url, options) => {
     upstream++;
-    if (url !== market.endpoint || rateLimited) return new Response(null, { status: 429 });
+    if (!endpoints.has(url)) return new Response(null, { status: 429 });
     return Response.json(JSON.parse(options.body).map(({ id, method, params }) => {
       if (method === "eth_chainId") return { id, result: "0x1" };
       if (method === "eth_getBlockByNumber") {
@@ -125,6 +125,7 @@ test("covered pools share finalized snapshots through HTTP and MCP and retain th
   await collector.collectMarkets();
   collector = new AlphaCollector(state);
   const snapshot = await read();
+  assert.equal(snapshot.markets[0].source, market.source);
   assert.equal(snapshot.markets[0].identity.symbol, "PEPE");
   assert.equal(snapshot.markets[0].price.value, 0.005);
   assert.equal(snapshot.markets[0].marketCap, null);
@@ -145,10 +146,16 @@ test("covered pools share finalized snapshots through HTTP and MCP and retain th
   await collector.collectMarkets();
   assert.equal(upstream, beforeReads);
   now += 300_001;
-  rateLimited = true;
+  endpoints.delete(market.endpoint);
+  await collector.collectMarkets();
+  const backup = await read();
+  assert.deepEqual(backup.markets[0], { ...snapshot.markets[0], source: market.fallback.source, receivedAt: now });
+  assert.deepEqual(await readMcp(), backup);
+  now += 300_001;
+  endpoints.delete(market.fallback.endpoint);
   await collector.collectMarkets();
   const retained = await read();
-  assert.deepEqual(retained.markets[0], { ...snapshot.markets[0], state: "stale", reason: "rpc_rate_limited" });
+  assert.deepEqual(retained.markets[0], { ...backup.markets[0], state: "stale", reason: "rpc_rate_limited" });
   assert.deepEqual(await readMcp(), retained);
 });
 

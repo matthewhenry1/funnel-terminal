@@ -13,16 +13,19 @@ export const curatedMarkets = [
     version: 2, kind: "evm", token: "0x6982508145454ce325ddbe47a25d4ec3d2311933", quoteUnit: "WETH",
     quoteToken: "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2", pool: "0xa43fe16908251ee70ef74718545e4fe6c5ccec9f",
     factory: "0x5c69bee701ef814a2b6a3edd4b1652cb9cc5aa6f", endpoint: "https://ethereum-rpc.publicnode.com", lookback: 360,
+    fallback: { endpoint: "https://rpc.mevblocker.io", source: "MEV Blocker Ethereum RPC" },
     source: "PublicNode Ethereum RPC", explorer: "https://etherscan.io" },
   { id: "troll-solana", chain: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", network: "Solana", venue: "PumpSwap", kind: "solana",
     token: "5UUH9RTDiSpq6HKS6bp4NdU9PNJpXRXuiw6ShBTBhgH2", quoteToken: "So11111111111111111111111111111111111111112",
     quoteUnit: "SOL", pool: "4w2cysotX6czaUGmmWg13hDpY4QEMG2CzeKYEQyK9Ama",
     program: "pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA", metadata: "AkzsXWv9A4fnHSFhkcgjY4V2SEv9k5W8bNcnAtxVfYgD",
     baseVault: "8SmW82qNZ7BpdBp5PZk7znqt3VswFzX3nkRgHBBE1x4e", quoteVault: "657gpdF5TtxfXaW88MwuideK2pWhwRyoiVNnLDzS5q2K",
+    fallback: { endpoint: "https://api.mainnet.solana.com", source: "Solana public mainnet RPC" },
     endpoint: "https://solana-rpc.publicnode.com", source: "PublicNode Solana RPC", explorer: "https://explorer.solana.com" },
 ];
 
 export const marketMaxFinalityLagMs = 30 * 60_000;
+const rpcAvailabilityErrors = new Set(["rpc_rate_limited", "rpc_unavailable", "rpc_incomplete"]);
 
 function marketIdentity(market) {
   return { id: market.id, chain: market.chain, network: market.network, venue: market.venue, token: market.token,
@@ -31,14 +34,23 @@ function marketIdentity(market) {
 }
 
 export async function collectCuratedMarket(market) {
-  const data = await (market.kind === "evm" ? readCuratedEvmMarket(market) : readCuratedSolanaMarket(market));
+  const read = market.kind === "evm" ? readCuratedEvmMarket : readCuratedSolanaMarket;
+  let provider = market;
+  let data;
+  try {
+    data = await read(provider);
+  } catch (error) {
+    if (!market.fallback || !rpcAvailabilityErrors.has(error.message)) throw error;
+    provider = { ...market, ...market.fallback };
+    data = await read(provider);
+  }
   const receivedAt = Date.now();
   const { identity, price } = data;
   const fdv = price && identity.totalSupplyRaw !== null && receivedAt - price.at <= marketMaxFinalityLagMs
     ? price.value * Number(identity.totalSupplyRaw) / 10 ** identity.decimals : null;
   const estimatedFdv = Number.isFinite(fdv) && fdv > 0 ? { value: fdv,
     basis: "total_supply_times_pool_mark", priceAt: price.at, supplyAt: data.anchor.at } : null;
-  return { ...marketIdentity(market), ...data, receivedAt, state: "observed", reason: null, estimatedFdv, marketCap: null };
+  return { ...marketIdentity(provider), ...data, receivedAt, state: "observed", reason: null, estimatedFdv, marketCap: null };
 }
 
 export function emptyCuratedMarket(market, reason = "pending_collection") {
