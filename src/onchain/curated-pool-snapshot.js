@@ -1,18 +1,17 @@
 const endpoint = "https://api.dexscreener.com/latest/dex/pairs/";
 const source = "DEX Screener";
-const robinhoodTokenEndpoint = "https://api.dexscreener.com/tokens/v1/robinhood/";
+export const dexSnapshotNetworks = Object.freeze(["robinhood", "ethereum", "solana"]);
 export const launchPoolSnapshotLimit = 25;
-export const launchPoolSnapshotInterval = 5 * 60_000;
-const launchPoolRetryInterval = 15 * 60_000;
-export const poolSnapshotInterval = 2 * 60_000;
-const maxAge = 3 * poolSnapshotInterval;
+export const dexSnapshotSlot = 5 * 60_000;
+const maxAge = 2 * dexSnapshotSlot * dexSnapshotNetworks.length;
+const dexRateLimitBackoff = 60 * 60_000;
+const dexMaxBackoff = 24 * dexRateLimitBackoff;
 const networks = { "eip155:4663": "robinhood", "eip155:1": "ethereum" };
 const cmcEndpoint = "https://pro-api.coinmarketcap.com/v4/dex/pairs/quotes/latest";
 const cmcNetworks = { robinhood: "300", ethereum: "1", solana: "16" };
 const fallbackInterval = 20 * 60_000;
-const dexRetryInterval = 10 * 60_000;
 
-function marketNetwork(market) {
+export function marketNetwork(market) {
   return market.kind === "solana" ? "solana" : networks[market.chain];
 }
 
@@ -32,31 +31,49 @@ export function marketSnapshotReading(record, now = Date.now()) {
   return { ...last, state: record.reason || now - (last.observedAt ?? last.retrievedAt) > ageLimit ? "stale" : "available" };
 }
 
-export async function collectPoolSnapshot(market, previous, { fetcher = fetch, now = Date.now } = {}) {
-  const chain = marketNetwork(market);
-  const prior = previous?.snapshot ?? null;
-  const failed = reason => ({ snapshot: prior, reason, checkedAt: now() });
-  const matches = (value, expected) => sameAddress(market, value, expected);
+function retryAfterAt(value, now) {
+  if (!value) return 0;
+  const at = /^\d+$/.test(value) ? now + Number(value) * 1000 : Date.parse(value);
+  return Number.isFinite(at) && at > now ? Math.min(at, 8.64e15) : 0;
+}
+
+export async function collectDexSnapshotBatch(network, pools, { fetcher = fetch, now = Date.now } = {}) {
+  const failed = (reason, retryAfter) => {
+    const checkedAt = now();
+    return { network, pairs: [], reason, checkedAt, retryAfterAt: retryAfterAt(retryAfter, checkedAt) };
+  };
   try {
-    const response = await fetcher(endpoint + chain + "/" + market.pool, {
+    const response = await fetcher(endpoint + network + "/" + [...new Set(pools)].join(","), {
       redirect: "manual", signal: AbortSignal.timeout(5500),
     });
     if (!response.ok) {
-      if (response.status === 429) return failed("rate_limited");
-      if (response.status === 403) return failed("source_denied");
-      return failed("source_unavailable");
+      const reason = response.status === 429 ? "rate_limited" : response.status === 403 ? "source_denied" : "source_unavailable";
+      return failed(reason, response.headers.get("Retry-After"));
     }
     const data = await response.json();
-    const pair = Array.isArray(data?.pairs) && data.pairs.find(pair => pair?.chainId === chain &&
-      matches(pair.pairAddress, market.pool) && matches(pair.baseToken?.address, market.token) &&
-      matches(pair.quoteToken?.address, market.quoteToken));
-    if (!pair) return failed("pool_identity_unverified");
-    const retrievedAt = now();
-    const snapshot = dexSnapshot(pair, chain, market.pool, retrievedAt);
-    return snapshot ? { reason: null, checkedAt: retrievedAt, snapshot } : failed("empty_provider_metrics");
+    if (!Array.isArray(data?.pairs)) return failed("invalid_response");
+    return { network, pairs: data.pairs, reason: null, checkedAt: now(), retryAfterAt: 0 };
   } catch {
     return failed("source_unavailable");
   }
+}
+
+export function nextDexSnapshotAttempt(slot, previous, batch) {
+  if (!batch.reason) {
+    return { slot: (slot + 1) % dexSnapshotNetworks.length, failures: 0, reason: null,
+      retryAt: batch.checkedAt + dexSnapshotSlot };
+  }
+  const failures = Math.min((previous?.failures ?? 0) + 1, 6);
+  const backoff = batch.reason === "source_denied" ? dexMaxBackoff :
+    Math.min((batch.reason === "rate_limited" ? dexRateLimitBackoff : 15 * 60_000) * 2 ** (failures - 1), dexMaxBackoff);
+  return { slot, failures, reason: batch.reason, retryAt: Math.max(batch.checkedAt + backoff, batch.retryAfterAt) };
+}
+
+function dexPoolSnapshot(market, batch, network = marketNetwork(market)) {
+  const matches = (value, expected) => sameAddress(market, value, expected);
+  const pair = batch.pairs.find(pair => pair?.chainId === network && matches(pair.pairAddress, market.pool) &&
+    matches(pair.baseToken?.address, market.token) && matches(pair.quoteToken?.address, market.quoteToken));
+  return pair ? dexSnapshot(pair, network, market.pool, batch.checkedAt) : null;
 }
 
 function dexSnapshot(pair, chain, pool, retrievedAt) {
@@ -72,44 +89,26 @@ function dexSnapshot(pair, chain, pool, retrievedAt) {
     priceUsd, change24hPercent, volume24hUsd, liquidityUsd, fdvUsd, marketCapUsd };
 }
 
-export async function collectLaunchPoolSnapshots(launches, previous, { fetcher = fetch, now = Date.now } = {}) {
-  const checkedAt = now();
-  const deferred = reason => ({ checkedAt, reason, retrievedAt: previous?.retrievedAt ?? null,
-    retryAt: checkedAt + launchPoolRetryInterval, snapshots: previous?.snapshots ?? {} });
-  const markets = new Map(launches.slice(0, launchPoolSnapshotLimit).filter(launch => launch.pool)
-    .map(launch => [launch.pool.id, launch]));
-  const tokens = [...new Set([...markets.values()].map(launch => launch.contract))];
-  if (!tokens.length) return { checkedAt, reason: null, retrievedAt: null,
-    retryAt: checkedAt + launchPoolSnapshotInterval, snapshots: {} };
-  try {
-    const response = await fetcher(robinhoodTokenEndpoint + tokens.join(","), {
-      redirect: "manual", signal: AbortSignal.timeout(5500),
-    });
-    if (!response.ok) return deferred(response.status === 429 ? "rate_limited" : "source_unavailable");
-    const pairs = await response.json();
-    if (!Array.isArray(pairs)) return deferred("invalid_response");
-    const retrievedAt = now();
-    const snapshots = {};
-    for (const pair of pairs) {
-      if (pair?.chainId !== "robinhood" || typeof pair.pairAddress !== "string") continue;
-      const pool = pair.pairAddress.toLowerCase();
-      const launch = markets.get(pool);
-      if (!launch || snapshots[pool] || !sameAddress({ kind: "evm" }, pair.baseToken?.address, launch.contract) ||
-          !sameAddress({ kind: "evm" }, pair.quoteToken?.address, launch.quoteAddress)) continue;
-      const snapshot = dexSnapshot(pair, "robinhood", pool, retrievedAt);
-      if (snapshot) snapshots[pool] = snapshot;
-    }
-    return { checkedAt, reason: null, retrievedAt, retryAt: checkedAt + launchPoolSnapshotInterval, snapshots };
-  } catch {
-    return deferred("source_unavailable");
+export function launchSnapshotFromDexBatch(launches, previous, batch, retryAt) {
+  if (batch.reason) {
+    return { checkedAt: batch.checkedAt, reason: batch.reason, retryAt,
+      retrievedAt: previous?.retrievedAt ?? null, snapshots: previous?.snapshots ?? {} };
   }
+  const snapshots = {};
+  for (const launch of launches) {
+    const pool = launch.pool.id;
+    const snapshot = dexPoolSnapshot({ kind: "evm", pool, token: launch.contract, quoteToken: launch.quoteAddress }, batch, "robinhood");
+    if (snapshot) snapshots[pool] = snapshot;
+  }
+  return { checkedAt: batch.checkedAt, reason: null, retrievedAt: batch.checkedAt, snapshots };
 }
 
 export function launchPoolSnapshotReading(record, now = Date.now()) {
   const retrievedAt = record?.retrievedAt ?? null;
-  if (retrievedAt === null) return { state: "unavailable", retrievedAt, reason: record?.reason ?? "pending_collection" };
-  if (record.reason || now - retrievedAt > 2 * launchPoolSnapshotInterval) {
-    return { state: "stale", retrievedAt, reason: record.reason ?? "previous_observation" };
+  const retry = record?.reason && record.retryAt > now ? { retryAt: record.retryAt } : {};
+  if (retrievedAt === null) return { state: "unavailable", retrievedAt, reason: record?.reason ?? "pending_collection", ...retry };
+  if (record.reason || now - retrievedAt > maxAge) {
+    return { state: "stale", retrievedAt, reason: record.reason ?? "previous_observation", ...retry };
   }
   return { state: "available", retrievedAt, reason: Object.keys(record.snapshots).length ? null : "no_matching_pools" };
 }
@@ -160,17 +159,17 @@ async function coinMarketCapSnapshot(market, apiKey, fetcher, now) {
   }
 }
 
-export async function refreshMarketSnapshot(market, previous, { apiKey, fetcher = fetch, now = Date.now } = {}) {
+export async function refreshMarketSnapshot(market, previous, { batch, apiKey, fetcher = fetch, now = Date.now } = {}) {
   const checkedAt = now();
-  const dexInterval = previous?.dexReason === "rate_limited" || previous?.dexReason === "source_denied" ? dexRetryInterval : poolSnapshotInterval;
-  const dexDue = !previous || checkedAt - previous.checkedAt >= dexInterval;
   let record = previous;
-  if (dexDue) {
-    const dex = await collectPoolSnapshot(market, previous, { fetcher, now });
-    if (!dex.reason) return { ...record, ...dex, dexReason: null };
-    const cachedFallback = record?.fallbackSnapshot;
-    const reason = record?.snapshot?.source === "CoinMarketCap" ? record.reason : dex.reason;
-    record = { ...record, ...dex, dexReason: dex.reason, reason };
+  if (batch && (batch.reason || batch.network === marketNetwork(market))) {
+    const snapshot = batch.reason ? null : dexPoolSnapshot(market, batch);
+    const checked = batch.network === marketNetwork(market) ? { checkedAt: batch.checkedAt } : {};
+    if (snapshot) return { ...record, ...checked, snapshot, reason: null, dexReason: null };
+    const dexReason = batch.reason ?? "pool_identity_unverified";
+    const reason = record?.snapshot?.source === "CoinMarketCap" ? record.reason : dexReason;
+    record = { ...record, ...checked, dexReason, reason };
+    const cachedFallback = record.fallbackSnapshot;
     if (cachedFallback && checkedAt - cachedFallback.observedAt <= 2 * fallbackInterval) {
       record.snapshot = cachedFallback;
       record.reason = record.fallbackReason ?? null;

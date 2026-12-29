@@ -221,6 +221,7 @@ export function AlphaDiscovery({ robinhood, recent, trending, pools, board, boar
   const launchMarketCoverage = robinhood.data?.marketCoverage;
   const launchMetricsStatus = launchMarketCoverage?.reason === "no_matching_pools" ? "No matched pools" :
     launchMarketCoverage?.reason === "rate_limited" ? "Rate limited" :
+    launchMarketCoverage?.reason === "source_denied" ? "Provider denied access" :
     launchMarketCoverage?.reason === "pending_collection" ? "Checking…" :
     launchMarketCoverage?.state === "stale" ? "Delayed" : launchMarketCoverage?.state === "unavailable" ? "Unavailable" : null;
   const showRobinhood = !network || network === "robinhood";
@@ -281,7 +282,8 @@ export function AlphaDiscovery({ robinhood, recent, trending, pools, board, boar
         {ponsStatus && " · " + ponsStatus}
         {launchThrough !== null && <> · Through <time dateTime={new Date(launchThrough).toISOString()}>{stamp.format(launchThrough)}</time></>}
       </span>}
-      {showRobinhood && launchMetricsStatus && <span>Pons market data · {launchMetricsStatus}</span>}
+      {showRobinhood && launchMetricsStatus && <span>Pons market data · {launchMetricsStatus}
+        {launchMarketCoverage?.retryAt && <> · Next attempt after {stamp.format(launchMarketCoverage.retryAt)}</>}</span>}
       {showSolana && <span><a href="https://jup.ag/pulse" target="_blank" rel="noreferrer">Jupiter ↗</a>
         {jupiterStatus(recent) && ` · First pools ${jupiterStatus(recent)?.toLowerCase()}`}
         {jupiterStatus(trending) && ` · Trending ${jupiterStatus(trending)?.toLowerCase()}`}

@@ -3,7 +3,9 @@ import { tendiesFallbackRpcUrl } from "../market/tendies.js";
 import { alphaRpc, blockRequest, blockTag, decodeLaunch, parseBlock, ponsV3, quantity, robinhoodChain, robinhoodChainId } from "../onchain/robinhood-launches.js";
 import { activityFreshMs, activityScheduleMs, collectPoolActivity, emptyPoolActivity, nativeEth, summarizePoolActivity } from "../onchain/robinhood-activity.js";
 import { collectTokenMetadata, emptyAlphaToken, launchContext, metadataMaxAge, tokenMarket } from "../onchain/robinhood-research.js";
-import { collectLaunchPoolSnapshots, launchPoolSnapshotLimit, launchPoolSnapshotReading, marketSnapshotReading, refreshMarketSnapshot } from "../onchain/curated-pool-snapshot.js";
+import { collectDexSnapshotBatch, dexSnapshotNetworks, dexSnapshotSlot, launchPoolSnapshotLimit, launchPoolSnapshotReading,
+  launchSnapshotFromDexBatch, marketNetwork, marketSnapshotReading, nextDexSnapshotAttempt,
+  refreshMarketSnapshot } from "../onchain/curated-pool-snapshot.js";
 import { collectCuratedMarket, curatedMarketDirectory, curatedMarkets, emptyCuratedMarket, marketMaxFinalityLagMs } from "../onchain/curated-markets.js";
 import { publishAlphaBoard } from "../onchain/alpha-board.js";
 import { alphaCandidateHistoryMs, alphaCandidateLookbackMs, alphaCandidates, defaultAlphaCandidateLimit, maxAlphaCandidateLimit } from "../onchain/alpha-candidates.js";
@@ -63,6 +65,7 @@ export class AlphaCollector {
     this.recentSwaps = new RobinhoodTape();
     this.pendingMarkets = new Map();
     this.pendingSnapshots = null;
+    this.dexSnapshotSchedule = undefined;
     this.launchPoolSnapshots = undefined;
     this.pendingBackfills = new Map();
     this.pendingPoolTapes = new Map();
@@ -163,19 +166,21 @@ export class AlphaCollector {
   }
 
   collectPoolSnapshots() {
+    this.pendingSnapshots ??= this.refreshPoolSnapshots().finally(() => { this.pendingSnapshots = null; });
+    return this.pendingSnapshots;
+  }
+
+  async refreshPoolSnapshots() {
     const tracked = curatedMarkets.flatMap(market => market.researchVenue ?
       [market, { ...market, ...market.researchVenue }] : [market]);
-    this.pendingSnapshots ??= Promise.all([
-      ...tracked.map(async market => {
-        const key = "pool-snapshot:" + market.id;
-        const record = this.poolSnapshotRecord(market.id);
-        const next = await refreshMarketSnapshot(market, record, { apiKey: this.coinMarketCapKey });
-        if (next === record) return;
-        this.sql.exec("INSERT OR REPLACE INTO alpha_status VALUES (?, ?)", key, JSON.stringify(next));
-      }),
-      this.refreshLaunchPoolSnapshots(),
-    ]).finally(() => { this.pendingSnapshots = null; });
-    return this.pendingSnapshots;
+    const batch = await this.refreshDexSnapshots(tracked);
+    if (!batch && !this.coinMarketCapKey) return;
+    await Promise.all(tracked.map(async market => {
+      const record = this.poolSnapshotRecord(market.id);
+      const next = await refreshMarketSnapshot(market, record, { batch, apiKey: this.coinMarketCapKey });
+      if (next === record) return;
+      this.sql.exec("INSERT OR REPLACE INTO alpha_status VALUES (?, ?)", "pool-snapshot:" + market.id, JSON.stringify(next));
+    }));
   }
 
   launchPoolSnapshotRecord() {
@@ -186,17 +191,46 @@ export class AlphaCollector {
     return this.launchPoolSnapshots;
   }
 
-  async refreshLaunchPoolSnapshots() {
-    const previous = this.launchPoolSnapshotRecord();
-    if (previous && previous.retryAt > Date.now()) return;
-    const launches = this.rows(`SELECT payload, orphaned_cursor FROM alpha_launches
-      ORDER BY block_time DESC, cursor DESC LIMIT ?`, launchPoolSnapshotLimit)
-      .filter(row => row.orphaned_cursor === null).map(row => JSON.parse(row.payload));
-    const next = await collectLaunchPoolSnapshots(launches, previous);
-    if (next.retrievedAt !== null || next.reason) {
-      this.sql.exec("INSERT OR REPLACE INTO alpha_status VALUES ('launch-pool-snapshots', ?)", JSON.stringify(next));
+  async refreshDexSnapshots(tracked) {
+    if (this.dexSnapshotSchedule === undefined) {
+      const record = this.rows("SELECT payload FROM alpha_status WHERE key = 'dex-snapshot-schedule'")[0];
+      this.dexSnapshotSchedule = record ? JSON.parse(record.payload) : null;
+      if (!record) {
+        const previous = this.launchPoolSnapshotRecord();
+        if (previous?.reason === "rate_limited") {
+          const priorAttempt = { ...previous, retryAfterAt: previous.retryAt ?? 0 };
+          this.dexSnapshotSchedule = nextDexSnapshotAttempt(0, null, priorAttempt);
+          this.launchPoolSnapshots = { ...previous, retryAt: this.dexSnapshotSchedule.retryAt };
+        }
+      }
     }
-    this.launchPoolSnapshots = next;
+    const schedule = this.dexSnapshotSchedule;
+    if (schedule && schedule.retryAt > Date.now()) return null;
+    const slot = schedule?.slot ?? 0;
+    const network = dexSnapshotNetworks[slot];
+    const launches = network === "robinhood" ? this.rows(`SELECT payload, orphaned_cursor FROM alpha_launches
+      ORDER BY block_time DESC, cursor DESC LIMIT ?`, launchPoolSnapshotLimit)
+      .filter(row => row.orphaned_cursor === null).map(row => JSON.parse(row.payload)).filter(launch => launch.pool) : [];
+    const pools = tracked.filter(market => marketNetwork(market) === network).map(market => market.pool)
+      .concat(launches.map(launch => launch.pool.id));
+    // Reserve a slot before dialing the provider so a restart cannot immediately repeat the request.
+    const reservation = { ...schedule, slot, retryAt: Date.now() + (schedule?.reason ? 60 * 60_000 : dexSnapshotSlot) };
+    const scheduleSql = "INSERT OR REPLACE INTO alpha_status VALUES ('dex-snapshot-schedule', ?)";
+    this.sql.exec(scheduleSql, JSON.stringify(reservation));
+    this.dexSnapshotSchedule = reservation;
+    const batch = await collectDexSnapshotBatch(network, pools);
+    const next = nextDexSnapshotAttempt(slot, schedule, batch);
+    const snapshot = network === "robinhood" || batch.reason ?
+      launchSnapshotFromDexBatch(launches, this.launchPoolSnapshotRecord(), batch, next.retryAt) : null;
+    this.storage.transactionSync(() => {
+      this.sql.exec(scheduleSql, JSON.stringify(next));
+      if (snapshot) {
+        this.sql.exec("INSERT OR REPLACE INTO alpha_status VALUES ('launch-pool-snapshots', ?)", JSON.stringify(snapshot));
+      }
+    });
+    this.dexSnapshotSchedule = next;
+    if (snapshot) this.launchPoolSnapshots = snapshot;
+    return batch;
   }
 
   collectMarkets() {

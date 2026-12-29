@@ -1439,7 +1439,7 @@ test("Alpha serves retained launches and replay through HTTP and MCP across dupl
   assert.equal((await api("events", "?after=" + changes.nextCursor)).events.length, 0);
 });
 
-test("Pons market metrics use one bounded batch and the same stored observations for HTTP and MCP", async t => {
+test("Pons and tracked markets share one bounded DEX slot and a restart-safe provider backoff", async t => {
   let now = Date.now();
   t.mock.method(Date, "now", () => now);
   const db = new DatabaseSync(":memory:");
@@ -1449,7 +1449,7 @@ test("Pons market metrics use one bounded batch and the same stored observations
   collector.save({ ...collector.status(), head: { number: launchBlock, at: now, hash: log.blockHash } });
   const sample = decodeLaunch(log, { number: launchBlock, hash: log.blockHash, at }, receiptLogs);
   const insert = db.prepare("INSERT INTO alpha_launches VALUES (?, ?, ?, '{}', ?, NULL)");
-  const launches = Array.from({ length: 26 }, (_, i) => {
+  const launches = Array.from({ length: 725 }, (_, i) => {
     const contract = "0x" + String(i + 1).padStart(40, "0");
     const pool = { ...sample.pool, id: "0x" + String(i + 10).padStart(64, "0") };
     const launch = { ...sample, id: "4663:" + contract, contract, pool, launchedAt: now - i, receivedAt: now, backfill: false };
@@ -1462,19 +1462,37 @@ test("Pons market metrics use one bounded batch and the same stored observations
     quoteToken: { address: launch.quoteAddress }, marketCap: 100_000, fdv: 200_000,
     liquidity: { usd: 1_000 }, volume: { h24: 0 } };
   let limited = false;
+  const [robinhoodMarket, ethereumMarket, ...solanaMarkets] = curatedMarkets;
+  const requests = [];
   const fetcher = t.mock.method(globalThis, "fetch", async url => {
-    assert.deepEqual(String(url).split("/").at(-1).split(","), launches.slice(0, 25).map(row => row.contract));
-    return limited ? new Response(null, { status: 429 }) : Response.json([
+    const [network, ids] = new URL(url).pathname.split("/").slice(-2);
+    requests.push(network);
+    if (network === "ethereum") {
+      assert.equal(ids, ethereumMarket.pool);
+      if (limited) return new Response(null, { status: 429, headers: { "Retry-After": "7200" } });
+      return Response.json({ pairs: [] });
+    }
+    if (network === "solana") {
+      assert.deepEqual(ids.split(","), solanaMarkets.flatMap(row => row.researchVenue ?
+        [row.pool, row.researchVenue.pool] : [row.pool]));
+      return Response.json({ pairs: [] });
+    }
+    assert.equal(network, "robinhood");
+    assert.deepEqual(ids.split(","), [robinhoodMarket.pool, ...launches.slice(0, 25).map(row => row.pool.id)]);
+    return Response.json({ pairs: [
       { ...pair, chainId: "ethereum", marketCap: 1 },
       { ...pair, baseToken: pair.quoteToken, quoteToken: pair.baseToken, marketCap: 2 },
       { ...pair, quoteToken: { address: launches[1].contract }, marketCap: 3 },
       { ...pair, pairAddress: launches[25].pool.id, baseToken: { address: launches[25].contract }, marketCap: 4 },
+      { ...pair, pairAddress: robinhoodMarket.pool, baseToken: { address: robinhoodMarket.token },
+        quoteToken: { address: robinhoodMarket.quoteToken }, marketCap: 500_000 },
       pair,
-    ]);
+    ] });
   });
-  await collector.refreshLaunchPoolSnapshots();
-  await collector.refreshLaunchPoolSnapshots();
+  await Promise.all([collector.collectPoolSnapshots(), collector.collectPoolSnapshots()]);
+  await collector.collectPoolSnapshots();
   assert.equal(fetcher.mock.callCount(), 1);
+  assert.equal(collector.markets({ id: robinhoodMarket.id }).markets[0].snapshot.marketCapUsd, 500_000);
   const env = { ALPHA_COLLECTOR: { getByName: () => ({ fetch: (url, init) => collector.fetch(new Request(url, init)) }) } };
   const origin = "https://terminal.test";
   const read = async query => (await worker.fetch(new Request(origin + "/api/alpha/launches?" + query), env)).json();
@@ -1498,11 +1516,51 @@ test("Pons market metrics use one bounded batch and the same stored observations
   assert.equal(fetcher.mock.callCount(), 1);
   now += 5 * 60_000;
   limited = true;
-  await collector.refreshLaunchPoolSnapshots();
+  await collector.collectPoolSnapshots();
+  const retryAt = now + 2 * 60 * 60_000;
   collector = new AlphaCollector(state);
-  await collector.refreshLaunchPoolSnapshots();
+  for (let minute = 0; minute < 120; minute++) {
+    await collector.collectPoolSnapshots();
+    now += 60_000;
+  }
+  assert.equal(fetcher.mock.callCount(), 2);
+  now -= 60_000;
   const delayed = await read("limit=1&includeMarketSnapshots=true");
   assert.deepEqual(delayed.launches[0].marketSnapshot, { ...market, state: "stale" });
-  assert.equal(delayed.marketCoverage.reason, "rate_limited");
+  assert.deepEqual(delayed.marketCoverage, { state: "stale", retrievedAt: market.retrievedAt, reason: "rate_limited", retryAt });
+  const delayedReply = await client.callTool({ name: "get_token_launches", arguments: { limit: 1, includeMarketSnapshots: true } });
+  assert.deepEqual(delayedReply.structuredContent, delayed);
+  assert.equal(collector.markets({ id: robinhoodMarket.id }).markets[0].snapshot.state, "stale");
   assert.equal(fetcher.mock.callCount(), 2);
+  now = retryAt;
+  limited = false;
+  await collector.collectPoolSnapshots();
+  now += 5 * 60_000;
+  await collector.collectPoolSnapshots();
+  now += 5 * 60_000;
+  await collector.collectPoolSnapshots();
+  assert.deepEqual(requests, ["robinhood", "ethereum", "ethereum", "solana", "robinhood"]);
+  const recovered = await read("limit=1&includeMarketSnapshots=true");
+  assert.deepEqual(recovered.marketCoverage, { state: "available", retrievedAt: now, reason: null });
+});
+
+test("a deployment inherits the previous Pons throttling window before probing DEX Screener", async t => {
+  const now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  const state = durableState(db);
+  const fetcher = t.mock.method(globalThis, "fetch", async () => assert.fail("the previous throttle still applies"));
+  const collector = new AlphaCollector(state);
+  const checkedAt = now - 10 * 60_000;
+  db.prepare("INSERT INTO alpha_status VALUES ('launch-pool-snapshots', ?)").run(JSON.stringify({
+    checkedAt, reason: "rate_limited", retryAt: checkedAt + 15 * 60_000, retrievedAt: null, snapshots: {},
+  }));
+  await collector.collectPoolSnapshots();
+  const restarted = new AlphaCollector(state);
+  await restarted.collectPoolSnapshots();
+  assert.equal(fetcher.mock.callCount(), 0);
+  assert.deepEqual(restarted.launches({ includeMarketSnapshots: true }).marketCoverage, {
+    state: "unavailable", retrievedAt: null, reason: "rate_limited", retryAt: checkedAt + 60 * 60_000,
+  });
 });

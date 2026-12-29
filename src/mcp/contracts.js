@@ -167,7 +167,7 @@ export const launches = z.strictObject({
   revision: count.optional(), nextPage: z.string().nullable().optional(),
   coverage: alphaCoverage.optional(),
   marketCoverage: z.strictObject({ state: z.enum(["available", "stale", "unavailable"]),
-    reason: z.string().nullable(), retrievedAt: epoch.nullable() }).optional(),
+    reason: z.string().nullable(), retrievedAt: epoch.nullable(), retryAt: epoch.optional() }).optional(),
 });
 export const alphaEventsInput = z.strictObject({ after: count.optional(), limit: alphaLimit, includeSignals: z.boolean().optional() });
 const alphaFlowStatus = z.enum(["observed", "unavailable", "stale"]);
