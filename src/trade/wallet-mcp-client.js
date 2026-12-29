@@ -1,4 +1,5 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { ethereumSepoliaId, ethereumSepoliaChainId } from "../onchain/network-ids.js";
 import {
   TRADE_MCP_PATH, WALLET_CHALLENGE_PATH, WALLET_EXCHANGE_PATH, challengeLifetimeMs, encodeWalletBytes,
   localWalletOrigin, sessionLifetimeMs, walletChallenge, walletChallengeOutput, walletIdentity, walletSessionOutput,
@@ -14,7 +15,7 @@ function tradeUrl(serverUrl) {
 /** Pass a signer whose signMessage accepts a string for Ethereum or Uint8Array for Solana. */
 export function walletMcpAuth({ serverUrl, signer, fetch: request = globalThis.fetch }) {
   const url = tradeUrl(serverUrl);
-  const identity = walletIdentity({ chain: signer?.chain, address: signer?.address });
+  const identity = walletIdentity({ chain: signer?.chain, address: signer?.address, network: signer?.network });
   if (!identity || typeof signer.signMessage !== "function") throw new Error("invalid_wallet_signer");
   let session;
   let inFlight;
@@ -29,7 +30,7 @@ export function walletMcpAuth({ serverUrl, signer, fetch: request = globalThis.f
   }
 
   async function authorize() {
-    const challenge = walletChallengeOutput.parse(await post(WALLET_CHALLENGE_PATH, { chain: identity.chain, address: identity.address }));
+    const challenge = walletChallengeOutput.parse(await post(WALLET_CHALLENGE_PATH, { chain: identity.chain, address: identity.address, network: identity.network }));
     const now = Date.now();
     if (challenge.accountId !== identity.accountId || challenge.audience !== url.href || challenge.format !== identity.format ||
         challenge.expiresAt <= now || challenge.issuedAt > now + 30_000 ||
@@ -91,7 +92,8 @@ export function walletSwapStatus(client, { intentId, txId }) {
 
 function matchesSignerTransaction(identity, transaction, amountIn) {
   if (identity.chain === "ethereum") {
-    return transaction?.kind === "evm" && transaction.chainId === 1 && transaction.from === identity.address &&
+    const chainId = identity.network === ethereumSepoliaId ? ethereumSepoliaChainId : 1;
+    return transaction?.kind === "evm" && transaction.chainId === chainId && transaction.from === identity.address &&
       typeof transaction.value === "string" && /^0x[0-9a-f]{1,64}$/i.test(transaction.value) &&
       BigInt(transaction.value).toString() === amountIn;
   }
@@ -104,7 +106,7 @@ function matchesSignerTransaction(identity, transaction, amountIn) {
  * Its callback receives an intent ID to reconcile if submission is uncertain.
  */
 export async function runWalletMcpSwap(client, { wallet, routeId, amountIn, slippageBps, signAndBroadcast, record }) {
-  const identity = walletIdentity({ chain: wallet?.chain, address: wallet?.address });
+  const identity = walletIdentity({ chain: wallet?.chain, address: wallet?.address, network: wallet?.network });
   if (!identity || typeof signAndBroadcast !== "function" || typeof record !== "function") throw new Error("invalid_wallet_signer");
   const request = { routeId, amountIn, slippageBps, account: identity.address };
   const matchesRequest = value => value.routeId === routeId && value.chain === identity.network &&

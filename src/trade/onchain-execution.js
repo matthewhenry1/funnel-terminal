@@ -3,6 +3,7 @@ import bs58 from "bs58";
 import { isAddress } from "viem";
 import { z } from "zod";
 import { onchainRoutes, prepareOnchainSwap, quoteOnchainSwap, verifyOnchainSwap } from "./onchain-swaps.js";
+import { sepoliaSwapRoute } from "./onchain-ethereum.js";
 import { walletTradeAccount } from "./wallet-auth.js";
 
 const routeId = z.enum(onchainRoutes.map(route => route.id));
@@ -20,7 +21,7 @@ const operations = {
   get_swap_status: z.strictObject({ intentId: z.string().max(120), txId: z.string().min(64).max(88) }),
 };
 const descriptions = {
-  list_trade_routes: "List externally signed exact-input Ethereum and Solana swap routes and their asset units.",
+  list_trade_routes: "List externally signed Sepolia testnet routes and their asset units.",
   quote_swap: "Quote a swap in token base units. The quote includes an output floor and an expiry in UTC milliseconds.",
   prepare_swap: "Simulate and prepare an unsigned transaction for the connected wallet, retaining the quoted minimum and expiry. Sign and broadcast it with your external signer.",
   get_swap_status: "Verify a submitted transaction against the prepared intent and report on-chain finality and the received output.",
@@ -28,6 +29,7 @@ const descriptions = {
 const noStore = { "Cache-Control": "no-store, no-transform" };
 const savedFor = 7 * 24 * 60 * 60 * 1000;
 const maxQuoteAge = 2 * 60 * 1000;
+const executionRoutes = Object.freeze([sepoliaSwapRoute]);
 
 function findRoute(id) {
   return onchainRoutes.find(route => route.id === id);
@@ -49,6 +51,7 @@ function onchainFailure(code, status, message) {
 const invalid = () => onchainFailure("invalid_request", 400, "Check the network, wallet address and amount.");
 const expired = () => onchainFailure("quote_expired", 409, "Get a fresh quote before preparing the swap.");
 const unavailable = () => onchainFailure("route_unavailable", 503, "Chain verification or simulation is unavailable. Try a fresh quote.");
+const disabled = () => onchainFailure("trade_route_disabled", 403, "Swaps are available on Ethereum Sepolia testnet.");
 const forbidden = () => onchainFailure("wallet_mismatch", 403, "The route or wallet does not match this execution session.");
 const missing = () => onchainFailure("intent_not_found", 404, "This prepared intent is unavailable.");
 const okay = body => ({ status: 200, body });
@@ -106,6 +109,7 @@ export class OnchainTradeIntents {
   }
 
   async prepare(input) {
+    if (input.routeId !== sepoliaSwapRoute.id) return disabled();
     if (input.expiresAt <= Date.now()) return expired();
     const key = await intentKey(input);
     const row = this.sql.exec("SELECT payload FROM prepared_trade WHERE request_key = ?", key).toArray()[0];
@@ -162,15 +166,20 @@ export class OnchainTradeIntents {
 }
 
 async function executionCall(env, operation, args, identity) {
-  if (operation === "list_trade_routes") return okay({ routes: identity ? onchainRoutes.filter(route => !route.testnet) : onchainRoutes });
-  const details = operation === "get_swap_status" ? parseIntent(args.intentId) : args;
+  const receiptRead = operation === "get_swap_status";
+  if (operation === "list_trade_routes") {
+    return okay({ routes: identity ? executionRoutes.filter(route => route.chain === identity.network) : executionRoutes });
+  }
+  const details = receiptRead ? parseIntent(args.intentId) : args;
   if (!details) return invalid();
   const route = findRoute(details.routeId);
   if (!route) return invalid();
+  if (!receiptRead && route.id !== sepoliaSwapRoute.id) return disabled();
+  if (identity && route.chain !== identity.network) return forbidden();
   const supplied = details.account ?? identity?.address;
   const owner = supplied ? normalizeAccount(details.routeId, supplied) : null;
   if (supplied && !owner) return invalid();
-  if (identity && (route.chain !== identity.network || owner !== identity.address)) return forbidden();
+  if (identity && owner !== identity.address) return forbidden();
 
   try {
     if (operation === "quote_swap") return okay(await quoteOnchainSwap({ ...args, account: owner ?? undefined }, { env }));
@@ -198,7 +207,7 @@ export async function handleOnchainTrade(request, env) {
   const origin = request.headers.get("Origin");
   if (origin && origin !== new URL(request.url).origin) return response(forbidden());
   if (request.method === "GET") {
-    return response(okay({ routes: onchainRoutes, walletConnectProjectId: env.WALLETCONNECT_PROJECT_ID || null }));
+    return response(okay({ routes: executionRoutes, walletConnectProjectId: env.WALLETCONNECT_PROJECT_ID || null }));
   }
   if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "GET, POST", ...noStore } });
   if (request.headers.get("Content-Type")?.split(";", 1)[0].trim().toLowerCase() !== "application/json") return response(invalid());
@@ -237,7 +246,7 @@ export async function handleOnchainMcp(request, env) {
   }
   const handler = createMcpHandler(() => {
     const server = new McpServer({ name: "terminal-onchain-trade", version: "1.0.0" }, {
-      instructions: "This server quotes and prepares unsigned swaps for the authenticated wallet. Use your external signer to broadcast. Recover uncertain submissions with get_swap_status before signing again.",
+      instructions: "This server quotes and prepares unsigned Sepolia testnet swaps for the authenticated wallet. Use your external signer to broadcast. Recover uncertain submissions with get_swap_status before signing again.",
     });
     for (const [operation, inputSchema] of Object.entries(operations)) {
       server.registerTool(operation, { description: descriptions[operation], inputSchema, annotations: {

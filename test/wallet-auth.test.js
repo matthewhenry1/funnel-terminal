@@ -9,6 +9,8 @@ import { McpServer, createMcpHandler } from "@modelcontextprotocol/server";
 import bs58 from "bs58";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import worker from "../src/index.js";
+import { OnchainTradeIntents } from "../src/trade/onchain-execution.js";
+import { ethereumSepoliaId } from "../src/onchain/network-ids.js";
 import { WalletAuth, handleWalletAuth, walletTradeAccount } from "../src/trade/wallet-auth.js";
 import {
   TRADE_MCP_PATH, WALLET_CHALLENGE_PATH, WALLET_EXCHANGE_PATH, encodeWalletBytes, tradeScopes,
@@ -227,10 +229,9 @@ test("the Worker trade MCP allows the wallet's route and rejects cross-wallet or
   const unauthorized = await worker.fetch(new Request(serverUrl, { method: "POST" }), env);
   assert.equal(unauthorized.status, 401);
   const tools = ["list_trade_routes", "quote_swap", "prepare_swap", "get_swap_status"];
-  for (const [signer, routeId, otherRouteId, otherAddress] of [
-    [ethereum(), "ethereum-eth-usdc", "solana-sol-usdc", ethereum().address],
-    [solana(), "solana-sol-usdc", "ethereum-eth-usdc", solana().address],
-  ]) {
+  for (const signer of [{ ...ethereum(), network: ethereumSepoliaId }, ethereum(), solana()]) {
+    const isSepolia = signer.network === ethereumSepoliaId;
+    const routeId = "sepolia-eth-usdc";
     let signatures = 0;
     let rejectNextToken = false;
     const client = await connectWalletMcpTrade({ serverUrl, signer: { ...signer, signMessage: input => {
@@ -249,16 +250,49 @@ test("the Worker trade MCP allows the wallet's route and rejects cross-wallet or
     rejectNextToken = true;
     assert.deepEqual((await client.listTools()).tools.map(tool => tool.name), tools);
     assert.equal(signatures, 2);
+    const listing = await client.callTool({ name: "list_trade_routes", arguments: {} });
+    assert.deepEqual(listing.structuredContent.routes.map(route => route.id), isSepolia ? [routeId] : []);
     const base = { amountIn: "100000000", slippageBps: 50 };
     const beforeQuote = rpcRequests;
     const ownRoute = await client.callTool({ name: "quote_swap", arguments: { ...base, routeId } });
-    assert.equal(ownRoute.structuredContent.error.code, "route_unavailable");
-    assert.ok(rpcRequests > beforeQuote, "The matching wallet can reach its onchain quote adapter.");
-    const mismatch = await client.callTool({ name: "quote_swap", arguments: { ...base, routeId, account: otherAddress } });
+    assert.equal(ownRoute.structuredContent.error.code, isSepolia ? "route_unavailable" : "wallet_mismatch");
+    assert.equal(rpcRequests > beforeQuote, isSepolia);
+    const beforeDenied = rpcRequests;
+    const mismatch = await client.callTool({ name: "quote_swap", arguments: { ...base, routeId, account: ethereum().address } });
     assert.equal(mismatch.isError, true);
-    assert.equal(mismatch.structuredContent.error.code, "wallet_mismatch");
-    const wrongRoute = await client.callTool({ name: "quote_swap", arguments: { ...base, routeId: otherRouteId } });
-    assert.equal(wrongRoute.isError, true);
-    assert.ok(["wallet_mismatch", "invalid_request"].includes(wrongRoute.structuredContent.error.code));
+    assert.ok(["wallet_mismatch", "invalid_request"].includes(mismatch.structuredContent.error.code));
+    for (const blocked of ["ethereum-eth-usdc", "solana-sol-usdc"]) {
+      const denied = await client.callTool({ name: "quote_swap", arguments: { ...base, routeId: blocked } });
+      assert.equal(denied.isError, true);
+      assert.equal(denied.structuredContent.error.code, "trade_route_disabled");
+    }
+    assert.equal(rpcRequests, beforeDenied);
   }
+});
+
+test("browser and durable intent boundaries reject real-funds quotes and preparation before RPC", async t => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  const target = new OnchainTradeIntents(durableState(db), {});
+  const fetcher = t.mock.method(globalThis, "fetch", () => assert.fail("Disabled trade routes never reach an RPC"));
+  const env = { ONCHAIN_TRADE: { getByName: () => assert.fail("Disabled routes never reach the intent object") } };
+  const url = origin + "/api/trade/onchain";
+  const listing = await worker.fetch(new Request(url), env).then(response => response.json());
+  assert.deepEqual(listing.routes.map(route => [route.id, route.chain, route.testnet]), [
+    ["sepolia-eth-usdc", ethereumSepoliaId, true],
+  ]);
+  for (const [routeId, account] of [["ethereum-eth-usdc", ethereum().address], ["solana-sol-usdc", solana().address],
+    ["solana-neet-sol", solana().address]]) {
+    const args = { routeId, account, amountIn: "100000000", slippageBps: 50 };
+    for (const operation of ["quote_swap", "prepare_swap"]) {
+      const requestArgs = operation === "prepare_swap" ? { ...args, minimumOut: "1", expiresAt: Date.now() + 10000 } : args;
+      const response = await worker.fetch(new Request(url, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ operation, args: requestArgs }),
+      }), env);
+      assert.equal(response.status, 403, routeId);
+      assert.equal((await response.json()).error.code, "trade_route_disabled");
+    }
+    assert.equal((await target.prepare({ ...args, expiresAt: Date.now() + 10000 })).body.error.code, "trade_route_disabled");
+  }
+  assert.equal(fetcher.mock.callCount(), 0);
 });

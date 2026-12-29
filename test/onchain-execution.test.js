@@ -2,17 +2,18 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import worker from "../src/index.js";
+import { ethereumSepoliaChainId, ethereumSepoliaId } from "../src/onchain/network-ids.js";
 import { OnchainTradeIntents } from "../src/trade/onchain-execution.js";
 
 const hex = value => BigInt(value).toString(16).padStart(64, "0");
 const word = value => "0x" + hex(value);
 const quantity = value => "0x" + value.toString(16);
 const wallet = "0x" + "ab".repeat(20);
-const router = "0x7a250d5630b4cf539739df2c5dacb4c659f2488d";
-const factory = "0x5c69bee701ef814a2b6a3edd4b1652cb9cc5aa6f";
-const weth = "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2";
-const usdc = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48";
-const pool = "0xb4e16d0168e52d35cacd2c6185b44281ec28c9dc";
+const router = "0xee567fe1712faf6149d80da1e6934e354124cfe3";
+const factory = "0xf62c03e08ada871a0beb309762e260a7a6a880e6";
+const weth = "0xfff9976782d46cc05630d1f6ebab18b2324d6b14";
+const usdc = "0x1c7d4b196cb0c7b01d743fbc6116a902379c7238";
+const pool = "0x72e46e15ef83c896de44b1874b4af7ddab5b4f74";
 const outputAmount = 14_000_000n;
 const inputAmount = 10_000_000_000_000_000n;
 const callResult = "0x" + [32n, 2n, inputAmount, outputAmount].map(hex).join("");
@@ -31,7 +32,7 @@ test("public prepare keeps one unsigned intent through retry and restart, then r
   } } } };
   let intents = new OnchainTradeIntents(state, {});
   const env = { ONCHAIN_TRADE: { getByName(name) {
-    assert.equal(name, `eip155:1:${wallet}`);
+    assert.equal(name, `${ethereumSepoliaId}:${wallet}`);
     return { fetch: (url, args) => intents.fetch(new Request(url, args)) };
   } } };
 
@@ -42,9 +43,9 @@ test("public prepare keeps one unsigned intent through retry and restart, then r
   const confirmedBlock = makeBlock(blockNumber + 1, now / 1000 + 1);
   const txId = word(80);
   t.mock.method(globalThis, "fetch", async (endpoint, options) => {
-    assert.equal(endpoint, "https://eth.api.pocket.network");
+    assert.equal(endpoint, "https://ethereum-sepolia-rpc.publicnode.com");
     return Response.json(JSON.parse(options.body).map(({ id, method, params }) => {
-      if (method === "eth_chainId") return { id, result: "0x1" };
+      if (method === "eth_chainId") return { id, result: quantity(ethereumSepoliaChainId) };
       if (method === "eth_getBlockByNumber") {
         return { id, result: params[0] === "latest" ? makeBlock(blockNumber, now / 1000) : confirmedBlock };
       }
@@ -77,7 +78,7 @@ test("public prepare keeps one unsigned intent through retry and restart, then r
     }), env);
     return { status: res.status, payload: await res.json() };
   };
-  const request = { routeId: "ethereum-eth-usdc", amountIn: inputAmount.toString(), account: wallet, slippageBps: 50 };
+  const request = { routeId: "sepolia-eth-usdc", amountIn: inputAmount.toString(), account: wallet, slippageBps: 50 };
   const quote = await call("quote_swap", request);
   assert.equal(quote.status, 200);
   const prepare = { ...request, minimumOut: quote.payload.minimumOut, expiresAt: quote.payload.expiresAt };
@@ -93,7 +94,7 @@ test("public prepare keeps one unsigned intent through retry and restart, then r
   const poll = { intentId, txId };
   assert.equal((await call("get_swap_status", poll)).payload.state, "pending");
   const evidence = { from: wallet, to: router, blockHash: confirmedBlock.hash, blockNumber: confirmedBlock.number };
-  mined = { transaction: { ...evidence, hash: txId, input: transaction.data, value: transaction.value, chainId: "0x1" },
+  mined = { transaction: { ...evidence, hash: txId, input: transaction.data, value: transaction.value, chainId: quantity(ethereumSepoliaChainId) },
     receipt: { ...evidence, transactionHash: txId, status: "0x1", logs: [{
       address: usdc, transactionHash: txId, blockHash: confirmedBlock.hash, removed: false,
       topics: ["0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef", word(pool), word(wallet)], data: word(outputAmount),

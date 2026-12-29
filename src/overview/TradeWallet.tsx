@@ -134,7 +134,7 @@ export function TradeWallet() {
   const reviewHeading = useRef<HTMLHeadingElement>(null);
   const amountField = useRef<HTMLInputElement>(null);
   const focusAfterRecovery = useRef(false);
-  const defaultRoute = config?.routes.find(item => !item.testnet) ?? config?.routes[0];
+  const defaultRoute = config?.routes[0];
   const route = routeId ? config?.routes.find(item => item.id === routeId) : defaultRoute;
   const reverse = route && config?.routes.find(candidate => candidate.id !== route.id && candidate.chain === route.chain &&
     sameAsset(candidate.input, route.output) && sameAsset(candidate.output, route.input));
@@ -279,7 +279,7 @@ export function TradeWallet() {
   }
 
   async function send() {
-    if (!route || !currentConnection || !account || !prepared || !accountIsReady ||
+    if (!route?.testnet || route.chain !== ethereumSepoliaId || !currentConnection || !account || !prepared || !accountIsReady ||
         prepared.simulation?.state !== "passed" || prepared.expiresAt <= Date.now() || awaitingReceipt || !begin("wallet")) return;
     const revision = generation.current;
     setPrepared(null);
@@ -329,6 +329,7 @@ export function TradeWallet() {
           selectRoute(defaultRoute.id);
         }}>Open {defaultRoute.input.symbol} → {defaultRoute.output.symbol}{defaultRoute.testnet && " test swap"}</button>
       </div> : !route && <p className="trade-empty" role="status">No swap routes are configured.</p>}
+      {config && <p className="trade-empty">Swaps use Sepolia test funds. <a href="/trade/NVDA">Paper trade NVDA</a></p>}
       {route && config && <form onSubmit={event => { event.preventDefault(); if (!quote || expired) void requestQuote(); }}>
         <div className="trade-amounts">
           <div className="trade-amount-panel trade-sell">

@@ -66,7 +66,11 @@ Run `node scripts/probe-alpha-strategy-controls.mjs ALPHA_SQLITE_EXPORT` against
 
 With argument `723` the command prices the two flow controls and the signal on the same retained finalized entry and 1h blocks, using at most ten read-only JSON-RPC methods. All three 0.01 ETH buys quoted. Every exact-size sell returned insufficient liquidity, so every return stayed null. The newest-in-window policy selected the signal itself. The earlier separate preceding-hour test matched a distinct 8MORE control, which also lacked an executable 1h exit. This demonstrates meaningful selection disagreement across the pilot and gives no matched cost-adjusted return. [Entry block](https://robinhoodchain.blockscout.com/block/149146724) · [1h block](https://robinhoodchain.blockscout.com/block/149180780) · [Gross-flow control](https://robinhoodchain.blockscout.com/tx/0xce309b50bbaca2f880dc518aade6b231c5529d65e9b448df1c70c3dae04545a8) · [Net-flow control](https://robinhoodchain.blockscout.com/tx/0x0672e842b3dae751e7b4a62f011396bda3aac29ab793eda3ebc88e2e8d5fd0df)
 
-### Alpha unified discovery and launch valuations 2026-12-29
+### Sepolia wallet execution and fork receipt 2026-12-29
+
+The disposable agent wallet ran the production authentication, quote, prepare and receipt code on a loopback fork of Sepolia block 12,438,794. It authenticated through a Sepolia SIWE challenge, simulated and signed the exact Uniswap V2 input, and confirmed a local receipt and ERC-20 balance delta. The fork returned 32.390891 test USDC for 0.001 test ETH and charged local gas of 0.000130755713399115 test ETH. Treat these values as execution evidence for the fork. The harness broadcasts exclusively to loopback. Mainnet Ethereum and Solana quote and prepare requests are rejected before provider or intent-storage calls. Existing paper execution remains covered by the automated tests.
+
+## Alpha unified discovery and launch valuations 2026-12-29
 
 One public DEX Screener token batch matched all 25 sampled Pons launches by chain, pool, base and quote. The observed payload supplied market cap, FDV and 24-hour volume for 25, change for 21 and liquidity for 11. The exact-pool adapter retained about 9 KiB for the batch. In a separate sample, Jupiter supplied market cap for 27 of 30 recent tokens and 50 of 50 trending tokens. Coverage is specific to the capture. The hosted collector has previously encountered DEX Screener throttling. [DEX Screener API](https://docs.dexscreener.com/api/reference) · [Jupiter Tokens API](https://developers.jup.ag/docs/tokens)
 
