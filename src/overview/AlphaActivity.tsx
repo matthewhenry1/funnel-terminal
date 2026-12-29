@@ -43,7 +43,9 @@ function eth(raw: string, signed = false) {
 
 export function TokenGlyph({ identity, contract, imageUrl }: { identity?: Identity; contract: string; imageUrl?: string | null }) {
   const [failedImage, setFailedImage] = useState<string | null>(null);
-  const seed = Number.parseInt(contract.slice(-2), 16);
+  const suffix = contract.slice(-2);
+  const seed = /^[0-9a-f]{2}$/i.test(suffix) ? Number.parseInt(suffix, 16) :
+    Array.from(suffix).reduce((sum, character) => sum + character.charCodeAt(0), 0);
   const text = (identity?.symbol ?? identity?.name ?? contract.slice(-2)).trim();
   return <span className="alpha-token-glyph" data-tint={seed % 4} aria-hidden="true">{imageUrl && failedImage !== imageUrl ?
     <img src={imageUrl} loading="lazy" referrerPolicy="no-referrer" alt="" onError={() => setFailedImage(imageUrl)}/> :
