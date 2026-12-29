@@ -105,6 +105,7 @@ async function coinMarketCapSnapshot(market, apiKey, fetcher, now) {
     return { reason: null, snapshot: {
       source: "CoinMarketCap", sourceUrl: "https://coinmarketcap.com/dexscan/" + chain + "/" + market.pool + "/",
       observedAt, retrievedAt, priceUsd, change24hPercent, volume24hUsd, liquidityUsd, fdvUsd,
+      ...(!direct && { baseAssetMetrics: "provider_pair_reversed" }),
     } };
   } catch {
     return { reason: "source_unavailable" };

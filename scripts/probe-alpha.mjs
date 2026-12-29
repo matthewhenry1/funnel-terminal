@@ -30,6 +30,11 @@ try {
     value.launches.map(launch => launch.evidenceId));
   const paper = tokenId ? await compare("token?" + new URLSearchParams({ id: tokenId }), "get_alpha_token", { id: tokenId },
     token => ({ id: token.id, paperOutcome: token.paperOutcome ?? null })) : null;
+  const { tools } = await client.listTools();
+  const paperHistory = tools.some(tool => tool.name === "get_alpha_paper_history")
+    ? await compare("paper-history?limit=25", "get_alpha_paper_history", { limit: 25 }) : null;
+  const firstHour = (paperHistory?.data.rows ?? []).map(row => row.exits.find(exit => exit.minutes === 60));
+  const measured = firstHour.filter(exit => exit?.profitable != null);
   const candidates = await read("candidates");
   const wallets = await read("wallets");
   const { head } = await read("events?includeSignals=true&limit=1");
@@ -44,7 +49,8 @@ try {
   }));
   const researchVenues = markets.data.markets.flatMap(market => market.researchVenue ?
     [{ id: market.id, venue: market.researchVenue }] : []);
-  const pass = markets.matches && sentiment.matches && launches.matches && (paper?.matches ?? true) && pools.length > 0 &&
+  const pass = markets.matches && sentiment.matches && launches.matches && (paper?.matches ?? true) &&
+    (!paperHistory || (paperHistory.matches && paperHistory.data.state === "available")) && pools.length > 0 &&
     pools.every(pool => pool.state === "available" && pool.missing.every(field => pool.expectedMissing.includes(field))) &&
     researchVenues.every(({ venue }) => venue.snapshot?.state === "available" &&
       venue.snapshot.liquidityUsd !== null && venue.snapshot.volume24hUsd !== null);
@@ -52,6 +58,9 @@ try {
     parity: { markets: markets.matches, sentiment: sentiment.matches, launches: launches.matches,
       ...(paper && { paper: paper.matches }) },
     ...(paper && { paper: { id: paper.data.id, outcome: paper.data.paperOutcome ?? null } }),
+    ...(paperHistory && { paperHistory: { parity: paperHistory.matches, state: paperHistory.data.state,
+      publications: firstHour.length, measured1h: measured.length, profitable1h: measured.filter(exit => exit.profitable).length,
+      nextBefore: paperHistory.data.nextBefore } }),
     researchVenues,
     indicators: Object.fromEntries(["coinMarketCap", "usStockOutlook", "usFinancialStress"].map(key =>
       [key, { value: sentiment.data[key]?.value, state: sentiment.data[key]?.state }])),

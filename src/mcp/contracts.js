@@ -245,7 +245,7 @@ const curatedMarketSnapshot = z.strictObject({
   state: z.enum(["available", "stale"]), source: z.enum(["DEX Screener", "CoinMarketCap"]), sourceUrl: z.url(),
   retrievedAt: epoch, observedAt: epoch.optional(), priceUsd: z.number().positive().nullable(), change24hPercent: z.number().nullable(),
   volume24hUsd: z.number().nonnegative().nullable(), liquidityUsd: z.number().nonnegative().nullable(),
-  fdvUsd: z.number().positive().nullable(),
+  fdvUsd: z.number().positive().nullable(), baseAssetMetrics: z.literal("provider_pair_reversed").optional(),
 });
 export const curatedMarketSchema = z.strictObject({
   id: curatedMarketId, symbol: z.string(), chain: z.string(), network: z.string(), venue: z.string(), token: z.string(),
@@ -291,6 +291,23 @@ const alphaPaperQuote = z.strictObject({
 });
 const alphaPricePoint = z.strictObject({ kind: z.enum(["opening_reference", "swap_mark"]), value: z.number().positive(),
   at: epoch, block: count, evidenceId: z.string(), sourceUrl: z.url() });
+const alphaPaperOutcome = z.strictObject({ cursor: count, publishedAt: epoch, correctedAt: epoch.nullable(), poolId: hash,
+  inWei: rawAmount, quoter: address, observations: z.array(alphaPaperQuote).length(6) });
+const paperPageSize = z.number().int().min(1).max(25);
+export const alphaPaperHistoryInput = z.strictObject({ before: count.positive().optional(), limit: paperPageSize.optional() });
+export const alphaPaperHistory = z.strictObject({
+  state: z.enum(["available", "unavailable"]), quoteUnit: z.literal("ETH"),
+  basis: z.literal("same_pool_quote_before_transaction_costs"),
+  nextBefore: count.nullable(),
+  rows: z.array(alphaCandidate.pick({ id: true, poolId: true, identity: true, signal: true }).extend({
+    cursor: count, publishedAt: epoch, windowThroughAt: epoch, correctedAt: epoch.nullable(),
+    sampleState: z.enum(["sampled", "not_sampled", "outside_sample_retention", "corrected"]),
+    outcome: alphaPaperOutcome.nullable(),
+    exits: z.array(z.strictObject({ minutes: count, status: z.enum(["quoted", "pending", "provisional", "missed",
+      "unavailable", "illiquid", "entry_missing", "orphaned", "corrected"]),
+      profitable: z.boolean().nullable(), returnPercent: z.number().nullable() })).max(5),
+  })).max(25),
+});
 export const alphaToken = z.strictObject({
   schemaVersion: z.literal(1), chain: z.literal("Robinhood Chain"), chainId: z.literal(4663), id: alphaId,
   state, reason: z.string(), revision: z.string(), evidenceCursor: count.nullable(), launch: launch.nullable(),
@@ -312,8 +329,7 @@ export const alphaToken = z.strictObject({
   context: z.strictObject({ kind: z.literal("protocol"), description: z.string(), source: z.string(),
     sourceUrl: z.url(), projectUrl: z.url(), evidenceId: z.string() }).nullable(), profileReason: z.string(),
   swaps: z.array(alphaSwap.extend({ receivedAt: epoch, logIndex: count })),
-  paperOutcome: z.strictObject({ cursor: count, publishedAt: epoch, correctedAt: epoch.nullable(), poolId: hash,
-    inWei: rawAmount, quoter: address, observations: z.array(alphaPaperQuote).length(6) }).optional(),
+  paperOutcome: alphaPaperOutcome.optional(),
 });
 export const alphaEvents = z.strictObject({
   head: count, earliestCursor: count, nextCursor: count, hasMore: z.boolean(),

@@ -2,11 +2,12 @@ import { QueryClient, QueryClientProvider, skipToken, useQuery } from "@tanstack
 import { useEffect, useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
 import type { z } from "zod";
-import type { alphaCandidatesOutput, alphaTape, alphaToken, alphaWalletsOutput, curatedMarketDirectorySchema, launches } from "../mcp/contracts.js";
+import type { alphaCandidatesOutput, alphaPaperHistory, alphaTape, alphaToken, alphaWalletsOutput, curatedMarketDirectorySchema, launches } from "../mcp/contracts.js";
 import { AlphaResearchDetail, SwapReceipts, TokenGlyph, age, formatSwapCount, short, stamp } from "./AlphaActivity.js";
 import type { marketSentimentSchema } from "../market/sentiment-schema.js";
 import type { alphaDiscoveryOutput } from "../onchain/alpha-discovery.js";
-import { AlphaDiscovery, AlphaLaunchDiscovery } from "./AlphaDiscovery.js";
+import { AlphaDiscovery, type DiscoveryNetwork } from "./AlphaDiscovery.js";
+import { AlphaPaperHistory } from "./AlphaPaperHistory.js";
 import { AlphaSentiment } from "./AlphaSentiment.js";
 import { AlphaWallets } from "./AlphaWallets.js";
 import { TokenArtwork } from "./TokenArtwork.js";
@@ -28,8 +29,8 @@ const signals: Record<Candidate["signal"], string> = {
   net_buying: "Net buying in the window",
 };
 
-function useAlphaData<T>(key: string | null, interval = 60_000, paused = false) {
-  const { data, isError } = useQuery<T>({
+function useAlphaData<T>(key: string | null, interval: number | false = 60_000, paused = false) {
+  const { data, isError, isFetching, refetch } = useQuery<T>({
     queryKey: ["alpha", key],
     enabled: key !== null && !paused,
     queryFn: key === null ? skipToken : async ({ signal }) => {
@@ -38,9 +39,9 @@ function useAlphaData<T>(key: string | null, interval = 60_000, paused = false) 
       return response.json();
     },
     refetchInterval: interval,
-    refetchOnWindowFocus: interval < 60_000,
+    refetchOnWindowFocus: interval !== false && interval < 60_000,
   });
-  return { data: data ?? null, error: isError };
+  return { data: data ?? null, error: isError, isFetching, refetch };
 }
 
 function eth(raw: string, signed = false) {
@@ -184,8 +185,8 @@ function PoolTable({ markets, selected, inspect, navigation }: {
     return (sorting.ascending ? 1 : -1) * (l - r);
   }) : rows;
 
-  function renderChange(value: number | null) {
-    return value === null ? <span className="muted" aria-label="24-hour change unavailable">—</span> :
+  function renderChange(value: number | null, reason: string) {
+    return value === null ? <span className="muted" title={reason} aria-label={reason}>—</span> :
       <span className={value > 0 ? "up" : value < 0 ? "down" : undefined}>{screenerChange.format(value)}%</span>;
   }
   function renderUsd(value: number | null) {
@@ -245,7 +246,11 @@ function PoolTable({ markets, selected, inspect, navigation }: {
           </button>
         </th>)}
       </tr></thead>
-      <tbody>{visible.map(({ market, snapshot, values }) => <tr key={market.id} data-selected={market.id === selected || undefined}>
+      <tbody>{visible.map(({ market, snapshot, values }) => {
+        const reversed = snapshot?.baseAssetMetrics === "provider_pair_reversed";
+        const changeReason = reversed ? `CoinMarketCap reports the 24-hour change for ${market.quoteUnit} on this pair.` :
+          snapshot ? `${snapshot.source} has no 24-hour change for this asset and pool.` : "24-hour snapshot unavailable.";
+        return <tr key={market.id} data-selected={market.id === selected || undefined}>
         <th scope="row"><a id={`pool-row-${market.id}`} href={`/alpha?pool=${encodeURIComponent(market.id)}`}
           aria-label={market.symbol + " pool"} aria-current={market.id === selected || undefined} onClick={event => inspect(event, market)}>
           <TokenArtwork chain={market.chain} address={market.token} symbol={market.symbol}/>
@@ -255,18 +260,18 @@ function PoolTable({ markets, selected, inspect, navigation }: {
         <td data-col="price" data-preview={sorting?.key} title={snapshot ? snapshot.source + " · " + stamp.format(snapshot.observedAt ?? snapshot.retrievedAt) : undefined}>
           <strong>{values.price === null ? "—" : screenerUsd.format(values.price)}</strong>
           {snapshot?.state === "stale" ? <small>Delayed</small> : !snapshot ? <small>Snapshot unavailable</small> :
-            values.day !== null && <small className="alpha-price-mobile-change" aria-label="24-hour change">
-              {renderChange(values.day)} <span>24h</span>
+            <small className="alpha-price-mobile-change">
+              {renderChange(values.day, changeReason)} <span>{values.day === null ? "24h unavailable" : "24h"}</span>
             </small>}
           <small className="alpha-price-compact-stat" data-compact-stat="volume">{renderUsd(values.volume)} <span>24h vol</span></small>
           <small className="alpha-price-compact-stat" data-compact-stat="liquidity">{renderUsd(values.liquidity)} <span>liquidity</span></small>
           <small className="alpha-price-compact-stat" data-compact-stat="fdv">{renderUsd(values.fdv)} <span>est. FDV</span></small>
         </td>
-        <td data-col="day">{renderChange(values.day)}</td>
+        <td data-col="day">{renderChange(values.day, changeReason)}{values.day === null && snapshot && <small>Unavailable</small>}</td>
         <td data-col="volume">{renderUsd(values.volume)}</td>
         <td data-col="liquidity">{renderUsd(values.liquidity)}</td>
         <td data-col="fdv">{renderUsd(values.fdv)}</td>
-      </tr>)}</tbody>
+      </tr>; })}</tbody>
     </table>
     {!visible.length && <p className="alpha-empty" role="status">No pools match these filters.</p>}
     {visible.some(({ snapshot }) => snapshot) && <footer className="alpha-pool-source">
@@ -307,12 +312,12 @@ function CandidateBoard({ board, error, tokenId, poolId, inspect, children }: {
   const [sort, setSort] = useState("signal");
   const [view, setView] = useState<"pools" | "discover" | "signals" | "wallets">(tokenId ? "signals" : "pools");
   type Discovery = z.infer<typeof alphaDiscoveryOutput>;
-  const [discoveryNetwork, setDiscoveryNetwork] = useState<"robinhood" | "solana">("robinhood");
-  const [discoveryMode, setDiscoveryMode] = useState<Discovery["mode"]>("trending");
+  const [discoveryNetwork, setDiscoveryNetwork] = useState<DiscoveryNetwork>("");
+  const [discoveryMode, setDiscoveryMode] = useState<Discovery["mode"]>("recent");
   const discovering = view === "discover" && !tokenId && !poolId;
-  const discovery = useAlphaData<Discovery>(discovering && discoveryNetwork === "solana"
+  const discovery = useAlphaData<Discovery>(discovering && discoveryNetwork !== "robinhood"
     ? "/api/alpha/discovery?mode=" + discoveryMode : null);
-  const launchDiscovery = useAlphaData<z.infer<typeof launches>>(discovering && discoveryNetwork === "robinhood"
+  const launchDiscovery = useAlphaData<z.infer<typeof launches>>(discovering && discoveryNetwork !== "solana"
     ? "/api/alpha/launches?limit=25" : null);
   const sentiment = useAlphaData<z.infer<typeof marketSentimentSchema>>(!tokenId && !poolId ? "/api/alpha/sentiment" : null, 300_000);
   const wallets = useAlphaData<z.infer<typeof alphaWalletsOutput>>(view === "wallets" && !tokenId && !poolId
@@ -378,16 +383,8 @@ function CandidateBoard({ board, error, tokenId, poolId, inspect, children }: {
     </div>}
     <div hidden={view !== "pools"}>{children(view === "pools" ? navigation : null)}</div>
     {view !== "pools" && <div className="alpha-toolbar alpha-signal-toolbar">{navigation}</div>}
-    {discovering && <>
-      <div className="alpha-views alpha-discovery-networks" role="group" aria-label="Discovery network">
-        {(["robinhood", "solana"] as const).map(network => <button type="button" key={network}
-          aria-pressed={discoveryNetwork === network} onClick={() => setDiscoveryNetwork(network)}>
-          {network === "robinhood" ? "Robinhood" : "Solana"}
-        </button>)}
-      </div>
-      {discoveryNetwork === "robinhood" ? <AlphaLaunchDiscovery {...launchDiscovery}/> :
-        <AlphaDiscovery {...discovery} mode={discoveryMode} onMode={setDiscoveryMode}/>}
-    </>}
+    {discovering && <AlphaDiscovery robinhood={launchDiscovery} solana={discovery}
+      network={discoveryNetwork} mode={discoveryMode} onNetwork={setDiscoveryNetwork} onMode={setDiscoveryMode}/>}
     {view === "wallets" && !tokenId && !poolId && <AlphaWallets data={wallets.data} error={wallets.error}/>}
     {view === "signals" && <section className="panel alpha-board" data-compact={rows.length === 0 || undefined} aria-label="Alpha signals">
       <header className="section-head alpha-board-head">
@@ -440,7 +437,21 @@ function CandidateBoard({ board, error, tokenId, poolId, inspect, children }: {
       {!rows.length && <p className="alpha-empty" role="status">{board?.status === "observed" ?
         "No signals met the criteria in the latest verified window." : "The latest scan is still being verified."}</p>}
     </section>}
+    {view === "signals" && !tokenId && !poolId && <PaperHistoryPanel/>}
   </div>;
+}
+
+function PaperHistoryPanel() {
+  const [pages, setPages] = useState<number[]>([]);
+  const before = pages.at(-1);
+  const path = "/api/alpha/paper-history" + (before === undefined ? "" : "?before=" + before);
+  const query = useAlphaData<z.infer<typeof alphaPaperHistory>>(path, false);
+  return <AlphaPaperHistory data={query.data} error={query.error} loading={query.isFetching}
+    refresh={() => { void query.refetch(); }} previous={pages.length ? () => setPages(pages.slice(0, -1)) : undefined}
+    next={query.data?.nextBefore ? () => {
+      const cursor = query.data?.nextBefore;
+      if (cursor) setPages([...pages, cursor]);
+    } : undefined}/>;
 }
 
 type AlphaProps = { active: boolean; dark: boolean; tokenId?: string | null; onSelectToken?: (id: string | null) => void; references?: UsdReference[] };

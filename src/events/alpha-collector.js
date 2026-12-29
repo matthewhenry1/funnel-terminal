@@ -9,7 +9,7 @@ import { publishAlphaBoard } from "../onchain/alpha-board.js";
 import { alphaCandidateHistoryMs, alphaCandidateLookbackMs, alphaCandidates, defaultAlphaCandidateLimit, maxAlphaCandidateLimit } from "../onchain/alpha-candidates.js";
 import { advancePoolTape, emptyPoolTape, poolTapeDisplayLimit } from "../onchain/alpha-pool-tape.js";
 import { confirmPonsPaperQuote, observePonsPaperQuote, paperQuoteDelayMs, paperQuoteGraceMs, paperQuoteHorizons,
-  paperQuoteInputWei, ponsNativePoolKey, ponsQuoter } from "../onchain/alpha-paper-quotes.js";
+  paperExitResults, paperQuoteInputWei, ponsNativePoolKey, ponsQuoter } from "../onchain/alpha-paper-quotes.js";
 import { emptyAlphaWallets, summarizeWalletActivity } from "../onchain/robinhood-wallet-activity.js";
 import { emptyAlphaTape, RobinhoodTape } from "../onchain/robinhood-tape.js";
 
@@ -72,6 +72,8 @@ export class AlphaCollector {
       cursor INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, block INTEGER NOT NULL, received_at INTEGER NOT NULL, payload TEXT NOT NULL
     )`);
     this.sql.exec("CREATE INDEX IF NOT EXISTS alpha_event_kind_cursor ON alpha_events(kind, cursor DESC)");
+    this.sql.exec(`CREATE INDEX IF NOT EXISTS alpha_publication_correction_cursor ON alpha_events(
+      CAST(json_extract(payload, '$.originalCursor') AS INTEGER), cursor DESC) WHERE kind = 'signal.publication_corrected'`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS alpha_paper_quotes (
       cursor INTEGER PRIMARY KEY, token_id TEXT NOT NULL, published_at INTEGER NOT NULL,
       next_at INTEGER, corrected_at INTEGER, payload TEXT NOT NULL
@@ -814,10 +816,37 @@ export class AlphaCollector {
   paperOutcome(id, poolId) {
     const row = this.rows(`SELECT cursor, published_at, corrected_at, payload FROM alpha_paper_quotes WHERE token_id = ?
       AND json_extract(payload, '$.poolId') = ? ORDER BY cursor DESC LIMIT 1`, id, poolId)[0];
-    if (!row) return null;
-    const { observations } = JSON.parse(row.payload);
-    return { cursor: row.cursor, publishedAt: row.published_at, correctedAt: row.corrected_at,
-      poolId, inWei: paperQuoteInputWei, quoter: ponsQuoter, observations };
+    return row ? this.paperQuoteOutcome(row.cursor, row.published_at, row.corrected_at, poolId, row.payload) : null;
+  }
+
+  paperQuoteOutcome(cursor, publishedAt, correctedAt, poolId, payload) {
+    const { observations } = JSON.parse(payload);
+    return { cursor, publishedAt, correctedAt, poolId, inWei: paperQuoteInputWei, quoter: ponsQuoter, observations };
+  }
+
+  paperHistory({ before = Number.MAX_SAFE_INTEGER, limit = 20 }) {
+    const records = this.rows(`WITH page AS (
+        SELECT cursor, received_at, payload FROM alpha_events
+        WHERE kind = 'signal.published' AND cursor < ? ORDER BY cursor DESC LIMIT ?
+      )
+      SELECT page.*, jobs.payload AS job, COALESCE(jobs.corrected_at, (
+        SELECT received_at FROM alpha_events INDEXED BY alpha_publication_correction_cursor
+        WHERE kind = 'signal.publication_corrected' AND CAST(json_extract(payload, '$.originalCursor') AS INTEGER) = page.cursor
+        ORDER BY cursor DESC LIMIT 1
+      )) AS corrected_at
+      FROM page LEFT JOIN alpha_paper_quotes jobs ON jobs.cursor = page.cursor ORDER BY page.cursor DESC`, before, limit + 1);
+    const cutoff = Date.now() - paperSampleRetention;
+    const rows = records.slice(0, limit).map(row => {
+      const { cursor, received_at: publishedAt, corrected_at: correctedAt, job } = row;
+      const { candidate: { id, poolId, identity, signal, window } } = JSON.parse(row.payload);
+      const outcome = job ? this.paperQuoteOutcome(cursor, publishedAt, correctedAt, poolId, job) : null;
+      const sampleState = correctedAt !== null ? "corrected" : outcome ? "sampled" :
+        publishedAt < cutoff ? "outside_sample_retention" : "not_sampled";
+      return { cursor, publishedAt, correctedAt, id, poolId, identity, signal, windowThroughAt: window.throughAt,
+        sampleState, outcome, exits: paperExitResults(outcome) };
+    });
+    return { state: "available", quoteUnit: "ETH", basis: "same_pool_quote_before_transaction_costs",
+      nextBefore: records.length > limit ? rows.at(-1).cursor : null, rows };
   }
 
   publicationQuoteMark(candidate) {
@@ -1094,6 +1123,7 @@ export class AlphaCollector {
     }
     if (pathname === "/launches") return Response.json(this.launches(await request.json()));
     if (pathname === "/events") return Response.json(this.events(await request.json()));
+    if (pathname === "/paper-history") return Response.json(this.paperHistory(await request.json()));
     if (pathname === "/activity") return Response.json(this.activity());
     if (pathname === "/candidates") return Response.json(this.candidates(await request.json()));
     if (pathname === "/wallets") return Response.json(this.wallets(await request.json()));

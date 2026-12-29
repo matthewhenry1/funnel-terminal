@@ -68,6 +68,7 @@ test("provider throttling uses a bounded CoinMarketCap fallback with exact rever
   assert.equal(first.snapshot.priceUsd, 0.0032);
   assert.equal(first.snapshot.change24hPercent, null);
   assert.equal(first.snapshot.fdvUsd, null);
+  assert.equal(first.snapshot.baseAssetMetrics, "provider_pair_reversed");
   assert.equal(first.snapshot.liquidityUsd, 100);
   at += 10 * 60_000;
   const second = await refreshMarketSnapshot(market, first, options);

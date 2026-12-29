@@ -113,6 +113,10 @@ function buildServer(services, era) {
     register("get_alpha_candidates", "Read the evidence-backed Robinhood Chain Alpha board. Returns named pools with material net ETH inflow and at least two counted buys in a complete retained window, with explicit pilot thresholds. Acceleration compares gross flow across matching windows. Includes coverage, exclusions, receipt links and recent non-orphaned signal publications.",
       schemas.alphaCandidatesInput, schemas.alphaCandidatesOutput, services.alphaCandidates);
   }
+  if (services.alphaPaperHistory) {
+    register("get_alpha_paper_history", "Read a bounded page of retained signal publications and same-pool paper quote outcomes. Use nextBefore for older publications. Returns sampling gaps, corrections, and finalized profit flags before transaction costs.",
+      schemas.alphaPaperHistoryInput, schemas.alphaPaperHistory, services.alphaPaperHistory);
+  }
   if (services.alphaWallets) {
     register("get_alpha_wallets", "Read addresses ranked by attributed gross ETH pool flow in a complete Robinhood Chain window. Shows exact-token transfer evidence and counts for unattributed and excluded swaps. Optionally scope to an exact token and pool.",
       schemas.alphaWalletsInput, schemas.alphaWalletsOutput, services.alphaWallets);

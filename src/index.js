@@ -17,7 +17,7 @@ import { handlePaperReplay } from "./agent/paper-replay.js";
 import { historyRanges } from "./market/history.js";
 import { instruments, liveSources, tendies } from "./market/instruments.js";
 import { handleMcpRequest } from "./mcp/server.js";
-import { alphaCandidatesInput, alphaEventsInput, alphaTokenInput, alphaWalletsInput, curatedMarketsInput, poolTapeInput, launchInput } from "./mcp/contracts.js";
+import { alphaCandidatesInput, alphaEventsInput, alphaPaperHistoryInput, alphaTokenInput, alphaWalletsInput, curatedMarketsInput, poolTapeInput, launchInput } from "./mcp/contracts.js";
 import { readAlphaBoard } from "./onchain/alpha-board.js";
 import { emptyAlphaCandidates } from "./onchain/alpha-candidates.js";
 import { handleTokenLookup } from "./onchain/token-lookup.js";
@@ -58,6 +58,8 @@ async function alphaRead(env, path, args = {}) {
   }
   if (path === "activity") return emptyPoolActivity("chain_activity_feed_not_connected");
   if (path === "candidates") return emptyAlphaCandidates("chain_activity_feed_not_connected", args.limit);
+  if (path === "paper-history") return { state: "unavailable", quoteUnit: "ETH",
+    basis: "same_pool_quote_before_transaction_costs", nextBefore: null, rows: [] };
   if (path === "wallets") return emptyAlphaWallets(args, "chain_activity_feed_not_connected");
   if (path === "token") return emptyAlphaToken(args.id, "chain_activity_feed_not_connected");
   if (path === "tape" || path === "tape-cache") return emptyAlphaTape(args.id, "chain_activity_feed_not_connected");
@@ -534,6 +536,7 @@ function serve(request, env = {}, context) {
       alphaDiscovery: args => readAlphaDiscovery(env, args),
       alphaActivity: env.ALPHA_COLLECTOR ? () => alphaRead(env, "activity") : undefined,
       alphaCandidates: args => alphaRead(env, "candidates", args),
+      alphaPaperHistory: args => alphaRead(env, "paper-history", args),
       alphaWallets: args => alphaRead(env, "wallets", args),
       alphaEvents: env.ALPHA_COLLECTOR ? args => alphaRead(env, "events", args) : undefined,
       alphaToken: env.ALPHA_COLLECTOR ? args => alphaRead(env, "token", args) : undefined,
@@ -614,6 +617,18 @@ function serve(request, env = {}, context) {
     const parsed = alphaCandidatesInput.safeParse(query);
     if (!parsed.success || searchParams.size > 1) return Response.json({ error: "Invalid Alpha query" }, { status: 400 });
     return alphaRead(env, "candidates", parsed.data).then(data => Response.json(data, { headers: { "Cache-Control": "no-store" } }));
+  }
+  if (pathname === "/api/alpha/paper-history") {
+    if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
+    const query = Object.fromEntries(searchParams);
+    for (const key of ["before", "limit"]) {
+      if (/^\d{1,16}$/.test(query[key] ?? "")) query[key] = Number(query[key]);
+    }
+    const parsed = alphaPaperHistoryInput.safeParse(query);
+    if (!parsed.success || searchParams.size !== Object.keys(query).length) {
+      return Response.json({ error: "Invalid Alpha query" }, { status: 400 });
+    }
+    return alphaRead(env, "paper-history", parsed.data).then(data => Response.json(data, { headers: { "Cache-Control": "no-store" } }));
   }
   if (pathname === "/api/alpha/wallets") {
     if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });

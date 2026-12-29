@@ -90,3 +90,24 @@ export async function confirmPonsPaperQuote(quote, finalized, rpc = alphaRpc) {
   const { finality, ...observation } = quote;
   return { ...observation, state: "orphaned", reason: "block_reorganized" };
 }
+
+export function paperExitResults(outcome) {
+  if (!outcome) return [];
+  const [entry, ...exits] = outcome.observations;
+  return exits.map(exit => {
+    const result = status => ({ minutes: exit.minutes, status, profitable: null, returnPercent: null });
+    if (outcome.correctedAt !== null) return result("corrected");
+    if (entry.state === "orphaned" || exit.state === "orphaned") return result("orphaned");
+    if (entry.state === "pending") return result("pending");
+    if (entry.state === "provisional") return result("provisional");
+    if (entry.state !== "finalized" || entry.amountOut == null) return result("entry_missing");
+    if (exit.finality === "provisional") return result("provisional");
+    if (exit.reason === "insufficient_pool_liquidity") return result("illiquid");
+    if (exit.state !== "finalized") return result(exit.state);
+    if (exit.amountOut == null) return result("unavailable");
+    const input = BigInt(outcome.inWei);
+    const amount = BigInt(exit.amountOut);
+    return { minutes: exit.minutes, status: "quoted", profitable: amount > input,
+      returnPercent: Number(amount - input) / Number(input) * 100 };
+  });
+}

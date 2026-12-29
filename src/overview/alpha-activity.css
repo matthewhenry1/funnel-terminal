@@ -292,7 +292,8 @@
 .alpha-criteria summary:hover, .alpha-criteria[open] summary { background: var(--soft); color: var(--ink); }
 .alpha-board:has(.alpha-criteria[open]) { overflow: visible; }
 .alpha-board-head:has(.alpha-criteria[open]) { position: relative; z-index: 2; }
-.alpha-criteria dl {
+.alpha-criteria:not([open]) > dl { display: none; }
+.alpha-criteria[open] > dl {
   position: absolute; inset-inline-end: var(--gutter); top: calc(100% + 4px); z-index: 3;
   width: min(318px, calc(100% - 24px)); display: grid; gap: 8px; margin: 0; padding: 13px;
   border-radius: 10px; background: var(--glass-solid); box-shadow: var(--glass-shadow);

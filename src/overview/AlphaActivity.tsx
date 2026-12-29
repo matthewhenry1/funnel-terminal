@@ -203,7 +203,9 @@ function NearHeadTape({ tape, error, market, decimals, symbol, paused, toggle }:
   </ActivityPanel></div>;
 }
 
-function PaperQuoteOutcomes({ outcome }: { outcome: NonNullable<Token["paperOutcome"]> }) {
+export function PaperQuoteOutcomes({ outcome, expanded = false }: {
+  outcome: NonNullable<Token["paperOutcome"]>; expanded?: boolean;
+}) {
   const [entry, ...exits] = outcome.observations;
   const entryDelay = entry.blockAt ? Math.round((entry.blockAt - outcome.publishedAt) / 1000) : null;
   const stateLabel = { pending: "Awaiting sample", unavailable: "Quote unavailable", missed: "Capture window elapsed",
@@ -216,7 +218,7 @@ function PaperQuoteOutcomes({ outcome }: { outcome: NonNullable<Token["paperOutc
   const label = (quote: typeof entry) => reasonLabel[quote.reason ?? ""] ?? stateLabel[quote.state];
   const percentage = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 2, signDisplay: "exceptZero" });
   return <section className="alpha-sheet-section" aria-label="Paper quote follow-through">
-    <details className="alpha-proof">
+    <details className="alpha-proof" open={expanded || undefined}>
       <summary>Paper quote follow-through</summary>
       {outcome.correctedAt ? <p className="alpha-muted">The original signal was corrected.</p> : <>
         <p className="alpha-muted">{eth(outcome.inWei)} input · Uniswap v4 simulation · Before transaction gas</p>

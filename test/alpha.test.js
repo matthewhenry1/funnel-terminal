@@ -578,6 +578,71 @@ test("scheduled Alpha paper quotes retain only on-time read-only samples and ver
   assert.ok(stored().observations.slice(1).every(leg => leg.reason === "entry_quote_unavailable"));
 });
 
+test("paper history joins exact publication cursors and preserves coverage gaps through HTTP and MCP", async t => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  const state = durableState(db);
+  const collector = new AlphaCollector(state);
+  const sql = t.mock.method(state.storage.sql, "exec");
+  const launch = decodeLaunch(log, { number: launchBlock, hash: log.blockHash, at }, receiptLogs);
+  const now = Date.now();
+  const candidate = { id: launch.id, poolId: launch.pool.id, signal: "early_buy_flow",
+    identity: { symbol: "TEST", name: "Paper history fixture", observedAt: now, sourceUrl: launch.sourceUrl },
+    window: { throughAt: now - 80_000 } };
+  const evidence = { candidate };
+  const events = db.prepare("INSERT INTO alpha_events (cursor, kind, block, received_at, payload) VALUES (?, ?, ?, ?, ?)");
+  events.run(1, "signal.published", launchBlock, now - 8 * 86_400_000, JSON.stringify(evidence));
+  for (const cursor of [2, 3, 4, 5]) events.run(cursor, "signal.published", launchBlock, now, JSON.stringify(evidence));
+  events.run(6, "signal.publication_corrected", launchBlock, now + 1, JSON.stringify({ originalCursor: 3 }));
+  const quotes = [
+    { minutes: 0, state: "finalized", amountOut: "1000000" },
+    { minutes: 5, state: "finalized", amountOut: "10200000000000000" },
+    { minutes: 15, state: "finalized", amountOut: "10000000000000000" },
+    { minutes: 60, state: "unavailable", reason: "insufficient_pool_liquidity", finality: "finalized" },
+    { minutes: 360, state: "unavailable", reason: "insufficient_pool_liquidity", finality: "provisional" },
+    { minutes: 1440, state: "missed" },
+  ].map(quote => ({ ...quote, dueAt: now + paperQuoteDelayMs + quote.minutes * 60_000 }));
+  db.prepare("INSERT INTO alpha_paper_quotes VALUES (?, ?, ?, NULL, NULL, ?)").run(4, launch.id, now,
+    JSON.stringify({ poolId: launch.pool.id, observations: quotes }));
+  db.prepare("INSERT INTO alpha_paper_quotes VALUES (?, ?, ?, NULL, NULL, ?)").run(2, launch.id, now,
+    JSON.stringify({ poolId: launch.pool.id, observations: quotes.map(quote => quote.minutes ? quote :
+      { minutes: 0, state: "missed", dueAt: quote.dueAt }) }));
+
+  const env = { ALPHA_COLLECTOR: { getByName: () => ({ fetch: (input, init) => collector.fetch(new Request(input, init)) }) } };
+  const origin = "https://terminal.example";
+  const api = (path, config = env) => worker.fetch(new Request(origin + "/api/alpha/paper-history" + path), config);
+  t.mock.method(globalThis, "fetch", () => assert.fail("Paper history must read retained evidence only"));
+  const current = await (await api("?limit=3")).json();
+  const [statement, ...bindings] = sql.mock.calls.find(call => call.arguments[0].startsWith("WITH page AS")).arguments;
+  const plan = db.prepare("EXPLAIN QUERY PLAN " + statement).all(...bindings).map(step => step.detail);
+  assert.ok(plan.some(step => step.includes("SEARCH alpha_events USING INDEX alpha_event_kind_cursor")));
+  assert.ok(plan.some(step => step.includes("SEARCH alpha_events USING INDEX alpha_publication_correction_cursor")));
+  assert.equal(current.nextBefore, 3);
+  assert.deepEqual(current.rows.map(row => [row.cursor, row.sampleState]), [[5, "not_sampled"], [4, "sampled"], [3, "corrected"]]);
+  assert.equal(current.rows[0].outcome, null);
+  assert.equal(current.rows[2].correctedAt, now + 1);
+  assert.deepEqual(current.rows[1].exits.map(exit => [exit.status, exit.profitable, exit.returnPercent]), [
+    ["quoted", true, 2], ["quoted", false, 0], ["illiquid", null, null], ["provisional", null, null], ["missed", null, null],
+  ]);
+  const earlier = await (await api("?before=3")).json();
+  assert.equal(earlier.nextBefore, null);
+  assert.deepEqual(earlier.rows.map(row => [row.cursor, row.sampleState]), [[2, "sampled"], [1, "outside_sample_retention"]]);
+  assert.ok(earlier.rows[0].exits.every(exit => exit.status === "entry_missing" && exit.profitable === null));
+  assert.equal((await api("?limit=26")).status, 400);
+  assert.equal((await api("?before=0")).status, 400);
+  assert.equal((await api("?limit=2&limit=3")).status, 400);
+  assert.equal((await (await api("", {})).json()).state, "unavailable");
+
+  const client = new Client({ name: "alpha-paper-history-test", version: "1.0.0" });
+  await client.connect(new StreamableHTTPClientTransport(new URL(origin + "/mcp"), {
+    fetch: (input, init) => worker.fetch(new Request(input, init), env),
+  }));
+  t.after(() => client.close());
+  const result = await client.callTool({ name: "get_alpha_paper_history", arguments: { limit: 3 } });
+  assert.equal(result.isError, undefined, JSON.stringify(result.content));
+  assert.deepEqual(result.structuredContent, current);
+});
+
 test("Alpha wallet activity reconciles exact token transfers across retained pools and keeps ambiguous receipts out", async t => {
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
