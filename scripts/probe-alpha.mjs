@@ -23,15 +23,16 @@ async function compare(path, tool, args, pick = value => value) {
 try {
   await client.connect(new StreamableHTTPClientTransport(new URL("/mcp", origin)));
   const markets = await compare("markets", "get_alpha_markets", {}, value =>
-    value.markets.map(({ id, pool, snapshot }) => ({ id, pool, snapshot })));
+    value.markets.map(({ id, pool, snapshot, snapshotCoverage }) => ({ id, pool, snapshot, snapshotCoverage })));
   const sentiment = await compare("sentiment", "get_alpha_sentiment", {});
   const launches = await compare("launches?limit=10", "get_token_launches", { limit: 10 }, value =>
     value.launches.map(launch => launch.evidenceId));
   const candidates = await read("candidates");
   const wallets = await read("wallets");
-  const journal = await read("events?includeSignals=true&limit=50");
-  const pools = markets.data.markets.map(({ id, pool, snapshot }) => ({
-    id, pool, state: snapshot?.state ?? "unavailable", source: snapshot?.sourceUrl ?? null,
+  const { head } = await read("events?includeSignals=true&limit=1");
+  const journal = await read(`events?includeSignals=true&after=${Math.max(0, head - 100)}&limit=100`);
+  const pools = markets.data.markets.map(({ id, pool, snapshot, snapshotCoverage }) => ({
+    id, pool, coverage: snapshotCoverage, state: snapshot?.state ?? "unavailable", source: snapshot?.sourceUrl ?? null,
     retrievedAt: snapshot?.retrievedAt ?? null,
     missing: metrics.filter(field => snapshot?.[field] == null),
     liquidityUsd: snapshot?.liquidityUsd ?? null,

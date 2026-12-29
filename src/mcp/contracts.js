@@ -255,6 +255,7 @@ export const curatedMarketSchema = z.strictObject({
   estimatedFdv: z.strictObject({ value: z.number().positive(), basis: z.literal("total_supply_times_pool_mark"),
     priceAt: epoch, supplyAt: epoch }).nullable(),
   marketCap: z.null(),
+  snapshotCoverage: z.strictObject({ checkedAt: epoch.nullable(), reason: z.string().nullable() }).optional(),
   snapshot: z.strictObject({
     state: z.enum(["available", "stale"]), source: z.literal("DEX Screener"), sourceUrl: z.url(), retrievedAt: epoch,
     priceUsd: z.number().positive().nullable(), change24hPercent: z.number().nullable(),

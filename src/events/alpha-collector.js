@@ -232,10 +232,13 @@ export class AlphaCollector {
     return curatedMarketDirectory(id, config => {
       const marketId = config.id;
       const stats = this.rows("SELECT payload FROM alpha_status WHERE key = ?", "pool-snapshot:" + marketId)[0];
-      const snapshot = stats ? marketSnapshotReading(JSON.parse(stats.payload)) : null;
+      const recorded = stats ? JSON.parse(stats.payload) : null;
+      const snapshot = marketSnapshotReading(recorded);
       const row = this.rows("SELECT payload FROM alpha_curated_markets WHERE id = ?", marketId)[0];
       const market = row ? { quoteAdjustmentRaw: null, ...JSON.parse(row.payload) } : emptyCuratedMarket(config);
       if (snapshot) market.snapshot = snapshot;
+      market.snapshotCoverage = { checkedAt: recorded?.checkedAt ?? null, reason: recorded?.reason ??
+        (snapshot?.state === "stale" ? "snapshot_overdue" : snapshot ? null : "pending_collection") };
       if (!market?.anchor) return market;
       if (market.state === "observed" && (Date.now() - market.anchor.at > marketMaxFinalityLagMs ||
           Date.now() - market.receivedAt > 3 * marketSchedule)) {

@@ -25,7 +25,11 @@ export async function collectPoolSnapshot(market, previous, { fetcher = fetch, n
     const response = await fetcher(endpoint + chain + "/" + market.pool, {
       redirect: "manual", signal: AbortSignal.timeout(5500),
     });
-    if (!response.ok) return failed(response.status === 429 ? "rate_limited" : "source_unavailable");
+    if (!response.ok) {
+      if (response.status === 429) return failed("rate_limited");
+      if (response.status === 403) return failed("source_denied");
+      return failed("source_unavailable");
+    }
     const data = await response.json();
     const pair = Array.isArray(data?.pairs) && data.pairs.find(pair => pair?.chainId === chain &&
       matches(pair.pairAddress, market.pool) && matches(pair.baseToken?.address, market.token) &&
