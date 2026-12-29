@@ -3,7 +3,7 @@ import { tendiesFallbackRpcUrl } from "../market/tendies.js";
 import { alphaRpc, blockRequest, blockTag, decodeLaunch, parseBlock, ponsV3, quantity, robinhoodChain, robinhoodChainId } from "../onchain/robinhood-launches.js";
 import { collectPoolActivity, emptyPoolActivity, nativeEth, summarizePoolActivity } from "../onchain/robinhood-activity.js";
 import { collectTokenMetadata, emptyAlphaToken, launchContext, metadataMaxAge, tokenMarket } from "../onchain/robinhood-research.js";
-import { collectPoolSnapshot, marketSnapshotReading, poolSnapshotInterval } from "../onchain/curated-pool-snapshot.js";
+import { marketSnapshotReading, refreshMarketSnapshot } from "../onchain/curated-pool-snapshot.js";
 import { collectCuratedMarket, curatedMarketDirectory, curatedMarkets, emptyCuratedMarket, marketMaxFinalityLagMs } from "../onchain/curated-markets.js";
 import { alphaCandidateHistoryMs, alphaCandidates, defaultAlphaCandidateLimit, maxAlphaCandidateLimit } from "../onchain/alpha-candidates.js";
 import { advancePoolTape, emptyPoolTape, poolTapeDisplayLimit } from "../onchain/alpha-pool-tape.js";
@@ -45,8 +45,9 @@ function retainMarketSwaps(previous, next) {
 }
 
 export class AlphaCollector {
-  constructor(state) {
+  constructor(state, env) {
     this.state = state;
+    this.coinMarketCapKey = env?.CMC_PRO_API_KEY?.trim();
     this.storage = state.storage;
     this.sql = this.storage.sql;
     this.recentSwaps = new RobinhoodTape();
@@ -138,8 +139,8 @@ export class AlphaCollector {
       const key = "pool-snapshot:" + market.id;
       const row = this.rows("SELECT payload FROM alpha_status WHERE key = ?", key)[0];
       const record = row ? JSON.parse(row.payload) : null;
-      if (record && Date.now() - record.checkedAt < poolSnapshotInterval) return;
-      const next = await collectPoolSnapshot(market, record);
+      const next = await refreshMarketSnapshot(market, record, { apiKey: this.coinMarketCapKey });
+      if (next === record) return;
       this.sql.exec("INSERT OR REPLACE INTO alpha_status VALUES (?, ?)", key, JSON.stringify(next));
     })).finally(() => { this.pendingSnapshots = null; });
     return this.pendingSnapshots;
@@ -237,7 +238,8 @@ export class AlphaCollector {
       const row = this.rows("SELECT payload FROM alpha_curated_markets WHERE id = ?", marketId)[0];
       const market = row ? { quoteAdjustmentRaw: null, ...JSON.parse(row.payload) } : emptyCuratedMarket(config);
       if (snapshot) market.snapshot = snapshot;
-      market.snapshotCoverage = { checkedAt: recorded?.checkedAt ?? null, reason: recorded?.reason ??
+      market.snapshotCoverage = { checkedAt: Math.max(recorded?.checkedAt ?? 0, recorded?.fallbackCheckedAt ?? 0) || null,
+        reason: recorded?.reason ??
         (snapshot?.state === "stale" ? "snapshot_overdue" : snapshot ? null : "pending_collection") };
       if (!market?.anchor) return market;
       if (market.state === "observed" && (Date.now() - market.anchor.at > marketMaxFinalityLagMs ||

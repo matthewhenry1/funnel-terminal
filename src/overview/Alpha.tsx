@@ -233,11 +233,11 @@ function PoolTable({ markets, selected, inspect, navigation }: {
       </div>
     </div>
     <table className="alpha-pools">
-      <caption className="visually-hidden">Tracked pools. DEX Screener reports exact-pair snapshots in USD.</caption>
+      <caption className="visually-hidden">Tracked pools with sourced exact-pair snapshots in USD.</caption>
       <thead><tr>
         <th scope="col">Market</th>
         {screenColumns.map(([key, label]) => <th key={key} scope="col" data-col={key}
-          title={key === "fdv" ? "DEX Screener’s estimated fully diluted valuation" : key === "liquidity" ?
+          title={key === "fdv" ? "Source’s estimated fully diluted valuation" : key === "liquidity" ?
             "Reported pool liquidity in USD" : undefined}
           aria-sort={sorting?.key === key ? sorting.ascending ? "ascending" : "descending" : undefined}>
           <button type="button" onClick={() => setSorting(state => ({ key, ascending: state?.key === key ? !state.ascending : false }))}>
@@ -252,7 +252,7 @@ function PoolTable({ markets, selected, inspect, navigation }: {
           <span className="alpha-covered-identity"><strong>{market.symbol} / {market.quoteUnit}</strong>
             <small>{market.network} · {market.venue}</small></span>
         </a></th>
-        <td data-col="price" data-preview={sorting?.key} title={snapshot ? "Checked " + stamp.format(snapshot.retrievedAt) : undefined}>
+        <td data-col="price" data-preview={sorting?.key} title={snapshot ? snapshot.source + " · " + stamp.format(snapshot.observedAt ?? snapshot.retrievedAt) : undefined}>
           <strong>{values.price === null ? "—" : screenerUsd.format(values.price)}</strong>
           {snapshot?.state === "stale" ? <small>Delayed</small> : !snapshot ? <small>Snapshot unavailable</small> :
             values.day !== null && <small className="alpha-price-mobile-change" aria-label="24-hour change">
@@ -270,7 +270,10 @@ function PoolTable({ markets, selected, inspect, navigation }: {
     </table>
     {!visible.length && <p className="alpha-empty" role="status">No pools match these filters.</p>}
     {visible.some(({ snapshot }) => snapshot) && <footer className="alpha-pool-source">
-      <a href="https://dexscreener.com/" target="_blank" rel="noreferrer">DEX Screener ↗</a>
+      {visible.some(({ snapshot }) => snapshot?.source === "DEX Screener") &&
+        <a href="https://dexscreener.com/" target="_blank" rel="noreferrer">DEX Screener ↗</a>}
+      {visible.some(({ snapshot }) => snapshot?.source === "CoinMarketCap") &&
+        <a href="https://coinmarketcap.com/dexscan/" target="_blank" rel="noreferrer">CoinMarketCap ↗</a>}
     </footer>}
 
   </section>;

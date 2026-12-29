@@ -257,7 +257,7 @@ export const curatedMarketSchema = z.strictObject({
   marketCap: z.null(),
   snapshotCoverage: z.strictObject({ checkedAt: epoch.nullable(), reason: z.string().nullable() }).optional(),
   snapshot: z.strictObject({
-    state: z.enum(["available", "stale"]), source: z.literal("DEX Screener"), sourceUrl: z.url(), retrievedAt: epoch,
+    state: z.enum(["available", "stale"]), source: z.enum(["DEX Screener", "CoinMarketCap"]), sourceUrl: z.url(), retrievedAt: epoch, observedAt: epoch.optional(),
     priceUsd: z.number().positive().nullable(), change24hPercent: z.number().nullable(),
     volume24hUsd: z.number().nonnegative().nullable(), liquidityUsd: z.number().nonnegative().nullable(),
     fdvUsd: z.number().positive().nullable(),

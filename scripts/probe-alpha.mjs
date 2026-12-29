@@ -35,11 +35,12 @@ try {
     id, pool, coverage: snapshotCoverage, state: snapshot?.state ?? "unavailable", source: snapshot?.sourceUrl ?? null,
     retrievedAt: snapshot?.retrievedAt ?? null,
     missing: metrics.filter(field => snapshot?.[field] == null),
+    expectedMissing: id === "tendies-robinhood" && snapshot?.source === "CoinMarketCap" ? ["change24hPercent", "fdvUsd"] : [],
     liquidityUsd: snapshot?.liquidityUsd ?? null,
     volume24hUsd: snapshot?.volume24hUsd ?? null,
   }));
   const pass = markets.matches && sentiment.matches && launches.matches && pools.length > 0 &&
-    pools.every(pool => pool.state === "available" && pool.missing.length === 0);
+    pools.every(pool => pool.state === "available" && pool.missing.every(field => pool.expectedMissing.includes(field)));
   console.log(JSON.stringify({ at: new Date().toISOString(), origin: origin.origin, pass, pools,
     parity: { markets: markets.matches, sentiment: sentiment.matches, launches: launches.matches },
     indicators: Object.fromEntries(["coinMarketCap", "usStockOutlook", "usFinancialStress"].map(key =>

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { collectPoolSnapshot, marketSnapshotReading, poolSnapshotInterval } from "../src/onchain/curated-pool-snapshot.js";
+import { collectPoolSnapshot, marketSnapshotReading, poolSnapshotInterval, refreshMarketSnapshot } from "../src/onchain/curated-pool-snapshot.js";
 import { curatedMarkets } from "../src/onchain/curated-markets.js";
 
 const market = curatedMarkets[0];
@@ -43,4 +43,38 @@ test("invalid identity and rate limits leave the last reading visibly stale", as
   assert.equal(limited.reason, "rate_limited");
   assert.equal(marketSnapshotReading(limited, now), null);
   assert.equal(marketSnapshotReading(previous, now + 4 * poolSnapshotInterval).state, "stale");
+});
+
+test("provider throttling uses a bounded CoinMarketCap fallback with exact reversed-pair semantics", async () => {
+  let at = now;
+  const requests = [];
+  const fetcher = async (url, options) => {
+    requests.push(url);
+    if (url.includes("dexscreener")) return new Response(null, { status: 429 });
+    assert.equal(options.headers["X-CMC_PRO_API_KEY"], "fixture");
+    const query = new URL(url).searchParams;
+    assert.equal(query.get("network_id"), "300");
+    return Response.json({ status: { error_code: "0" }, data: [
+      { network_id: "300", contract_address: market.pool, base_asset_contract_address: market.quoteToken,
+        quote_asset_contract_address: market.token, quote: [{ convert_id: "2781", price: 1600,
+          price_by_quote_asset: 500_000, last_updated: new Date(at).toISOString(),
+          volume_24h: 10, liquidity: 100, percent_change_price_24h: 0.25, fully_diluted_value: 60 }] },
+    ] });
+  };
+  const options = { apiKey: "fixture", fetcher, now: () => at };
+  const first = await refreshMarketSnapshot(market, null, options);
+  assert.equal(first.dexReason, "rate_limited");
+  assert.equal(first.snapshot.priceUsd, 0.0032);
+  assert.equal(first.snapshot.change24hPercent, null);
+  assert.equal(first.snapshot.fdvUsd, null);
+  assert.equal(first.snapshot.liquidityUsd, 100);
+  at += 10 * 60_000;
+  const second = await refreshMarketSnapshot(market, first, options);
+  assert.equal(requests.length, 3);
+  assert.equal(second.snapshot.retrievedAt, now);
+  assert.equal(marketSnapshotReading(second, at).state, "available");
+  at += 10 * 60_000;
+  const next = await refreshMarketSnapshot(market, second, options);
+  assert.equal(requests.length, 5);
+  assert.equal(next.snapshot.retrievedAt, at);
 });
