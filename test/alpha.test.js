@@ -552,7 +552,9 @@ test("Alpha serves retained launches and replay through HTTP and MCP across dupl
   now += 60_000;
   wrongChain = false;
   insufficientResponse = true;
+  const fallbacksBeforeIncompleteWindow = fallbackCalls;
   await collector.collect();
+  assert.ok(fallbackCalls > fallbacksBeforeIncompleteWindow);
   assert.equal((await api("launches")).coverage.throughBlock, tip - 1);
   now += 60_000;
   insufficientResponse = false;

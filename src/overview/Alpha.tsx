@@ -81,6 +81,7 @@ const statusCopy: Record<Board["status"], string> = {
 function Criteria({ criteria, reason }: { criteria?: Board["criteria"]; reason?: string | null }) {
   return <ChartSource label="Signal coverage and criteria">
     {reason === "rpc_rate_limited" && <div><dt>Scan delay</dt><dd>The Robinhood Chain provider is limiting requests. Ranking resumes after a verified scan.</dd></div>}
+    {reason === "log_window_failed" && <div><dt>Scan delay</dt><dd>The collector could not verify a complete block of launch logs. Ranking resumes after a verified scan.</dd></div>}
     <div><dt>Eligible pools</dt><dd>Named Pons v3 pools quoted in native ETH. The latest observed window must be complete, unambiguous and end
       within the last hour. {criteria ? `The pilot requires ${criteria.minCountedBuys} counted buys and ${eth(criteria.minNetWei)} net inflow.` : "The pilot requires counted buys and material net inflow."}</dd></div>
     <div><dt>Acceleration</dt><dd>Gross ETH flow rises versus a separate, verified earlier window for the same pool.

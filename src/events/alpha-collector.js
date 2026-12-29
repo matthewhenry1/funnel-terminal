@@ -171,7 +171,7 @@ export class AlphaCollector {
       try {
         await this.scanWithRpc(prior, now, alphaRpc);
       } catch (error) {
-        if (!["rpc_rate_limited", "rpc_unavailable", "rpc_incomplete"].includes(error.message) &&
+        if (!["rpc_rate_limited", "rpc_unavailable", "rpc_incomplete", "log_window_failed"].includes(error.message) &&
             error.name !== "TimeoutError" && !(error instanceof TypeError)) throw error;
         await this.scanWithRpc(prior, now, requests => alphaRpc(requests, fetch, tendiesFallbackRpcUrl), true);
       }
