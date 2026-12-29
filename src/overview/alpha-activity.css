@@ -205,3 +205,27 @@
   .alpha-token-link { min-height: 44px; }
   .alpha-back { width: 44px; height: 44px; }
 }
+
+.alpha-covered { margin-top: var(--surface-gap); }
+.alpha-covered ul { margin: 0; padding: 0; list-style: none; }
+.alpha-covered li { border-top: 1px solid var(--border); }
+.alpha-covered li a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 9px;
+  padding: 7px var(--gutter);
+  text-decoration: none;
+  color: var(--ink);
+}
+.alpha-covered li a:hover { background: var(--soft); }
+.alpha-covered li a[aria-current] { background: var(--selected); }
+.alpha-covered li a:focus-visible { outline-offset: -2px; }
+.alpha-covered-identity { flex: 1; min-width: 0; }
+.alpha-covered-price { text-align: end; }
+.alpha-covered small { display: block; }
+@container (max-width: 250px) { .alpha-covered-price { display: none; } }
+@container (max-width: 80px) {
+  .alpha-covered header, .alpha-covered-identity, .alpha-quiet { display: none; }
+  .alpha-covered li a { justify-content: center; padding-inline: 4px; }
+}

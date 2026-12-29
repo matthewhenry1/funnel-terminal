@@ -1627,3 +1627,6 @@ tbody small { display: block; font-weight: 400; }
 
 .choice-token-result a { white-space: nowrap; }
 .choice-retry { margin-inline: 8px; }
+
+.choice-token-result .choice-pair { max-width: 38%; text-align: end; }
+.choice-market-link { display: block; margin-top: 3px; color: var(--accent); }

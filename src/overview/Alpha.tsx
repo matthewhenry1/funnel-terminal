@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider, skipToken, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import type { MouseEvent } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import type { z } from "zod";
 import type { alphaCandidatesOutput, alphaTape, alphaToken, curatedMarketDirectorySchema } from "../mcp/contracts.js";
 import { AlphaResearchDetail, SwapReceipts, TokenGlyph, age, formatSwapCount, short, stamp } from "./AlphaActivity.js";
-import { CuratedMarketDetail } from "./CuratedMarketDetail.js";
+import { AssetMark } from "./AssetMark.js";
+import { CuratedMarketDetail, marketPrice, type CuratedMarket } from "./CuratedMarketDetail.js";
 import { usePanel } from "./PanelHandle.js";
 import { ChartSource } from "./MarketCard.js";
 import "./alpha-activity.css";
@@ -121,9 +122,31 @@ function SignalEvidence({ candidate, token }: { candidate: Candidate; token: Tok
   </details>;
 }
 
-function CandidateBoard({ board, error, tokenId, inspect }: {
+function CoveredPools({ markets, selected, inspect }: {
+  markets: CuratedMarket[]; selected: string | null;
+  inspect: (event: MouseEvent<HTMLAnchorElement>, market: CuratedMarket) => void;
+}) {
+  if (!markets.length) return null;
+  return <section className="panel alpha-board alpha-covered" aria-label="Covered pools">
+    <header className="section-head"><h2>Covered pools</h2></header>
+    <ul>{markets.map(market => {
+      const symbol = market.identity?.symbol ?? market.id.split("-")[0].toUpperCase();
+      return <li key={market.id}>
+        <a id={`pool-row-${market.id}`} href={`/alpha?pool=${encodeURIComponent(market.id)}`} aria-label={symbol + " pool"}
+          aria-current={market.id === selected || undefined} onClick={event => inspect(event, market)}>
+          <AssetMark id={symbol}/>
+          <span className="alpha-covered-identity"><strong>{symbol} / {market.quoteUnit}</strong><small>{market.network} · {market.venue}</small></span>
+          <span className="alpha-covered-price"><strong>{market.price ? marketPrice(market.price.value, market.quoteUnit) : "—"}</strong>
+            <small>{market.state === "observed" ? "Finalized" : market.state === "stale" ? "Last known" : "Awaiting data"}{market.anchor && " · " + clock.format(market.anchor.at)}</small></span>
+        </a>
+      </li>;
+    })}</ul>
+  </section>;
+}
+
+function CandidateBoard({ board, error, tokenId, inspect, children }: {
   board: Board | null; error: boolean; tokenId?: string | null;
-  inspect: (event: MouseEvent<HTMLAnchorElement>, candidate: Candidate) => void;
+  inspect: (event: MouseEvent<HTMLAnchorElement>, candidate: Candidate) => void; children?: ReactNode;
 }) {
   const now = Date.now();
   const status = board ? statusCopy[board.status] : statusCopy.unavailable;
@@ -185,12 +208,14 @@ function CandidateBoard({ board, error, tokenId, inspect }: {
         })}</tbody>
       </table> : <div className="alpha-quiet">
         <h2>{waiting ? "Loading pool observations…" : error && !board ? "Signals unavailable" : status.title}</h2>
-        <p>{waiting ? "" : error && !board ? "The Alpha read failed. Try again when the service is available." : status.explanation}</p>
+        <p>{waiting ? "" : error && !board ? "Signal data is temporarily unavailable." :
+          board?.reason === "rpc_rate_limited" ? "The chain data provider is limiting requests. Signals resume after the next verified scan." : status.explanation}</p>
       </div>}
       {rows.length > 0 && <footer className="alpha-board-footer"><span>{counts.format(rows.length)} {rows.length === 1 ? "token" : "tokens"} shown
         {board && board.eligibleCount > rows.length ? ` of ${counts.format(board.eligibleCount)} eligible` : ""}</span>
         <span>Pool-side swaps · Last hour of retained windows</span></footer>}
     </section>
+    {children}
   </div>;
 }
 
@@ -211,7 +236,7 @@ function AlphaWorkspace({ active, tokenId, onSelectToken }: AlphaProps) {
   const [pausedTape, setPausedTape] = useState<{ id: string; data: Tape | null; error: boolean } | null>(null);
   const board = useAlphaData<Board>(active ? "/api/alpha/candidates" : null);
   const detail = useAlphaData<Token>(active && tokenId ? "/api/alpha/token?" + new URLSearchParams({ id: tokenId }) : null);
-  const pool = useAlphaData<z.infer<typeof curatedMarketDirectorySchema>>(active && poolId ? "/api/alpha/markets?" + new URLSearchParams({ id: poolId }) : null);
+  const pool = useAlphaData<z.infer<typeof curatedMarketDirectorySchema>>(active ? "/api/alpha/markets" : null);
   const market = pool.data?.markets.find(item => item.id === poolId);
   const boardCandidate = board.data?.candidates.find(row => row.id === tokenId);
   const candidate = boardCandidate ?? (pinned?.id === tokenId ? pinned : null);
@@ -241,6 +266,18 @@ function AlphaWorkspace({ active, tokenId, onSelectToken }: AlphaProps) {
     focusAfterUpdate("alpha-token-title");
   }
 
+  function inspectPool(event: MouseEvent<HTMLAnchorElement>, row: CuratedMarket) {
+    if (tokenId || !plainClick(event)) return;
+    if (poolId === row.id) {
+      closeDetail(event);
+      return;
+    }
+    event.preventDefault();
+    history.pushState(history.state, "", event.currentTarget.href);
+    setPoolId(row.id);
+    focusAfterUpdate("alpha-token-title");
+  }
+
   function closeDetail(event: MouseEvent<HTMLAnchorElement>) {
     if (!plainClick(event) || (!poolId && !onSelectToken)) return;
     event.preventDefault();
@@ -249,17 +286,19 @@ function AlphaWorkspace({ active, tokenId, onSelectToken }: AlphaProps) {
       setPoolId(null);
       history.replaceState(history.state, "", "/alpha");
     } else onSelectToken?.(null);
-    focusAfterUpdate(document.getElementById(`alpha-row-${tokenId}`) ? `alpha-row-${tokenId}` : "alpha-board-title");
+    focusAfterUpdate(poolId ? `pool-row-${poolId}` : `alpha-row-${tokenId}`);
   }
 
   return <main className="workspace alpha-workspace alpha-research" aria-label="Alpha">
     <div className="alpha-workbench" data-inspecting={Boolean(tokenId || poolId)}
       data-list-closed={list.closed} data-list-compact={list.compact} style={list.style}>
       {(tokenId || poolId) && list.handle}
-      <CandidateBoard board={board.data} error={board.error} tokenId={tokenId} inspect={inspect}/>
+      <CandidateBoard board={board.data} error={board.error} tokenId={tokenId} inspect={inspect}>
+        <CoveredPools markets={pool.data?.markets ?? []} selected={poolId} inspect={inspectPool}/>
+      </CandidateBoard>
       {(tokenId || poolId) && <aside className="alpha-detail-view" aria-label="Token evidence">
         {poolId ? <>
-          <div className="alpha-detail-nav"><a href="/alpha" onClick={closeDetail}>← Signals</a></div>
+          <div className="alpha-detail-nav"><a href="/alpha" onClick={closeDetail}>← Alpha</a></div>
           {market ? <CuratedMarketDetail market={market}/> : <p className="alpha-empty" role="status">
             {pool.error ? "Pool research is unavailable." : pool.data ? "This pool is outside the retained catalog." : "Loading pool evidence…"}</p>}
         </> : <AlphaResearchDetail key={tokenId} token={detail.data} candidate={candidate ?? undefined}

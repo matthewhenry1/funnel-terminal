@@ -1166,7 +1166,10 @@ function App() {
       </Suspense>
     </div>}
     {view === "portfolio" && <Suspense fallback={<main className="workspace"><p role="status">Loading Portfolio…</p></main>}>
-      <WalletPortfolio/>
+      <WalletPortfolio references={quotes.flatMap(({ id, unit, value, observation, state }) =>
+        (id === "ETH" || id === "SOL") && unit === "USD" && state === "available" && value !== null && value > 0 &&
+          Number.isFinite(value) && observation?.observedAt != null && !observation.isStale ?
+          [{ symbol: id, priceUsd: value, source: observation.source, observedAt: observation.observedAt }] : [])}/>
     </Suspense>}
     <div className="workspace" hidden={view !== "markets"}>
       <nav id="terminal-navigation" className="navigation-rail" aria-label="Page navigation" onClick={event => {

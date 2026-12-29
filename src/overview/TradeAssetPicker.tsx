@@ -4,6 +4,7 @@ import { accountNetworks } from "../onchain/account-networks.js";
 import { ethereumMainnetId, ethereumSepoliaId, solanaMainnetId } from "../onchain/network-ids.js";
 import { AssetMark, assetName } from "./AssetMark.js";
 import { ChoiceDialog } from "./ChoiceDialog.js";
+import { tendies } from "../market/instruments.js";
 import { SearchIcon } from "./TickerSearch.js";
 
 export type SwapAsset = { symbol: string; decimals: number; address?: string | null; name?: string };
@@ -130,7 +131,9 @@ export function TradeAssetPicker({ side, selected, routes, disabled, onSelect }:
                   <a href={token.sourceUrl} target="_blank" rel="noreferrer" title={token.address}>
                     {token.address.slice(0, 6)}…{token.address.slice(-4)} ↗
                   </a></small></span>
-              <span className="choice-pair">No swap route</span>
+              <span className="choice-pair">{token.chain === "eip155:4663" ? "Trading unavailable on Robinhood Chain" : "No supported swap route"}
+                {token.chain === "eip155:4663" && token.address.toLowerCase() === tendies.contract.toLowerCase() &&
+                  <a className="choice-market-link" href="/markets/TENDIES">View market ↗</a>}</span>
             </li>)}
           </ul>}
           {!visible.length && (!result?.tokens.length || result.incomplete) && <p className="choice-empty" role="status">
