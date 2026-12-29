@@ -839,7 +839,6 @@ function Appearance({ dark, onChange }: { dark: boolean; onChange: (value: "ligh
   </button>;
 }
 
-const refreshKey = "terminal-refresh-instrument";
 const AlphaResearch = lazy(() => import("./Alpha.js").then(module => ({ default: module.Alpha })));
 const PaperTrade = lazy(() => import("./Trade.js").then(module => ({ default: module.Trade })));
 type TerminalView = "markets" | "alpha" | "trade";
@@ -852,7 +851,7 @@ function readRoute() {
   const params = new URLSearchParams(location.search);
   const view: TerminalView = section === "trade" || params.get("view") === "trade" ? "trade" :
     section === "alpha" || params.get("view") === "alpha" ? "alpha" : "markets";
-  const id = section === "markets" ? symbol : params.get("instrument") ?? history.state?.instrument ?? sessionStorage.getItem(refreshKey);
+  const id = section === "markets" ? symbol : params.get("instrument") ?? history.state?.instrument;
   const instrument = instrumentIds.has(id) ? id : "SPY";
   const tradeInstrument = stockTokenPair(section === "trade" ? symbol : history.state?.tradeInstrument)?.ticker ?? defaultTradeTicker;
   const fixture = tradeInstrument === fixtureTicker && (section === "trade" ? params.get("mode") === "fixture" : history.state?.fixture === true);
@@ -868,8 +867,6 @@ function App() {
   const { view, instrument, tradeInstrument, fixture, marketMode, alphaToken } = route;
   const [openedAlpha, setOpenedAlpha] = useState(view === "alpha");
   const [openedTrade, setOpenedTrade] = useState(view === "trade");
-  useEffect(() => { sessionStorage.removeItem(refreshKey); }, []);
-
   useEffect(() => {
     function syncRoute() {
       const next = readRoute();
@@ -898,11 +895,6 @@ function App() {
 
   function openTrade(id: string, useFixture = false) {
     navigate({ ...route, view: "trade", tradeInstrument: id, fixture: useFixture });
-  }
-
-  function refreshOverview() {
-    if (view === "markets" && location.pathname === "/") sessionStorage.setItem(refreshKey, instrument);
-    window.location.reload();
   }
 
   const [officialWire, setOfficialWire] = useState<OfficialWire | null>(null);
@@ -1117,9 +1109,9 @@ function App() {
     <header className="bar" data-view={view}><div className="bar-inner">
       <div className="terminal-navigation-group">
         <h1>
-          <button type="button" className="terminal-refresh" aria-label="Refresh terminal" onClick={refreshOverview}>
+          <a href="/" className="terminal-home" aria-label="Terminal home">
             <span className="terminal-logo" aria-hidden="true"/>terminal
-          </button>
+          </a>
         </h1>
         <nav className="market-view-controls" aria-label="Terminal views">
           <button type="button" aria-current={view === "markets" ? "page" : undefined} onClick={() => setInstrument(instrument)}>Markets</button>

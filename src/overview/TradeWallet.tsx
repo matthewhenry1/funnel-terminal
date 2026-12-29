@@ -475,7 +475,6 @@ export function TradeWallet() {
             {config?.walletConnectProjectId && <button type="button" disabled={Boolean(busy)} onClick={() => void connect(true)}>WalletConnect</button>}
           </div>
           {!walletChoices.length && <p className="muted">Open Trade in a compatible browser or wallet browser to connect {chainLabel(route.chain)}.</p>}
-          {!config?.walletConnectProjectId && <small>WalletConnect QR pairing is unavailable.</small>}
         </>}
       </div>
       <div className="trade-section-head trade-activity-head"><h3>Receipt</h3></div>

@@ -85,19 +85,17 @@ small { color: var(--muted); font-size: 11px; }
   letter-spacing: -.045em;
   line-height: 1.2;
 }
-.bar .terminal-refresh {
+.bar .terminal-home {
   display: flex;
   align-items: center;
   gap: 8px;
   min-height: 44px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  letter-spacing: inherit;
+  color: inherit;
+  text-decoration: none;
   user-select: none;
 }
-.bar .terminal-refresh:hover:not(:disabled) { background: transparent; opacity: .84; }
-.terminal-refresh:active { opacity: .7; }
+.bar .terminal-home:hover { opacity: .84; }
+.terminal-home:active { opacity: .7; }
 .terminal-logo {
   display: block;
   flex: none;
@@ -1465,7 +1463,7 @@ tbody small { display: block; font-weight: 400; }
   .market-view-controls button { padding-inline: 5px; }
 }
 @media (max-width: 360px) {
-  .terminal-navigation-group:has(.market-view-controls > :nth-child(3)) .terminal-refresh { font-size: 0; gap: 0; }
+  .terminal-navigation-group:has(.market-view-controls > :nth-child(3)) .terminal-home { font-size: 0; gap: 0; }
 }
 @media (min-width: 801px) and (max-width: 1020px) {
   .bar-inner { grid-template-columns: minmax(235px, 1fr) minmax(160px, 250px) 1fr; }
