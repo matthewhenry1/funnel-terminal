@@ -7,7 +7,7 @@ Terminal helps a reader or agent answer what just moved, what was reported, how 
 | Area | Purpose | Next proof |
 | --- | --- | --- |
 | Markets and Wire | A fast cross-market overview, instrument charts and attributable reporting | Recover one NVDA or AAPL filing after a disconnect and reconstruct the evidence known at receipt. Compute the later equity move relative to SPY separately. |
-| Alpha | Sortable covered pools, Robinhood and Solana discovery, published crypto and U.S. sentiment, verified Robinhood signals and attributable wallet flow. | Retain paper results by signal publication, refresh the wallet research set from verified sources, and compare executable returns to simple baselines. Verify browser and MCP parity within measured free-tier budgets. |
+| Alpha | Sortable covered pools, Robinhood and Solana discovery, published crypto and U.S. sentiment, verified Robinhood signals and attributable wallet flow. | Serve the candidate board from the shared D1 read model. Retain paper results by signal publication and compare executable returns to simple baselines. |
 | Trade | One protocol-facing quote and execution interface for browser users and agents | Run an independent Durable Object through a retained NVDA trigger, two paper fills and a restart. Read identical receipt IDs and balances through the browser and authenticated MCP. |
 | Portfolio | Finalized balances for the connected wallet across supported networks and assets | Verify account isolation, wallet changes, and partial reads against public RPC. |
 

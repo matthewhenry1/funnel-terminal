@@ -91,7 +91,26 @@ Both hard limits exclude the subscription fee. The Durable Objects limit also ex
 
 **Budget envelope.** The $5 subscription and the approved $2 and $3 overage stops leave a proposed $5 allowance for other usage or vendor charges and $5 of headroom. The balance is provisional until the invoice and other recurring costs can be reconciled. Put internal review and alert thresholds below the platform stops. The policies can interrupt service and cannot guarantee an exact total invoice.
 
-## 4. Build for a quota interruption
+## 4. The Alpha storage boundary
+
+Use a Durable Object when one collector needs to own a checkpoint, order events, deduplicate writes or apply corrections transactionally. Keep the operational state and evidence with that owner. Use D1 for shared read models and queries across pools, windows or paper cohorts. Keep small, reconstructable hot views in memory. Avoid raw-history scans on public routes and avoid splitting transactional state across databases just to add another storage service.
+
+The candidate board is the first cut. The collector already derives it while recording signal publications. It publishes that result and the latest signal references into one D1 row after the Durable Object writes commit. There is no new cron, event bus or history copy. Browser and MCP use one indexed primary-key lookup and the same staleness rules. With D1 configured, requests bypass the collector even during a D1 failure. With the binding removed, the existing collector read path remains available for rollback. Keep the raw signal journal and paper quotes in place while the [paper research slice](ALPHA-REVIEW.md#d1-paper-research-prototype) develops.
+
+### Limits verified for this change
+
+| Cloudflare limit or meter | Effect on the board |
+| --- | --- |
+| D1 rows read and written | One lookup per board request. The existing minute tick attempts at most one upsert, with zero rows written when the board is unchanged. At one changed board per minute, the nominal ceiling is 1,440 written rows per UTC day before retries. Free has 5M reads and 100k writes per day. Paid includes 25B reads and 50M writes per month. |
+| D1 statement, parameter, row and database limits | Cloudflare allows 100 binding parameters, 100 KB of SQL text and 2 MB per row, with 10 GB per Paid database. The write binds two values. The projection keeps a single row with at most 30 candidates and six retained receipt references per candidate. Its migration limits the payload to 512 KiB. A rejected publication leaves the previous board in place. |
+| D1 execution and read routing | A database executes queries serially, with a 30-second maximum query duration. The binding has no per-query abort signal. This path uses the primary and one small statement. Reevaluate edge caching or read replicas when observed latency or concurrency warrants it. Replica reads require D1 Sessions. |
+| Account spend controls | D1 meters separately from Durable Objects. Neither configured Workers nor Durable Objects stop covers D1 usage or storage. Check D1 row metrics independently before expanding coverage. |
+
+[Cloudflare D1 limits](https://developers.cloudflare.com/d1/platform/limits/) · [Pricing](https://developers.cloudflare.com/d1/platform/pricing/) · [Binding API](https://developers.cloudflare.com/d1/worker-api/d1-database/) · [Read replication](https://developers.cloudflare.com/d1/best-practices/read-replication/) · [Spend controls](https://developers.cloudflare.com/billing/manage/spend-management/)
+
+Local D1 verification reported one row read, one row written for a changed board, and zero rows written for unchanged or older publications. The integration test verifies the same response in the browser and MCP and no collector calls during reads. The new read path still needs hosted verification after binding the production database.
+
+## 5. Build for a quota interruption
 
 Cache compact derived state in memory, such as the current pool tape, its retained count and its latest committed timestamp. Invalidate the cache when collection commits changes and recompute staleness at read time. The Alpha pool-tape prototype reuses a 50-swap response in a warm object and reloads it after collection or restart. Cloudflare can hibernate or evict the object, so cold queries must remain bounded. A memory read still requires a request to the object, so a separate last-known snapshot serves a different purpose. Let idle objects hibernate. [Durable Object lifecycle](https://developers.cloudflare.com/durable-objects/concepts/durable-object-lifecycle/)
 

@@ -139,6 +139,90 @@ function signalIdentity(row) {
   return { name: "Example pool", symbol: "EX", observedAt: row.launchedAt, sourceUrl: `https://example.com/${row.contract}` };
 }
 
+test("scheduled Alpha publishes one D1 board shared by browser and MCP without request-time collector reads", async t => {
+  const sqlite = new DatabaseSync(":memory:");
+  const projection = new DatabaseSync(":memory:");
+  t.after(() => { sqlite.close(); projection.close(); });
+  projection.exec(readFileSync(new URL("../migrations/0001_alpha_candidate_board.sql", import.meta.url), "utf8"));
+  let writes = 0;
+  const database = {
+    prepare(statement) {
+      const query = projection.prepare(statement);
+      return {
+        first: async () => query.get(),
+        bind: (...values) => ({
+          async run() {
+            const { changes } = query.run(...values);
+            writes += changes;
+          },
+        }),
+      };
+    },
+  };
+
+  const env = { ALPHA_BOARD: database, ALPHA_COLLECTOR: {
+    getByName() { assert.fail("Published board reads must not call the collector"); },
+  } };
+  const collector = new AlphaCollector(durableState(sqlite), env);
+  collector.save({ ...collector.status(), reason: null });
+  t.mock.method(collector, "scan", async () => {});
+  t.mock.method(collector, "collectActivity", async () => {});
+  t.mock.method(collector, "collectMetadata", async () => {});
+  const origin = "https://terminal.test";
+  const read = async (limit = 1) => {
+    const response = await worker.fetch(new Request(origin + "/api/alpha/candidates?limit=" + limit), env);
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  assert.equal((await read()).reason, "pending_collection");
+
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const prepared = sqlite.prepare("INSERT INTO alpha_launches VALUES (?, ?, ?, ?, ?, NULL)");
+  const metadata = sqlite.prepare("INSERT INTO alpha_token_metadata VALUES (?, ?, ?, ?, ?)");
+  const pools = [signalRow(1, now - 10_000), signalRow(2, now - 10_000)];
+  for (const [index, pool] of pools.entries()) {
+    const launch = { id: pool.token, pool: { id: pool.poolId }, evidenceId: "fixture-" + index };
+    prepared.run(index + 1, 100, pool.launchedAt, "{}", JSON.stringify(launch));
+    metadata.run(launch.id, launch.evidenceId, 100, now, JSON.stringify(signalIdentity(pool)));
+  }
+  const window = signalWindow(now - 1_000, 200, pools);
+  sqlite.prepare("INSERT INTO alpha_activity_windows VALUES (?, ?, ?)")
+    .run(window.observedAt, window.throughBlock, JSON.stringify(window));
+  await Promise.all([collector.collect(), collector.collect()]);
+  assert.equal(writes, 1);
+  const board = await read();
+  assert.equal(board.candidates.length, 1);
+  assert.equal(board.eligibleCount, 2);
+  assert.equal(board.currentWindow.throughBlock, 200);
+  assert.equal((await read(2)).candidates.length, 2);
+
+  const client = new Client({ name: "alpha-board-test", version: "1" });
+  t.after(() => client.close());
+  await client.connect(new StreamableHTTPClientTransport(new URL("/mcp", origin), {
+    fetch: (request, init) => worker.fetch(new Request(request, init), env),
+  }));
+  const reply = await client.callTool({ name: "get_alpha_candidates", arguments: { limit: 1 } });
+  assert.equal(reply.isError, undefined, JSON.stringify(reply.content));
+  assert.deepEqual(reply.structuredContent, board);
+  now += 1_000;
+  await collector.collect();
+  assert.equal(writes, 1);
+
+  now += 7 * 60_000;
+  const stale = await read();
+  assert.equal(stale.status, "stale");
+  assert.equal(stale.reason, "activity_overdue");
+  assert.equal(stale.currentWindow.throughBlock, 200);
+  assert.deepEqual(stale.candidates, []);
+  await collector.collect();
+  assert.equal(writes, 2);
+
+  projection.exec("DROP TABLE alpha_candidate_board");
+  await collector.collect();
+  assert.equal((await read()).reason, "alpha_board_read_unavailable");
+});
+
 test("Alpha qualifies only current, comparable and named pool evidence and caps the prioritized board", () => {
   const now = Date.now();
   const latestAt = now - 5_000;

@@ -1,6 +1,8 @@
 import { tendiesFallbackRpcUrl } from "../market/tendies.js";
 import { alphaRpc, blockRequest, blockTag, explorer, parseBlock, ponsV3, quantity, robinhoodChain, robinhoodChainId } from "./robinhood-launches.js";
 
+export const activityScheduleMs = 2 * 60_000;
+export const activityFreshMs = 3 * activityScheduleMs;
 export const activityWindowMs = 25 * 60_000;
 export const activityMethod = "pons_v3_native_eth_pool_flow_v1";
 export const nativeEth = "0x" + "0".repeat(40);

@@ -18,6 +18,7 @@ import { historyRanges } from "./market/history.js";
 import { instruments, liveSources, tendies } from "./market/instruments.js";
 import { handleMcpRequest } from "./mcp/server.js";
 import { alphaCandidatesInput, alphaEventsInput, alphaTokenInput, alphaWalletsInput, curatedMarketsInput, poolTapeInput, launchInput } from "./mcp/contracts.js";
+import { readAlphaBoard } from "./onchain/alpha-board.js";
 import { emptyAlphaCandidates } from "./onchain/alpha-candidates.js";
 import { handleTokenLookup } from "./onchain/token-lookup.js";
 import { handlePortfolio } from "./onchain/portfolio.js";
@@ -45,6 +46,7 @@ const privateInstrumentIds = new Set(queryCompanyValuations().valuations
   .filter(record => !record.symbol).map(record => record.companyId));
 
 async function alphaRead(env, path, args = {}) {
+  if (path === "candidates" && env.ALPHA_BOARD) return readAlphaBoard(env.ALPHA_BOARD, args.limit);
   if (env.ALPHA_COLLECTOR) {
     try {
       const response = await env.ALPHA_COLLECTOR.getByName("robinhood:launches:v1").fetch("https://alpha/" + path,

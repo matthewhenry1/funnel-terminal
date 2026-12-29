@@ -57,3 +57,15 @@ Open Connect in the header to use an injected Ethereum wallet or a Solana Wallet
 Verify the NFT view with an Ethereum wallet holding ERC-721 and ERC-1155 assets. Open **Portfolio**, switch to **NFTs**, and inspect a collection and its finalized block link. NFT ownership discovery uses the public Routescan index and requires no API key. [Portfolio coverage](INTERFACE-PLAN.md#portfolio-coverage)
 
 Use the [durable replay proof](TRADE-PLAN.md#durable-replay-proof) with a retained NVDA filing cursor from research MCP. The authenticated runner uses deterministic fixture prices. Its `POST /api/trade/paper-runs` accepts `{"cursor": 123}` with the actual retained cursor. Poll `GET /api/trade/paper-runs?id=<returned-id>` with the same account until the run settles. Read both receipt IDs on execution MCP and compare to the linked browser ledger in fixture NVDA mode.
+
+## Alpha candidate board storage
+
+Use one D1 database for the published Alpha candidate board. Apply the migration before enabling the binding. For a local instance, choose a local-only UUID and use the same ID for migration and development.
+
+```sh
+export ALPHA_BOARD_D1_ID=00000000-0000-4000-8000-000000000001
+npx cf d1 migrations apply "$ALPHA_BOARD_D1_ID" --local
+npm run dev
+```
+
+For a requested hosted rollout, create or select the intended D1 database with `cf`, use its actual UUID in `ALPHA_BOARD_D1_ID`, and apply the migration without `--local` before deploying. The next scheduled Alpha pass seeds the board. An empty D1 database reports pending collection. Omitting the binding keeps the existing Alpha board read path. See [storage boundaries and limits](STORAGE.md#4-the-alpha-storage-boundary).

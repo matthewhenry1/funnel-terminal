@@ -1,10 +1,11 @@
 import { backfillPoolPrices } from "../onchain/curated-evm-market.js";
 import { tendiesFallbackRpcUrl } from "../market/tendies.js";
 import { alphaRpc, blockRequest, blockTag, decodeLaunch, parseBlock, ponsV3, quantity, robinhoodChain, robinhoodChainId } from "../onchain/robinhood-launches.js";
-import { collectPoolActivity, emptyPoolActivity, nativeEth, summarizePoolActivity } from "../onchain/robinhood-activity.js";
+import { activityFreshMs, activityScheduleMs, collectPoolActivity, emptyPoolActivity, nativeEth, summarizePoolActivity } from "../onchain/robinhood-activity.js";
 import { collectTokenMetadata, emptyAlphaToken, launchContext, metadataMaxAge, tokenMarket } from "../onchain/robinhood-research.js";
 import { marketSnapshotReading, refreshMarketSnapshot } from "../onchain/curated-pool-snapshot.js";
 import { collectCuratedMarket, curatedMarketDirectory, curatedMarkets, emptyCuratedMarket, marketMaxFinalityLagMs } from "../onchain/curated-markets.js";
+import { publishAlphaBoard } from "../onchain/alpha-board.js";
 import { alphaCandidateHistoryMs, alphaCandidateLookbackMs, alphaCandidates, defaultAlphaCandidateLimit, maxAlphaCandidateLimit } from "../onchain/alpha-candidates.js";
 import { advancePoolTape, emptyPoolTape, poolTapeDisplayLimit } from "../onchain/alpha-pool-tape.js";
 import { confirmPonsPaperQuote, observePonsPaperQuote, paperQuoteDelayMs, paperQuoteGraceMs, paperQuoteHorizons,
@@ -22,7 +23,6 @@ const verifiedV3Block = 148_499_085;
 const schedule = 55_000;
 const primaryScanCooldown = 2 * 60_000;
 const fallbackScanRpc = requests => alphaRpc(requests, fetch, tendiesFallbackRpcUrl);
-const activitySchedule = 2 * 60_000;
 const activityMaxLag = 30 * 60_000;
 const metadataSchedule = 2 * 60_000;
 const marketSchedule = 5 * 60_000;
@@ -57,6 +57,7 @@ export class AlphaCollector {
   constructor(state, env) {
     this.state = state;
     this.coinMarketCapKey = env?.CMC_PRO_API_KEY?.trim();
+    this.boardDatabase = env?.ALPHA_BOARD;
     this.storage = state.storage;
     this.sql = this.storage.sql;
     this.recentSwaps = new RobinhoodTape();
@@ -148,7 +149,12 @@ export class AlphaCollector {
     this.pending ??= this.scan().then(async () => {
       await this.collectActivity();
       await this.collectMetadata();
-      this.recordSignalPublications();
+      const board = this.recordSignalPublications();
+      if (this.boardDatabase) {
+        const now = Date.now();
+        await publishAlphaBoard(this.boardDatabase, { ...board, recentPublications: this.recentSignalPublications(now) }, now)
+          .catch(() => console.warn("Alpha candidate board publication failed"));
+      }
     }).finally(() => { this.pending = null; });
     return this.pending;
   }
@@ -570,7 +576,7 @@ export class AlphaCollector {
     const now = Date.now();
     const launchStatus = this.status();
     const prior = this.activityStatus();
-    const cadence = prior?.reason === "rpc_rate_limited" ? 5 * 60_000 : prior?.pending ? schedule : activitySchedule;
+    const cadence = prior?.reason === "rpc_rate_limited" ? 5 * 60_000 : prior?.pending ? schedule : activityScheduleMs;
     if (!launchStatus.head || launchStatus.reason || (prior && now - prior.checkedAt < cadence)) return;
     const latestComplete = this.latestCompleteActivity();
     const pending = prior?.pending && prior.pending.target.number <= launchStatus.head.number &&
@@ -617,7 +623,7 @@ export class AlphaCollector {
     const now = Date.now();
     const targetAt = activityStatus?.pending?.target.at ?? snapshot.throughAt;
     const reason = launchStatus.reason ?? activityStatus?.reason ??
-      (now - snapshot.observedAt > 3 * activitySchedule ? "activity_overdue" :
+      (now - snapshot.observedAt > activityFreshMs ? "activity_overdue" :
         now - targetAt > activityMaxLag ? "finalized_head_delayed" : null);
     const rows = snapshot.rows.map(item => ({ ...item, identity: this.identity(item.token) }));
     if (!reason) return { ...snapshot, rows };
@@ -679,7 +685,7 @@ export class AlphaCollector {
   recordSignalPublications() {
     const current = this.activity();
     const board = this.candidates({ limit: maxAlphaCandidateLimit }, current, false);
-    if (board.status !== "observed" || !board.currentWindow?.complete) return;
+    if (board.status !== "observed" || !board.currentWindow?.complete) return board;
     const now = Date.now();
     const initialized = this.rows("SELECT key FROM alpha_status WHERE key = 'signal-publications'").length > 0;
     const open = this.rows("SELECT * FROM alpha_signal_episodes WHERE closed_block IS NULL");
@@ -726,6 +732,7 @@ export class AlphaCollector {
           VALUES (?, ?, ?, ?, ?, ?)`, candidate.id, candidate.poolId, candidate.signal, candidate.window.throughBlock, candidate.window.throughAt, cursor);
       }
     });
+    return board;
   }
 
   queuePaperSample(cursor, candidate, publishedAt) {

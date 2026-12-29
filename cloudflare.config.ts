@@ -2,6 +2,7 @@ import { bindings, defineConfig, exports, triggers } from "cf/config";
 import * as entrypoint from "./src/index.js" with { type: "cf-worker" };
 
 const hostname = process.env.OVERVIEW_HOSTNAME;
+const alphaBoardId = process.env.ALPHA_BOARD_D1_ID;
 const workerName = process.env.OVERVIEW_WORKER_NAME ?? "funnel-terminal";
 export default defineConfig({
   worker: {
@@ -15,6 +16,7 @@ export default defineConfig({
       HYPERLIQUID_SPOT_DATA: bindings.text(process.env.HYPERLIQUID_SPOT_DATA === "0" ? "0" : "1"),
       MARKET_COLLECTOR: bindings.durableObject({ worker: workerName, exportName: "MarketCollector" }),
       ALPHA_COLLECTOR: bindings.durableObject({ worker: workerName, exportName: "AlphaCollector" }),
+      ...(alphaBoardId ? { ALPHA_BOARD: { type: "d1", id: alphaBoardId } } : {}),
       NEWS_DISCOVERY: bindings.durableObject({ worker: workerName, exportName: "NewsDiscoveryLog" }),
       FILING_LOG: bindings.durableObject({ worker: workerName, exportName: "FilingLog" }),
       PAPER_EXECUTOR: bindings.durableObject({ worker: workerName, exportName: "PaperExecutor" }),
