@@ -51,7 +51,7 @@ Open Terminal on Markets. Order the tabs Markets, Alpha, Trade, then Portfolio. 
 
 ### Interaction and layout
 
-On wider desktops, place Movers before Connect and the appearance toggle at the right edge. Movers shows the largest gain and loss among tracked non-stale percentage changes measured against each instrument’s previous oracle update. Each ticker opens its chart.
+On wider desktops, place Movers before Connect and the appearance toggle at the right edge. Show the largest tracked stock gain and loss over the latest shared intraday window, with the latest shared regular-session close window as a fallback. If stock coverage is insufficient, a matching crypto window can supply movers. Rank available, non-stale percentage changes with the same basis and start and end times. Label the asset class and period. Each ticker opens its chart, and stock movers open the listed chart.
 
 The watchlist lists the selected type and sort order directly in the two dropdowns. Click Value or Change to sort descending, then click again to sort ascending. Missing values stay at the bottom. Listed-stock Change uses completed regular-session closes and shows a dash if those closes are unavailable. The watchlist's seven-day charts use weekly history from the same endpoint as the instrument detail. Keep the horizontal scale fixed, leave gaps at the ends of the observed interval and show a dash when there is insufficient coverage. The tooltip identifies the source, unit and observed dates.
 

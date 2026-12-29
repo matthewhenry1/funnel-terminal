@@ -5,10 +5,11 @@ import type { ReactNode } from "react";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { cloudflarePublishedClose, publishedCloseSource } from "../market/published-equity-close.js";
-import { equityChangeUnavailable, sessionCloseComparison, withSessionComparison } from "../market/equity-comparison.js";
+import { equityChangeUnavailable, intradayComparison, sessionCloseComparison, withSessionComparison } from "../market/equity-comparison.js";
 import { queryCompanyValuations } from "../market/company-valuations.js";
 import { defaultTradeTicker, fixtureTicker, perpetualMarket, stockTokenPair } from "../market/venue-markets.js";
 import { dailyMacroIds, instruments, liveSources, ribbonIds, tendies, treasuryIds } from "../market/instruments.js";
+import { rankMovers } from "../market/movers.js";
 import { SearchIcon, TickerSearch } from "./TickerSearch.js";
 import { hasCompanyNews } from "../market/company-news.js";
 import { ReleaseCalendar } from "./ReleaseCalendar.js";
@@ -125,11 +126,6 @@ function quoteMetadata(quote: Quote, compact = false) {
 const ribbonNames: Record<string, string> = { XAU: "Gold", WTI: "WTI", US10Y: "US 10Y" };
 const providers: Record<string, string> = liveSources;
 
-function compareChange(a: Quote, b: Quote) {
-  if (a.change === null || b.change === null) return Number(a.change === null) - Number(b.change === null);
-  return b.change - a.change;
-}
-
 function Change({ quote }: { quote: Quote }) {
   const { change, changeUnit } = quote;
   if (change === null) {
@@ -222,18 +218,24 @@ function UpdatingPrice({ amount, children }: { amount: number | null; children: 
   return <span className="updating-price" ref={element}>{children}</span>;
 }
 
-function ReferenceMoves({ quotes, onSelect }: { quotes: Quote[]; onSelect: (id: string) => void }) {
-  const ranked = quotes.filter(quote => quote.state === "available" &&
-    quote.observation?.observedAt != null && !quote.observation.isStale &&
-    quote.change !== null && quote.changeUnit === "%" && quote.comparison === "Previous oracle update")
-    .sort(compareChange);
-  const moves = [ranked.find(quote => (quote.change ?? 0) > 0), ranked.findLast(quote => (quote.change ?? 0) < 0)];
-  if (!moves.some(Boolean)) return null;
-  return <div className="reference-moves" role="group" aria-label="Movers since each instrument’s previous oracle update">
-    <span title="Change since each instrument’s previous oracle update">Movers</span>
-    {moves.map(quote => quote && <button type="button" key={quote.id}
-      title={quote.name + " · " + quote.comparison + " · " + observationLabel(quote)}
-      onClick={() => onSelect(quote.id)}>
+function MarketMovers({ quotes, onSelect }: { quotes: Quote[]; onSelect: (id: string, mode?: MarketMode) => void }) {
+  const percentageQuotes = quotes.filter(quote => quote.changeUnit === "%");
+  const stocks = percentageQuotes.filter(quote => quote.group === "equity");
+  const activeWindow = (candidates: Quote[]) => rankMovers(candidates, 1).groups
+    .find(group => group.gainers.length || group.losers.length);
+  const stockMoves = activeWindow(stocks.map(displayedChange).filter(quote => quote.comparison === intradayComparison)) ??
+    activeWindow(stocks.filter(quote => quote.comparison === sessionCloseComparison));
+  const moves = stockMoves ?? activeWindow(percentageQuotes.filter(quote => quote.group === "crypto"));
+  if (!moves) return null;
+  const label = stockMoves ? "Stock movers" : "Crypto movers";
+  const period = moves.comparison === intradayComparison ? "Intraday" :
+    moves.comparison === sessionCloseComparison ? "Close · " + shortDate.format(moves.to) : moves.comparison;
+  const windowLabel = [moves.comparison, dateStamp(moves.from) + " → " + dateStamp(moves.to)].join(" · ");
+  return <div className="reference-moves" role="group" aria-label={label + " · " + windowLabel}>
+    <span title={windowLabel}>{label}<small>{period}</small></span>
+    {[...moves.gainers, ...moves.losers].map(quote => <button type="button" key={quote.id}
+      title={quote.name + " · " + windowLabel}
+      onClick={() => onSelect(quote.id, stockMoves ? "listed" : undefined)}>
       {quote.id} <Change quote={quote}/>
     </button>)}
   </div>;
@@ -894,9 +896,9 @@ function App() {
     setRoute(next);
   }
 
-  function setInstrument(id: string) {
+  function setInstrument(id: string, mode = perpetualMarket(id) ? marketMode : null) {
     if (id !== instrument) setFailedPerpetual(null);
-    navigate({ ...route, view: "markets", instrument: id, marketMode: perpetualMarket(id) ? marketMode : null });
+    navigate({ ...route, view: "markets", instrument: id, marketMode: mode });
   }
 
   function openTrade(id: string, useFixture = false) {
@@ -1089,8 +1091,8 @@ function App() {
     };
   }, []);
 
-  function focusInstrument(id: string) {
-    setInstrument(id);
+  function focusInstrument(id: string, mode?: MarketMode) {
+    setInstrument(id, mode);
     requestAnimationFrame(() => {
       const heading = document.getElementById("instrument-name");
       if (!heading) return;
@@ -1143,7 +1145,7 @@ function App() {
         <SearchIcon/><span>Search Terminal</span><kbd>{shortcut}K</kbd>
       </button>
       <div className="bar-actions">
-        <ReferenceMoves quotes={tracked} onSelect={focusInstrument}/>
+        <MarketMovers quotes={tracked} onSelect={focusInstrument}/>
         <HeaderWalletButton/>
         <Appearance dark={dark} onChange={setTheme}/>
       </div>

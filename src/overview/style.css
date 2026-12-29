@@ -120,8 +120,10 @@ small { color: var(--muted); font-size: 11px; }
 .theme-control { flex: none; }
 .reference-moves { display: none; }
 @media (min-width: 1180px) {
+  .bar-inner { grid-template-columns: 1fr minmax(180px, 300px) minmax(max-content, 1fr); }
   .reference-moves { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
   .reference-moves > span { color: var(--muted); font-size: 11px; margin-inline-end: 4px; }
+  .reference-moves > span small { display: block; font-size: inherit; }
   .reference-moves button {
     display: flex;
     align-items: center;
