@@ -15,6 +15,8 @@ Trade opens one externally signed swap ticket. The initial routes are ETH/USDC o
 
 Tokenized equities on Solana are a follow-on Trade route for both browser users and autonomous MCP agents. Both use the same programmatic wallet eligibility check. The issuer or venue handles onboarding and identity verification. See the [equities execution flow](TRADE-PLAN.md#tokenized-equities-on-solana).
 
+The next Portfolio slice is one holdings table across Ethereum, Optimism, Base and Robinhood Chain for a connected EVM address. Public RPC probes verified native balances and known ERC-20 contracts on all four. Keep network identity, supported assets and observation age visible. Use a priced subtotal only for assets with a verified price and show unpriced assets in the same table. Arbitrary token discovery needs an address index and spam handling. Zerion documents all four networks, with usage and redistribution terms to verify before integration. [Robinhood Chain providers](https://docs.robinhood.com/chain/connecting/) · [Zerion coverage](https://developers.zerion.io/supported-blockchains) · [Zerion API terms](https://zerion.io/api-license-agreement/13-july-2026)
+
 ## Shared contract
 
 - Use `Instrument`, `Quote`, `Candle`, `NewsItem`, `ChainEvent` and `Watchlist` as the domain primitives. Derive rankings and dashboards from source records. One registry maps instruments to venues and feeds. Browser and MCP queries share services and return matching IDs, values, timestamps, units and coverage.
