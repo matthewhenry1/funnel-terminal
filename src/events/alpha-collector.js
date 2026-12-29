@@ -97,7 +97,7 @@ export class AlphaCollector {
         next = { ...previous, state: "stale", reason: "rpc_head_behind" };
       }
     } catch (error) {
-      const reason = ["rpc_rate_limited", "unverified_market_pool", "unverified_market_anchor", "invalid_market_chain"].includes(error.message)
+      const reason = ["rpc_rate_limited", "rpc_unavailable", "rpc_incomplete", "unverified_market_pool", "unverified_market_anchor", "invalid_market_chain"].includes(error.message)
         ? error.message : "market_collection_unavailable";
       const previous = row ? JSON.parse(row.payload) : null;
       next = previous?.anchor ? { ...previous, state: "stale", reason } : emptyCuratedMarket(market, reason);

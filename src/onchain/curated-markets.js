@@ -12,16 +12,16 @@ export const curatedMarkets = [
   { id: "pepe-ethereum", chain: "eip155:1", chainId: 1, network: "Ethereum", venue: "Uniswap v2",
     version: 2, kind: "evm", token: "0x6982508145454ce325ddbe47a25d4ec3d2311933", quoteUnit: "WETH",
     quoteToken: "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2", pool: "0xa43fe16908251ee70ef74718545e4fe6c5ccec9f",
-    factory: "0x5c69bee701ef814a2b6a3edd4b1652cb9cc5aa6f", endpoint: "https://ethereum-rpc.publicnode.com", lookback: 360,
-    fallback: { endpoint: "https://rpc.mevblocker.io", source: "MEV Blocker Ethereum RPC" },
-    source: "PublicNode Ethereum RPC", explorer: "https://etherscan.io" },
+    factory: "0x5c69bee701ef814a2b6a3edd4b1652cb9cc5aa6f", endpoint: "https://eth.api.pocket.network", lookback: 360,
+    fallback: { endpoint: "https://ethereum-rpc.publicnode.com", source: "PublicNode Ethereum RPC" },
+    source: "Pocket Network Ethereum RPC", explorer: "https://etherscan.io" },
   { id: "troll-solana", chain: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", network: "Solana", venue: "PumpSwap", kind: "solana",
     token: "5UUH9RTDiSpq6HKS6bp4NdU9PNJpXRXuiw6ShBTBhgH2", quoteToken: "So11111111111111111111111111111111111111112",
     quoteUnit: "SOL", pool: "4w2cysotX6czaUGmmWg13hDpY4QEMG2CzeKYEQyK9Ama",
     program: "pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA", metadata: "AkzsXWv9A4fnHSFhkcgjY4V2SEv9k5W8bNcnAtxVfYgD",
     baseVault: "8SmW82qNZ7BpdBp5PZk7znqt3VswFzX3nkRgHBBE1x4e", quoteVault: "657gpdF5TtxfXaW88MwuideK2pWhwRyoiVNnLDzS5q2K",
-    fallback: { endpoint: "https://api.mainnet.solana.com", source: "Solana public mainnet RPC" },
-    endpoint: "https://solana-rpc.publicnode.com", source: "PublicNode Solana RPC", explorer: "https://explorer.solana.com" },
+    fallback: { endpoint: "https://solana-rpc.publicnode.com", source: "PublicNode Solana RPC" },
+    endpoint: "https://solana.api.pocket.network", source: "Pocket Network Solana RPC", explorer: "https://explorer.solana.com" },
 ];
 
 export const marketMaxFinalityLagMs = 30 * 60_000;
