@@ -9,6 +9,11 @@ export const wireTopics = {
     search: '"artificial intelligence" OR semiconductors OR "AI chips" OR "large language models"',
     headline: /\b(?:AI|artificial intelligence|semiconductors?|chipmakers?|GPUs?|language models?|LLMs?|inference|OpenAI|Anthropic|NVIDIA)\b/i,
   },
+  launches: {
+    name: "Chain launches",
+    search: '("mainnet" OR "testnet" OR "layer 2" OR "rollup") ("launch" OR "goes live" OR "announces")',
+    headline: /\b(?:mainnet|testnet|layer[- ](?:1|2|one|two)|rollups?|OP Stack|superchain|chain launch)\b/i,
+  },
   geopolitics: {
     name: "Geopolitics",
     search: 'sanctions OR diplomacy OR tariffs OR ceasefire OR "trade policy"',
@@ -16,11 +21,12 @@ export const wireTopics = {
   },
 };
 
-export const channelTopics = { markets: "investing", tech: "ai", world: "geopolitics" };
+export const channelTopics = { markets: "investing", tech: "ai", world: "geopolitics", crypto: "launches" };
 export const channelSearches = {
   markets: 'markets OR stocks OR "Federal Reserve" OR "Treasury yields"',
   tech: 'technology OR "artificial intelligence" OR semiconductors OR software',
   world: 'geopolitics OR diplomacy OR sanctions OR trade OR elections',
+  crypto: 'crypto OR blockchain OR stablecoin OR mainnet OR testnet',
 };
 
 const companies = {

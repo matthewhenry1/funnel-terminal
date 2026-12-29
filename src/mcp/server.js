@@ -13,7 +13,7 @@ const jsonMimeType = "application/json";
 const shortText = z.string().trim().min(1).max(120);
 const resourceMetadata = description => ({ description, mimeType: jsonMimeType });
 const publisherInput = z.strictObject({
-  channel: z.enum(["markets", "tech", "world"]).optional(), publisher: shortText.optional(), category: shortText.optional(),
+  channel: z.enum(["markets", "tech", "world", "crypto"]).optional(), publisher: shortText.optional(), category: shortText.optional(),
   instrumentId: schemas.instrumentId.optional(), timeBasis: z.enum(["published", "observed", "retrieved"]).optional(), since: schemas.time.optional(), until: schemas.time.optional(),
   limit: schemas.limit.optional(),
 });
@@ -170,6 +170,8 @@ function buildServer(services, era) {
     async uri => resource(uri, await query.wire({ channel: "tech" })));
   server.registerResource("publisher-wire-world", resourceUris.newsWorld, resourceMetadata("Chronological world reports"),
     async uri => resource(uri, await query.wire({ channel: "world" })));
+  server.registerResource("publisher-wire-crypto", resourceUris.newsCrypto, resourceMetadata("Chronological crypto and blockchain reports"),
+    async uri => resource(uri, await query.wire({ channel: "crypto" })));
   server.registerResource("tendies-activity", resourceUris.activity, resourceMetadata("Verified Tendies pool and observation coverage"),
     async uri => resource(uri, await query.tokenActivity("TENDIES")));
   server.registerResource("token-launches", resourceUris.launches, resourceMetadata("Robinhood Chain launch feed coverage"),

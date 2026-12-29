@@ -1,5 +1,5 @@
 import { UniversalProvider } from "@walletconnect/universal-provider";
-import { ethereumMainnetId, ethereumSepoliaChainId, ethereumSepoliaId, solanaMainnetId } from "../onchain/network-ids.js";
+import { ethereumSepoliaChainId, inkChainId, solanaMainnetId } from "../onchain/network-ids.js";
 import { sameWalletAccount } from "./trade-wallets.js";
 import type { WalletNetwork, WalletSession } from "./trade-wallets.js";
 
@@ -30,20 +30,22 @@ function getProvider(projectId: string) {
 export async function connectWalletConnect(projectId: string, network: WalletNetwork,
   showUri: (uri: string) => void, signal: AbortSignal, options: { exclude?: string; fresh?: boolean; resumeTopic?: string } = {}): Promise<WalletSession> {
   if (!/^[0-9a-f]{32}$/i.test(projectId)) throw new Error("WalletConnect configuration unavailable");
-  if (network.chain === "ethereum" ? network.chainId !== 1 && network.chainId !== ethereumSepoliaChainId : network.cluster !== "solana:mainnet") {
+  const ink = network.chain === "ethereum" && network.chainId === inkChainId;
+  if (network.chain === "ethereum" ? !ink && network.chainId !== 1 && network.chainId !== ethereumSepoliaChainId : network.cluster !== "solana:mainnet") {
     throw new Error("WalletConnect does not support this route");
   }
   const provider = await getProvider(projectId);
   const client = provider.client;
   signal.throwIfAborted();
-  const chainId = network.chain === "ethereum" ? network.chainId === ethereumSepoliaChainId ? ethereumSepoliaId : ethereumMainnetId : solanaMainnetId;
+  const chainId = network.chain === "ethereum" ? "eip155:" + network.chainId : solanaMainnetId;
   const namespace = network.chain === "ethereum" ? "eip155" : "solana";
   const method = network.chain === "ethereum" ? evmMethod : solanaMethod;
+  const methods = ink ? [] : [method];
   const prefix = chainId + ":";
   const address = network.chain === "ethereum" ? /^0x[0-9a-f]{40}$/i : /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
   function usableAccount(topic: string) {
     const active = client.session.getAll().find(item => item.topic === topic && item.expiry * 1000 > Date.now());
-    return Object.values(active?.namespaces ?? {}).filter(entry => entry.methods.includes(method)).flatMap(entry => entry.accounts)
+    return Object.values(active?.namespaces ?? {}).filter(entry => methods.every(required => entry.methods.includes(required))).flatMap(entry => entry.accounts)
       .filter(account => account.startsWith(prefix)).map(account => account.slice(prefix.length)).find(account => address.test(account)) ?? null;
   }
   const disconnectSession = (topic: string) => client.disconnect({ topic, reason: { code: 6000, message: "User disconnected" } });
@@ -52,7 +54,7 @@ export async function connectWalletConnect(projectId: string, network: WalletNet
   if (!session) {
     if (options.resumeTopic) throw new Error("Saved wallet session unavailable");
     const proposal = await client.connect({ requiredNamespaces: {
-      [namespace]: { chains: [chainId], methods: [method], events: network.chain === "ethereum" ? ["accountsChanged", "chainChanged"] : [] },
+      [namespace]: { chains: [chainId], methods, events: network.chain === "ethereum" ? ["accountsChanged", "chainChanged"] : [] },
     } });
     const pairingTopic = /^wc:([0-9a-f]{64})@2\?/.exec(proposal.uri ?? "")?.[1];
     if (!proposal.uri || !pairingTopic) throw new Error("Pairing address unavailable");
@@ -82,7 +84,7 @@ export async function connectWalletConnect(projectId: string, network: WalletNet
     pairingId: topic,
     async snapshot() {
       const account = usableAccount(topic);
-      return { account, networkReady: Boolean(account && chainId !== ethereumSepoliaId),
+      return { account, networkReady: Boolean(account && (network.chain === "solana" || network.chainId === 1)),
         ...(network.chain === "ethereum" && account && { activeChainId: network.chainId }) };
     },
     onChange(changed) {
@@ -92,6 +94,7 @@ export async function connectWalletConnect(projectId: string, network: WalletNet
     },
     async disconnect() { if (client.session.getAll().some(item => item.topic === topic)) await disconnectSession(topic); },
     async send(transaction, expectedAccount) {
+      if (ink) throw new Error("Ink wallet connection is read-only.");
       if (!sameWalletAccount(network, usableAccount(topic), expectedAccount)) throw new Error("Wallet account changed. Refresh the quote.");
       if (network.chain === "ethereum" && transaction.kind === "evm" && transaction.chainId === network.chainId &&
           sameWalletAccount(network, transaction.from, expectedAccount)) {

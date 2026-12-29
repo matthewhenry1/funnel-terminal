@@ -40,16 +40,18 @@ export function Wire({ official }: {
 }) {
   const filterId = useId();
   const [publisher, setPublisher] = useState("");
-  const [channel, setChannel] = useState<"markets" | "tech" | "world">("markets");
+  const [channel, setChannel] = useState<"markets" | "tech" | "world" | "crypto">("markets");
   const [topic, setTopic] = useState("");
   const channelTopic = channelTopics[channel] as keyof typeof wireTopics;
   const profile = topic ? wireTopics[channelTopic] : null;
   const featured = featuredPublishers.filter(item => item.channels.includes(channel));
   const featuredNames = new Set(featured.map(item => item.name));
   const posts = (official?.items ?? []).filter(item => wireItemChannel(item) === channel ||
-    (featuredNames.has(publisher) && item.source === publisher));
+    (channel !== "crypto" && featuredNames.has(publisher) && item.source === publisher));
   posts.sort(compareWireItems);
-  const sources = official?.sources?.filter(source => wireChannel(source.id) === channel || source.id === "gdelt");
+  const postSources = new Set(posts.map(item => item.id.split(":")[0]));
+  const sources = official?.sources?.filter(source => wireChannel(source.id) === channel || source.id === "gdelt" ||
+    (channel === "crypto" && postSources.has(source.id)));
   const publishers = [...new Set([...posts.map(item => item.source), ...(sources ?? [])
     .filter(source => source.id !== "gdelt").map(source => source.name)])].filter(name => !featuredNames.has(name)).sort();
   const activePublisher = featuredNames.has(publisher) || publishers.includes(publisher) ? publisher : "";
@@ -77,7 +79,7 @@ export function Wire({ official }: {
       </>}
     </div>
     <div className="wire-channels" role="group" aria-label="Wire channel">
-      {([["markets", "Markets"], ["tech", "Tech"], ["world", "World"]] as const).map(([id, label]) =>
+      {([["markets", "Markets"], ["tech", "Tech"], ["world", "World"], ["crypto", "Crypto"]] as const).map(([id, label]) =>
         <button key={id} type="button" aria-pressed={channel === id} onClick={() => {
           setPublisher("");
           setTopic("");

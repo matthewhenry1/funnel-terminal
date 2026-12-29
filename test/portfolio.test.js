@@ -86,7 +86,7 @@ test("Portfolio routes the app shell and rejects invalid reads without contactin
 });
 
 test("Holdings preserve per-chain assets and show unavailable finality without losing other rows", async () => {
-  const ids = new Map([["eip155:1", "0x1"], ["eip155:10", "0xa"], ["eip155:8453", "0x2105"]]);
+  const ids = new Map([["eip155:1", "0x1"], ["eip155:10", "0xa"], ["eip155:8453", "0x2105"], ["eip155:57073", "0xdef1"]]);
   const hash = "0x" + "11".repeat(32);
   const anchor = { hash, parentHash: "0x" + "22".repeat(32), number: "0x11", timestamp: "0x" + (now() / 1000 - 60).toString(16) };
   function rpcForChain(chain) {
@@ -102,6 +102,10 @@ test("Holdings preserve per-chain assets and show unavailable finality without l
   assert.deepEqual(usdc.map(row => row.chain), ["eip155:1", "eip155:10", "eip155:8453"]);
   assert.equal(new Set(usdc.map(row => row.address)).size, 3);
   assert.ok(usdc.every(row => row.amountRaw === "0" && row.observation.position === 17));
+  const ink = positions.balances.filter(row => row.chain === "eip155:57073");
+  assert.deepEqual(ink.map(row => [row.chainName, row.symbol, row.amountRaw]), [["Ink", "ETH", "1"], ["Ink", "USD₮0", "0"]]);
+  assert.equal(ink[1].address, "0x0200c29006150606b650577bbe7b6248f58470c1");
+  assert.equal(ink[1].observation.sourceUrl, "https://explorer.inkonchain.com/block/17");
   assert.equal(positions.balances.find(row => row.chain === "eip155:4663").amountRaw, null);
 });
 

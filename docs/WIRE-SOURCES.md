@@ -20,6 +20,24 @@ Each scheduled publisher fetch uses conditional headers where supported. HTTP 42
 
 Publisher health includes the last HTTP status and eligible and accepted item counts for each scheduled feed. A successful response can be empty, and a headline that fails ownership verification is excluded. Health checks alone do not emit Wire change notifications.
 
+## Crypto and chain launches
+
+Crypto classifies the existing Wire snapshot by explicit blockchain terms or crypto publisher paths. The **Chain launches** topic narrows it to mainnets, testnets and rollups. Browser and MCP use the same classifier. This view reuses the current provider polling schedule, retained items and storage keys. The existing GDELT publisher list and retention bound limit coverage. A production snapshot checked on December 29 contained two matching crypto headlines among 64 retained articles.
+
+CoinMarketCap offers a separate Content Latest API for its aggregated headlines and Alexandria articles on Growth, Professional and Enterprise plans. Terminal’s existing CoinMarketCap use covers market data and sentiment. Wire currently uses its existing publisher feeds and GDELT. [CoinMarketCap Content API](https://coinmarketcap.com/api/documentation/pro-api-reference/content/)
+
+Ink shows how much lead time can sit between distinct events.
+
+| Evidence | What it establishes |
+| --- | --- |
+| [Kraken announcement](https://blog.kraken.com/news/announcing-ink) and [Optimism announcement](https://optimism.io/blog/welcoming-ink-to-the-superchain), October 24, 2024 | The OP Stack project was public 55 days before its mainnet launch. |
+| [Kraken testnet announcement](https://blog.kraken.com/product/ink-testnet), November 7, 2024 | Developers could start testing before public mainnet. |
+| [Kraken mainnet announcement](https://blog.kraken.com/news/ink-mainnet-launch) and [CoinDesk coverage](https://www.coindesk.com/tech/2024/12/18/kraken-s-ink-layer-2-goes-live), December 18, 2024 | Public mainnet was available ahead of the announced Q1 2025 target. |
+| [Optimism Superchain Registry](https://github.com/ethereum-optimism/superchain-registry/blob/main/superchain/configs/mainnet/ink.toml) and [ETHBEAT milestones](https://ethbeat.org/layer2s/projects/ink#milestones-and-incidents) | Chain ID, RPC and configuration provide durable technical corroboration. The [initial Ink mainnet configuration commit](https://github.com/ethereum-optimism/superchain-registry/commit/eefac2e6863f090ea84987ab748fd9b9032baf9c) landed December 19, one day after public mainnet. |
+| [GeckoTerminal Ink pools](https://www.geckoterminal.com/ink/pools) and [Ink explorer](https://explorer.inkonchain.com/) | A DEX index can point to a pool to investigate. Verify the factory or pool manager, exact token addresses, liquidity and a finalized swap receipt before using a venue in Alpha. |
+
+The announcement and mainnet links establish publisher evidence for the historical case. They are outside the current GDELT publisher list. To evaluate future coverage, compare first observation to official announcements and actual finalized pool activity. Track announcement, testnet, public mainnet and first verified tradable pool as distinct milestones. A bounded conditional read of the MIT-licensed Superchain Registry is a candidate for OP Stack verification. First-party or specialist headlines require an explicit browser and MCP reuse check before automated publication.
+
 ## Production verification
 
 The December 28 UTC rollout verified browser and MCP parity for SEC filings, Treasury refunding, ECB, Eurostat, EIA inventories, DOJ, FTC and Federal Register records. Collection succeeded for all nine SEC issuers. TreasuryDirect auction requests returned HTTP 525 from Cloudflare across the tested hostnames. The Fiscal Data auction endpoint had no December records during the check. RFE/RL’s RSS delivered candidates, and the production checks accepted zero articles after first-party ownership verification. Keep these sources’ coverage gaps visible. The arXiv endpoint served a valid empty feed during the spot check.

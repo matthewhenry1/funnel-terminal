@@ -39,6 +39,7 @@ export const resourceUris = {
   news: "market://wire",
   newsTech: "market://wire/tech",
   newsWorld: "market://wire/world",
+  newsCrypto: "market://wire/crypto",
   activity: "market://robinhood/tokens/TENDIES",
   launches: "market://robinhood/launches",
   quote: id => `market://quotes/${id}`,
@@ -99,14 +100,17 @@ function projectWire(wire, filter = {}, { alpacaConfigured, articleDiscovery } =
   const time = item => timeBasis === "observed" ? item.observedAt :
     timeBasis === "retrieved" ? item.retrievedAt : item.publishedAt;
   const channel = filter.channel ?? (publisher ? undefined : "markets");
-  const inChannel = id => !channel || wireChannel(id) === channel;
+  const matchesChannel = item => !channel || wireItemChannel(item) === channel;
+  const cryptoSources = channel === "crypto" ? new Set(wire.items.filter(matchesChannel)
+    .map(item => item.id.split(":")[0])) : null;
+  const inChannel = id => !channel || wireChannel(id) === channel || cryptoSources?.has(id);
   const sources = (wire.sources ?? []).filter(item => (wireOrigins.has(item.id) || (alpacaConfigured && isAlpacaPublisher(item.id)) || (articleDiscovery && item.id === gdeltSource.id)) && (inChannel(item.id) || item.id === gdeltSource.id || (channel === "markets" && item.id === "reuters")));
   const eligible = wire.items.filter(item => {
     const publisherId = item.id.split(":")[0];
     const origin = URL.parse(item.sourceUrl)?.origin;
     const discovered = publisherId === gdeltSource.id;
     const publisherSelected = discovered && publisherFilter && !gdeltFilter && isGdeltPublisher(publisherFilter);
-    if (channel && !publisherSelected && wireItemChannel(item) !== channel) return false;
+    if (!matchesChannel(item) && (!publisherSelected || channel === "crypto")) return false;
     const alpaca = isAlpacaPublisher(publisherId);
     const permitted = discovered ? articleDiscovery && isGdeltArticle(item) :
       alpaca ? alpacaConfigured && isAlpacaArticle(publisherId, item.sourceUrl, item.source) :
@@ -211,7 +215,7 @@ export function createQueries(services) {
     }
     const discoveryOnly = publisher && ["ap", "associated press", "reuters"].includes(publisher);
     if (services.discoveryNews && discoveryOnly) return wireFor(await services.discoveryNews(), filter);
-    if (services.discoveryNews && filter?.channel !== "tech" && !publisher && !filter?.instrumentId) {
+    if (services.discoveryNews && filter?.channel !== "tech" && filter?.channel !== "crypto" && !publisher && !filter?.instrumentId) {
       const [market, discovery] = await Promise.all([readMarket(), services.discoveryNews()]);
       const wire = market.wire;
       return wireFor({ ...wire, sources: [...wire.sources, ...discovery.sources],

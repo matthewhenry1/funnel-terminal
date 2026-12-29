@@ -1,7 +1,7 @@
 import { PublicKey } from "@solana/web3.js";
 import { accountNetworks } from "./account-networks.js";
 import { readMetaplexIdentity, solanaMarketRpc } from "./curated-solana-market.js";
-import { solanaMainnetGenesis, solanaMainnetId } from "./network-ids.js";
+import { inkMainnetId, solanaMainnetGenesis, solanaMainnetId } from "./network-ids.js";
 import { alphaRpc } from "./robinhood-launches.js";
 import { decodeErc20Identity, erc20IdentitySelectors } from "./robinhood-research.js";
 
@@ -58,7 +58,7 @@ export async function handleTokenLookup(request, fetcher = fetch) {
   if (!evm && solanaPattern.test(address ?? "")) {
     try { mint = new PublicKey(address); } catch { /* Invalid public key. */ }
   }
-  const chains = Object.entries(accountNetworks).filter(([id]) => !chain || chain === id);
+  const chains = Object.entries(accountNetworks).filter(([id]) => chain ? chain === id : id !== inkMainnetId);
   if (!(evm && chains.length) && !(mint && (!chain || chain === solanaMainnetId))) {
     return Response.json({ error: "invalid_token_lookup" }, { status: 400, headers });
   }

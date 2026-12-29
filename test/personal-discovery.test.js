@@ -3,6 +3,8 @@ import test from "node:test";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { NewsDiscoveryLog } from "../src/events/news-discovery-log.js";
 import { parseArticleList } from "../src/market/news-discovery.js";
+import { wireItemChannel } from "../src/market/wire-channels.js";
+import { matchesTopic } from "../src/market/news-research.js";
 import { queryAlpacaNews } from "../src/market/alpaca.js";
 import worker from "../src/index.js";
 
@@ -18,7 +20,8 @@ const feed = `<rss><channel>
 ${makeItem("Reuters trade report", "https://www.reuters.com/world/trade-2026-12-28/?utm_source=feed")}
 ${makeItem("Reuters trade report", "https://reuters.com/world/trade-2026-12-28", at - 2 * minute)}
 ${makeItem("BBC trade report", "https://www.bbc.co.uk/news/articles/example")}
-${makeItem("Bloomberg index report", "https://www.bloomberg.com/news/articles/2026-12-28/market-example", at - 3 * minute)}
+${makeItem("Digital ink printer maker joins index", "https://www.bloomberg.com/news/articles/2026-12-28/market-example", at - 3 * minute)}
+${makeItem("Kraken’s Ink Ethereum mainnet goes live", "https://www.reuters.com/technology/ink-mainnet-2026-12-28", at - 4 * minute)}
 ${makeItem("Outside publisher", "https://bbc.com.example.net/news/articles/example")}
 ${makeItem("Index page", "https://www.bbc.com/news")}
 ${makeItem("Future report", "https://apnews.com/article/future", at + minute)}
@@ -55,7 +58,7 @@ test("GDELT shares preferred publishers across browser and MCP and retains last-
   const browser = async () => (await worker.fetch(new Request(local + "/api/market-data"), env)).json();
   const first = (await Promise.all(Array.from({ length: 5 }, browser)))[0].wire;
   assert.equal(polls, 1);
-  assert.deepEqual(first.items.map(item => item.source), ["BBC", "Reuters", "Bloomberg"]);
+  assert.deepEqual(first.items.map(item => item.source), ["BBC", "Reuters", "Bloomberg", "Reuters"]);
   const reuters = first.items[1];
   assert.equal(reuters.publishedAt, null);
   assert.equal(reuters.observedAt, at - 2 * minute);
@@ -77,7 +80,16 @@ test("GDELT shares preferred publishers across browser and MCP and retains last-
   };
   const world = await query({ channel: "world" });
   assert.deepEqual(world.items, first.items.slice(0, 2));
-  assert.deepEqual((await query({ channel: "markets" })).items, first.items.slice(2));
+  assert.deepEqual((await query({ channel: "markets" })).items, first.items.slice(2, 3));
+  const crypto = first.items.filter(item => wireItemChannel(item) === "crypto");
+  assert.deepEqual(crypto, [first.items[3]]);
+  assert.equal(matchesTopic(crypto[0], "launches"), true);
+  assert.deepEqual((await query({ channel: "crypto" })).items, crypto);
+  assert.deepEqual((await query({ channel: "crypto", publisher: "Reuters" })).items, crypto);
+  assert.deepEqual((await query({ channel: "crypto", publisher: "Bloomberg" })).items, []);
+  const cryptoRead = await client.readResource({ uri: "market://wire/crypto" });
+  assert.deepEqual(JSON.parse(cryptoRead.contents[0].text).items, crypto);
+  assert.equal(polls, 1);
   const byDiscoveryTime = await query({ publisher: "gdelt", timeBasis: "observed", until: at - 90_000 });
   assert.deepEqual(byDiscoveryTime.items, first.items.slice(1));
   assert.deepEqual((await query({ publisher: "gdelt", since: at - 5 * minute })).items, []);

@@ -1,11 +1,11 @@
 import bs58 from "bs58";
 import { accountNetworks } from "../onchain/account-networks.js";
 import { curatedMarkets } from "../onchain/curated-markets.js";
-import { ethereumSepoliaId, solanaMainnetId } from "../onchain/network-ids.js";
+import { ethereumSepoliaId, inkMainnetId, solanaMainnetId } from "../onchain/network-ids.js";
 
 const chainBySlug = new Map([
   ["ethereum", "eip155:1"], ["eth", "eip155:1"], ["optimism", "eip155:10"], ["base", "eip155:8453"],
-  ["robinhood", "eip155:4663"], ["robinhood-chain", "eip155:4663"], ["solana", solanaMainnetId],
+  ["robinhood", "eip155:4663"], ["robinhood-chain", "eip155:4663"], ["ink", inkMainnetId], ["solana", solanaMainnetId],
 ]);
 const networkNames = new Map(Object.entries(accountNetworks).map(([chain, config]) => [chain, config.name]));
 const explorerChains = new Map<string, string>([

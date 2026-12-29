@@ -3,7 +3,7 @@ import { PublicKey } from "@solana/web3.js";
 import { ethereumSwapRoute } from "../trade/onchain-ethereum.js";
 import { solanaSwapRoute } from "../trade/onchain-solana.js";
 import { solanaMarketRpc } from "./curated-solana-market.js";
-import { solanaMainnetGenesis } from "./network-ids.js";
+import { inkMainnetId, solanaMainnetGenesis } from "./network-ids.js";
 import { alphaRpc, blockRequest, parseBlock } from "./robinhood-launches.js";
 import { nftPageParams, queryNftHoldings } from "./portfolio-nfts.js";
 
@@ -49,6 +49,9 @@ const additionalAssets = {
     { name: "/onchain", symbol: "ONCHAIN", decimals: 18, address: "0xfef2d7b013b88fec2bfe4d2fee0aeb719af73481" },
   ],
   "eip155:4663": [],
+  [inkMainnetId]: [
+    { name: "USDT0", symbol: "USD₮0", decimals: 6, address: "0x0200c29006150606b650577bbe7b6248f58470c1" },
+  ],
 };
 
 async function ethereumBalances(account, rpc, now, chainId = 1, assets = [ethereumSwapRoute.input, ethereumSwapRoute.output]) {
