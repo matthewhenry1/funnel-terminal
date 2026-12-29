@@ -49,6 +49,18 @@ The activity baseline covers a bounded set of eligible native ETH pools. Pool-si
 
 Pons documents project fields in its creator form. Its public launch API covers a subset of launches and metadata. [Pons launch API](https://docs.ponsfamily.com/launch-api/reference)
 
+## Trending benchmark
+
+DEX Screener ranks pairs using market activity, on-platform engagement, and token information and security signals. Paid Boosts multiply the score. The weights and historical score contributions are private. The public pair API returns reported price, volume, liquidity, transaction counts, and active Boosts when available. Treat these as optional comparison observations. [Trending methodology](https://docs.dexscreener.com/trending) · [Boosting](https://docs.dexscreener.com/boosting) · [Public pair API](https://docs.dexscreener.com/api/reference)
+
+The Robinhood comparison includes mature Uniswap v3 pairs, v4 pools and other venues, with multiple pools for the same contract. Terminal presents one signal per chain and token contract and names the pool where it was observed. Keep each pool’s quote asset, market mark, and coverage separate in research. [TENDIES/WETH](https://dexscreener.com/robinhood/0x237609918f330add285b8bc5f8f2922283d1c4c5) · [AI/USDG](https://dexscreener.com/robinhood/0x7aebd80541bfaaf23dbb6e99ce13d4d31c1a84c91414f971eadbff7db5f85995) · [AI/WETH](https://dexscreener.com/robinhood/0x1e49a549e9fbbc09e95f7126dce2071511868ade)
+
+Test three complete, nonoverlapping 25-minute windows for the same pool and quote asset. Apply the current minimum of two counted buys and 0.001 ETH net buying to each of the two most recent windows. Compare their mean gross flow to the older window. Test 1.5× the prior flow when the baseline is positive. Label a verified zero baseline as first activity and withhold the comparison when coverage is missing. These are experiment settings. Quiet prior onchain activity is a measurable baseline. Audience attention needs its own evidence.
+
+Compare the rule against launch recency, absolute volume and the current signal at the same publication count. Evaluate each candidate at its first observation time and compare smaller quiet pools and established pools with comparable age and coverage. Include false positives, lead time, 1h and 6h markouts, missing follow-up prices and executable quotes, and public RPC calls per covered pool. Let measured quality and usable coverage inform the shortlist size.
+
+Use the incremental Tendies candle collector as a reference for coverage and reuse the Markets chart. Publish comparable 5m or 1h price and volume only where the pool’s starting mark and scan bounds support the window. Chart retained marks with their actual timestamps when coverage is partial. Quote executable depth at a stated size on a verified route. Uniswap v4 exposes active liquidity per pool, which has different units from USD TVL. [Tendies candle collector](../src/events/tendies-candles.js) · [Uniswap v4 StateView](https://developers.uniswap.org/docs/protocols/v4/guides/state-view)
+
 ## Wallet attribution and evaluation
 
 1. Reconcile a routed buy and sell to actual beneficiary token and quote movements. Isolate hooks, taxes, liquidity changes, protocol buybacks, creator activity and plain transfers. Keep unknown attribution and excluded volumes visible. A router, common exchange funder or launch submitter alone does not identify a beneficial wallet. [Pons swap economics](https://docs.ponsfamily.com/v3/trading)

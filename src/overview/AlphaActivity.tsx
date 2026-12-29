@@ -15,6 +15,10 @@ const asPercent = new Intl.NumberFormat(undefined, { style: "percent", maximumFr
 const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 2 });
 export const short = (id: string) => id.slice(0, 8) + "…" + id.slice(-4);
 
+export function formatSwapCount(count: number, direction: "buy" | "sell") {
+  return `${count.toLocaleString()} ${direction}${count === 1 ? "" : "s"}`;
+}
+
 export function age(at: number, now: number) {
   const minutes = Math.floor(Math.max(now - at, 0) / 60_000);
   if (minutes < 1) return "<1m";
@@ -62,8 +66,8 @@ function FlowSummary({ flow }: { flow: Token["flow"] }) {
   const share = buy + sell ? 100 * buy / (buy + sell) : null;
   const sample = flow.fromAt && flow.throughAt ? Math.round((flow.throughAt - flow.fromAt) / 60_000) : null;
   return <div className="alpha-flow-summary">
-    <div className="alpha-flow-values"><span><strong>{eth(flow.buyWei)}</strong> · {flow.buys} buys</span>
-      <span><strong>{eth(flow.sellWei)}</strong> · {flow.sells} sells</span></div>
+    <div className="alpha-flow-values"><span><strong>{eth(flow.buyWei)}</strong> · {formatSwapCount(flow.buys, "buy")}</span>
+      <span><strong>{eth(flow.sellWei)}</strong> · {formatSwapCount(flow.sells, "sell")}</span></div>
     {share !== null && <meter className="alpha-flow-balance" aria-label="Buy share of observed ETH pool volume" min={0} max={100}
       value={share} low={0} high={0} optimum={100} style={{ "--buy-share": share + "%" } as CSSProperties}/>}
     <p className="alpha-muted">{sample != null ? `${sample}m ` : ""}{flow.status === "stale" ? "last retained window" :
@@ -89,8 +93,8 @@ function AlphaPrice({ market }: { market: NonNullable<Token["market"]> }) {
         </small>}
       </div>
     </div>
-    {points.length > 1 ? <HistoryPlot points={points} daily={false} preview={false} formatPrice={value => precision.format(value)}
-      formatTime={value => stamp.format(value)} unit={unit}/> : <p className="alpha-empty-chart">
+    {points.length > 1 ? <div className="chart"><HistoryPlot points={points} daily={false} preview={false}
+      formatPrice={value => precision.format(value)} formatTime={value => stamp.format(value)} unit={unit}/></div> : <p className="alpha-empty-chart">
       {points.length ? `One plotted time · ${stamp.format(points[0].at)}`
         : market.reason === "token_decimals_unavailable" ? "Waiting for onchain token precision."
         : market.reason === "pool_price_not_covered" ? "This pool or quote asset has no connected price series."
@@ -100,8 +104,8 @@ function AlphaPrice({ market }: { market: NonNullable<Token["market"]> }) {
   </section>;
 }
 
-export function AlphaResearchDetail({ token, selected, pending, error, evidence }: {
-  token: Token | null; selected?: Selected; pending: boolean; error: boolean; evidence?: ReactNode;
+export function AlphaResearchDetail({ token, selected, pending, error, signal, evidence }: {
+  token: Token | null; selected?: Selected; pending: boolean; error: boolean; signal?: ReactNode; evidence?: ReactNode;
 }) {
   const launch = token?.launch;
   const identity = token?.metadata ?? selected?.identity;
@@ -121,19 +125,22 @@ export function AlphaResearchDetail({ token, selected, pending, error, evidence 
       </div>
       {launch && <a className="alpha-explorer-link" href={launch.sourceUrl} target="_blank" rel="noreferrer">Launch receipt ↗</a>}
     </header>
-    {evidence}
+    {signal}
     {error && <p className="alpha-empty" role="status">Couldn’t refresh token research.{token ? " Showing retained evidence." : ""}</p>}
     {!error && pending && <p className="alpha-empty" role="status">Loading token evidence…</p>}
     {!error && token && !launch && <p className="alpha-empty" role="status">
       {token.reason === "token_not_in_retained_catalog" ? "This token is outside the retained launch catalog." : "Token research is unavailable."}</p>}
     {token && launch && <>
+      {token.market && <AlphaPrice market={token.market}/>}
       <dl className="alpha-statline" data-signal={evidence ? "true" : undefined}>
         {!evidence && <div><dt>Latest net flow</dt><dd><FlowValue flow={token.flow}/></dd></div>}
         <div><dt>Estimated FDV</dt><dd>{fdv ? compact.format(fdv.value) + " ETH" : "—"}</dd></div>
         {!evidence && <div><dt>Latest counted swaps</dt><dd>{countedSwaps ?? "—"}</dd></div>}
         <div><dt>Launch age</dt><dd><time dateTime={new Date(launch.launchedAt).toISOString()} title={stamp.format(launch.launchedAt)}>{age(launch.launchedAt, Date.now())} ago</time></dd></div>
       </dl>
-      {token.market && <AlphaPrice market={token.market}/>}
+    </>}
+    {evidence}
+    {token && launch && <>
       <section className="alpha-sheet-section" aria-label="Pool flow and receipts">
         <div className="alpha-section-head"><h3>Latest retained pool flow</h3><span>ETH-side swap deltas</span></div>
         <FlowSummary flow={token.flow}/>

@@ -29,17 +29,17 @@ export function MarketReading({ amount, unit, change, source, controls }: Market
   </div>;
 }
 
-export function ChartSource({ children }: { children: ReactNode }) {
+export function ChartSource({ children, label = "Data source" }: { children: ReactNode; label?: string }) {
   return <details className="chart-source" onKeyDown={event => {
     if (event.key !== "Escape" || !event.currentTarget.open) return;
     event.stopPropagation();
     event.currentTarget.open = false;
     event.currentTarget.querySelector("summary")?.focus();
   }}>
-    <summary title="Data source">
+    <summary title={label}>
       <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
         <circle cx="10" cy="10" r="7.2"/><path d="M10 9v4M10 6.6h.01" strokeLinecap="round"/>
-      </svg><span className="visually-hidden">Data source</span>
+      </svg><span className="visually-hidden">{label}</span>
     </summary>
     <dl>{children}</dl>
   </details>;

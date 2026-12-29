@@ -3,8 +3,9 @@ import { useEffect, useState } from "react";
 import type { MouseEvent } from "react";
 import type { z } from "zod";
 import type { alphaCandidatesOutput, alphaToken, curatedMarketDirectorySchema } from "../mcp/contracts.js";
-import { AlphaResearchDetail, TokenGlyph, age, short, stamp } from "./AlphaActivity.js";
+import { AlphaResearchDetail, TokenGlyph, age, formatSwapCount, short, stamp } from "./AlphaActivity.js";
 import { CuratedMarketDetail } from "./CuratedMarketDetail.js";
+import { ChartSource } from "./MarketCard.js";
 import "./alpha-activity.css";
 
 type Board = z.infer<typeof alphaCandidatesOutput>;
@@ -57,7 +58,7 @@ function signalContext(candidate: Candidate) {
 }
 
 function swapCounts(candidate: Candidate) {
-  return `${counts.format(candidate.buys)} buys · ${counts.format(candidate.sells)} sells`;
+  return `${formatSwapCount(candidate.buys, "buy")} · ${formatSwapCount(candidate.sells, "sell")}`;
 }
 
 function focusAfterUpdate(id: string, otherwise = "alpha-board-title") {
@@ -76,25 +77,33 @@ const statusCopy: Record<Board["status"], { label: string; title: string; explan
 };
 
 function Criteria({ criteria }: { criteria?: Board["criteria"] }) {
-  return <details className="alpha-criteria">
-    <summary>How signals qualify</summary>
-    <div>
-      <p><strong>Eligible pools.</strong> Named Pons v3 pools quoted in native ETH. The latest observed window must be complete, unambiguous and end
-        within the last hour. {criteria ? `The pilot requires ${criteria.minCountedBuys} counted buys and ${eth(criteria.minNetWei)} net inflow.` : "The pilot requires counted buys and material net inflow."}</p>
-      <p><strong>Acceleration.</strong> Gross ETH flow rises versus a separate, verified earlier window for the same pool.
-        {criteria ? ` The pilot requires at least ${criteria.minGrossGrowthBps / 100}% growth across ${criteria.windowMs / 60_000}-minute windows up to ${criteria.maxComparisonGapMs / 60_000} minutes apart.` : ""}
-        {" A zero earlier window can establish new buying. Launch-window buying is marked separately."}</p>
-      <p>Complex swaps, launch transactions and launch-submitter swaps are excluded. The board puts verified acceleration first, then new or
-        launch-window buying, then other net buying. It sorts each group by time and breaks ties within identical windows by net ETH.</p>
+  return <ChartSource label="How signals qualify">
+    <div><dt>Eligible pools</dt><dd>Named Pons v3 pools quoted in native ETH. The latest observed window must be complete, unambiguous and end
+      within the last hour. {criteria ? `The pilot requires ${criteria.minCountedBuys} counted buys and ${eth(criteria.minNetWei)} net inflow.` : "The pilot requires counted buys and material net inflow."}</dd></div>
+    <div><dt>Acceleration</dt><dd>Gross ETH flow rises versus a separate, verified earlier window for the same pool.
+      {criteria ? ` The pilot requires at least ${criteria.minGrossGrowthBps / 100}% growth across ${criteria.windowMs / 60_000}-minute windows up to ${criteria.maxComparisonGapMs / 60_000} minutes apart.` : ""}
+      {" A zero earlier window can establish new buying. Launch-window buying is marked separately."}</dd></div>
+    <div><dt>Exclusions</dt><dd>Complex swaps, launch transactions and launch-submitter swaps.</dd></div>
+    <div><dt>Order</dt><dd>Verified acceleration first, then new or launch-window buying, then other net buying. Within each group, signal time comes first.
+      Net ETH breaks ties within identical windows.</dd></div>
+  </ChartSource>;
+}
+
+function SignalSummary({ candidate }: { candidate: Candidate }) {
+  const end = candidate.window.throughAt;
+  return <section className="alpha-signal-summary" aria-label="Qualifying signal">
+    <div className="alpha-section-head">
+      <h3>{signals[candidate.signal]}</h3>
+      <time dateTime={new Date(end).toISOString()} title={windowInterval(candidate.window)}>{clock.format(end)}</time>
     </div>
-  </details>;
+    <p className="alpha-muted">{signalContext(candidate)}</p>
+  </section>;
 }
 
 function SignalEvidence({ candidate }: { candidate: Candidate }) {
   const { window, comparison } = candidate;
   return <section className="alpha-signal-evidence" aria-label="Signal evidence">
-    <header className="alpha-section-head"><h3>{signals[candidate.signal]}</h3><span>{windowDuration(window)} window · ETH</span></header>
-    <p className="alpha-muted">{signalContext(candidate)}</p>
+    <header className="alpha-section-head"><h3>Signal evidence</h3><span>{windowDuration(window)} window · ETH</span></header>
     <dl className="alpha-evidence-values">
       <div><dt>Net ETH</dt><dd className="up">{eth(candidate.netWei, true)}</dd></div>
       <div><dt>Counted swaps</dt><dd>{swapCounts(candidate)}</dd></div>
@@ -126,20 +135,21 @@ function CandidateBoard({ board, error, tokenId, inspect }: {
   const status = board ? statusCopy[board.status] : statusCopy.unavailable;
   const rows = board?.candidates ?? [];
   const waiting = !board && !error;
-  const countLabel = board?.status === "observed" ? `${counts.format(board.poolsReviewed)} pools reviewed` : null;
+  const countLabel = board?.status === "observed" ? `${counts.format(board.poolsReviewed)} ${board.poolsReviewed === 1 ? "pool" : "pools"} reviewed` : null;
   return <div className="alpha-scan">
-    <header className="alpha-workspace-head">
-      <div><h1 id="alpha-board-title" tabIndex={-1}>Tokens in focus</h1><p>Robinhood Chain · Pons v3 pools</p></div>
-      <Criteria criteria={board?.criteria}/>
-    </header>
-    <section className="alpha-board" aria-label="Alpha signals">
-      <header className="alpha-board-head">
-        <span role="status">{waiting ? "Loading evidence" : error ? board ? "Last loaded evidence" : "Could not load evidence" : status.label}</span>
-        <div>{countLabel && <span>{countLabel}</span>}
+    <h1 id="alpha-board-title" className="visually-hidden" tabIndex={-1}>Alpha</h1>
+    <section className="panel alpha-board" aria-label="Alpha signals">
+      <header className="section-head alpha-board-head">
+        <div className="alpha-board-scope">
+          <h2>Robinhood Chain</h2>
+          <span role="status">{waiting ? "Loading evidence" : error ? board ? "Last loaded evidence" : "Could not load evidence" : status.label}</span>
+        </div>
+        <div className="alpha-board-coverage">{countLabel && <span>{countLabel}</span>}
           {board?.currentWindow && <time dateTime={new Date(board.currentWindow.throughAt).toISOString()} title={stamp.format(board.currentWindow.throughAt)}>
             Through {clock.format(board.currentWindow.throughAt)}
           </time>}
         </div>
+        <Criteria criteria={board?.criteria}/>
       </header>
       {rows.length > 0 ? <table className="alpha-signal-table">
         <thead><tr><th scope="col">Token</th><th scope="col">Why now</th><th scope="col">Net ETH flow</th><th scope="col">Window end</th></tr></thead>
@@ -227,7 +237,8 @@ function AlphaWorkspace({ active, tokenId, onSelectToken }: AlphaProps) {
         {poolId ? market ? <CuratedMarketDetail market={market}/> : <p className="alpha-empty" role="status">
           {pool.error ? "Pool research is unavailable." : pool.data ? "This pool is outside the retained catalog." : "Loading pool evidence…"}</p> :
           <AlphaResearchDetail key={tokenId} token={detail.data} selected={candidate ? { ...candidate, network: "Robinhood Chain" } : undefined}
-            error={detail.error} pending={!detail.data} evidence={candidate ? <SignalEvidence candidate={candidate}/> : undefined}/>}
+            error={detail.error} pending={!detail.data} signal={candidate ? <SignalSummary candidate={candidate}/> : undefined}
+            evidence={candidate ? <SignalEvidence candidate={candidate}/> : undefined}/>}
       </aside>}
     </div>
   </main>;

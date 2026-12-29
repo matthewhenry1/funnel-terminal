@@ -1,6 +1,6 @@
-# Overview design
+# Terminal design
 
-The Overview is a market research workspace with ticker search, a macro strip, an instrument chart, a watchlist, and a publisher wire. The header uses a lowercase `terminal`.
+Markets sets the visual standard for the app. Reuse its workspace frame, reading surfaces, section headers, controls, tabular figures, instrument identity, and chart and source components where they fit. Use headings for sections people need to find. Every label should help someone read the data or take an action.
 
 ## Surface hierarchy
 
@@ -34,7 +34,7 @@ Check composited surfaces at 4.5:1 for small text and 3:1 for meaningful graphic
 
 ## Interaction and review
 
-On wider desktops, Movers shows the largest gain and loss among tracked non-stale percentage changes measured against each instrument’s previous oracle update. Each ticker opens its chart.
+On wider desktops, place Movers before Connect and the appearance toggle at the right edge. Movers shows the largest gain and loss among tracked non-stale percentage changes measured against each instrument’s previous oracle update. Each ticker opens its chart.
 
 The watchlist lists the selected type and sort order directly in the two dropdowns. Click Value or Change to sort descending, then click again to sort ascending. Missing values stay at the bottom. Listed-stock Change uses completed regular-session closes and shows a dash if those closes are unavailable. The watchlist's seven-day charts use weekly history from the same endpoint as the instrument detail. Keep the horizontal scale fixed, leave gaps at the ends of the observed interval and show a dash when there is insufficient coverage. The tooltip identifies the source, unit and observed dates.
 
@@ -48,6 +48,8 @@ Review a change in both themes, at 320px, 1440px, and 1920px. Test keyboard sear
 
 For Alpha, review the actual launch list and selected evidence together. Check that the table aligns with the header, the selected row is visible, long identifiers wrap in the evidence pane, and the narrow layout uses one scroll surface. Inspect the rendered page in Chrome before handing off a visual change.
 
-## Alpha and Trade
+## Alpha, Trade and Portfolio
 
-Keep shared navigation, focus and themes. Alpha can develop its own visual language around research. Lead with informative charts and token context, and reveal receipts and collection evidence in the same flow. Use the [Alpha contract](ALPHA.md) to distinguish marks, estimates, activity, rank and coverage. Trade prioritizes a legible ticket, explicit simulations and accountable receipts. [Trade contract](TRADE-PLAN.md)
+Keep Alpha’s shortlist compact with a specific reason to investigate each token. When a token is selected, put identity, market observations and the chart in the main reading column. Keep the qualifying evidence and linked receipts within reach. Distinguish marks, estimates, activity, rank and coverage. [Alpha contract](ALPHA.md)
+
+Give Trade one legible ticket with an explicit network, quote terms, signing state and receipt. Label test assets and simulations in the ticket. Portfolio uses the shared wallet and the same compact reading surfaces for balances, source, freshness and connection states. [Trade contract](TRADE-PLAN.md)
