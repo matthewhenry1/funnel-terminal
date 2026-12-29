@@ -212,9 +212,10 @@ export function AlphaDiscovery({ robinhood, recent, trending, pools, board, boar
   const launchThrough = robinhood.data?.coverage?.throughAt ?? null;
   const ponsStatus = robinhood.error || robinhood.data?.state === "unavailable" ? "Unavailable" : !robinhood.data ? "Checking…" :
     launchThrough === null ? "Partial coverage" : now - launchThrough > 30 * 60_000 ? "Delayed" : null;
-  const boardStatus = boardError || board?.status === "unavailable" ? "Unavailable" :
-    board?.status === "stale" ? "Delayed" : board?.status === "partial" ? "Partial scan" : !board ? "Checking…" :
-    board.candidates.length ? `${board.candidates.length} active` : "No active signals";
+  const boardIssue = boardError || board?.status === "unavailable" ? "Unavailable" :
+    board?.status === "stale" ? "Delayed" : board?.status === "partial" ? "Partial scan" : null;
+  const boardStatus = boardIssue ?? (!board ? "Checking…" :
+    board.candidates.length ? `${board.candidates.length} active` : "No active signals");
   const jupiterStatus = (feed: Feed<Discovery>) => feed.error ? "Unavailable" : feed.data?.state === "stale" ? "Delayed" :
     feed.data?.reason === "rate_limited" ? "Rate limited" :
     !feed.data || feed.data.reason === "pending_collection" ? "Checking…" : feed.data.state === "unavailable" ? "Unavailable" : null;
@@ -229,6 +230,16 @@ export function AlphaDiscovery({ robinhood, recent, trending, pools, board, boar
   const feeds = [pools, ...(showRobinhood ? [robinhood] : []), ...(showSolana ? [recent, trending] : [])];
   const failedFeeds = feeds.filter(feed => feed.error);
   const loading = discoverActive && feeds.some(feed => feed.isFetching && !feed.data && !feed.error);
+  const coverageIssues = [
+    ["Pons", showRobinhood && ponsStatus],
+    ["Pons", showRobinhood && launchMetricsStatus],
+    ["Signals", showRobinhood && boardIssue],
+    ["Jupiter", showSolana && jupiterStatus(recent)],
+    ["Jupiter", showSolana && jupiterStatus(trending)],
+    ["Tracked pools", pools.error && "Unavailable"],
+  ].filter(([, status]) => status && status !== "Checking…")
+    .map(([source, status]) => `${source} · ${status}`);
+  const coverageLabel = [...new Set(coverageIssues)].join(" · ");
   const filtersActive = Boolean(network || label || minVolume || sort.key !== "marketCap" || sort.ascending);
 
   return <section className="alpha-discovery alpha-table-surface" aria-label="Token discovery">
@@ -277,22 +288,28 @@ export function AlphaDiscovery({ robinhood, recent, trending, pools, board, boar
         </select>
       </div>
     </div>
-    <div className="alpha-discovery-source" role="status">
-      {showRobinhood && <span><a href="https://robinhoodchain.blockscout.com/" target="_blank" rel="noreferrer">Pons launches ↗</a>
-        {ponsStatus && " · " + ponsStatus}
-        {launchThrough !== null && <> · Through <time dateTime={new Date(launchThrough).toISOString()}>{stamp.format(launchThrough)}</time></>}
-      </span>}
-      {showRobinhood && launchMetricsStatus && <span>Pons market data · {launchMetricsStatus}
-        {launchMarketCoverage?.retryAt && <> · Next attempt after {stamp.format(launchMarketCoverage.retryAt)}</>}</span>}
-      {showSolana && <span><a href="https://jup.ag/pulse" target="_blank" rel="noreferrer">Jupiter ↗</a>
-        {jupiterStatus(recent) && ` · First pools ${jupiterStatus(recent)?.toLowerCase()}`}
-        {jupiterStatus(trending) && ` · Trending ${jupiterStatus(trending)?.toLowerCase()}`}
-      </span>}
-      <span>Tracked pools{pools.error ? " · Unavailable" : !pools.data ? " · Checking…" : ""}</span>
-      {showRobinhood && <span>Robinhood signals · {boardStatus}</span>}
-      {(visible.length > 0 || !loading) && <span>{visible.length} {visible.length === 1 ? "token" : "tokens"} shown</span>}
-      {["change", "volume", "liquidity"].includes(sort.key) && <span>Sorted within pool or token scope</span>}
-    </div>
+    <details className="alpha-sources">
+      <summary>
+        <span>{visible.length || !loading ? `${visible.length} ${visible.length === 1 ? "token" : "tokens"}` : "Checking feeds…"}</span>
+        {coverageLabel && <span role="status">{coverageLabel}</span>}
+        {["change", "volume", "liquidity"].includes(sort.key) && <span>Sorted within pool or token scope</span>}
+        <span className="alpha-source-toggle">Sources</span>
+      </summary>
+      <div className="alpha-discovery-source">
+        {showRobinhood && <span><a href="https://robinhoodchain.blockscout.com/" target="_blank" rel="noreferrer">Pons launches ↗</a>
+          {ponsStatus && " · " + ponsStatus}
+          {launchThrough !== null && <> · Through <time dateTime={new Date(launchThrough).toISOString()}>{stamp.format(launchThrough)}</time></>}
+        </span>}
+        {showRobinhood && launchMetricsStatus && <span>Pons market data · {launchMetricsStatus}
+          {launchMarketCoverage?.retryAt && <> · Next attempt after {stamp.format(launchMarketCoverage.retryAt)}</>}</span>}
+        {showSolana && <span><a href="https://jup.ag/pulse" target="_blank" rel="noreferrer">Jupiter ↗</a>
+          {jupiterStatus(recent) && ` · First pools ${jupiterStatus(recent)?.toLowerCase()}`}
+          {jupiterStatus(trending) && ` · Trending ${jupiterStatus(trending)?.toLowerCase()}`}
+        </span>}
+        <span>Tracked pools{pools.error ? " · Unavailable" : !pools.data ? " · Checking…" : ""}</span>
+        {showRobinhood && <span>Robinhood signals · {boardStatus}</span>}
+      </div>
+    </details>
     {failedFeeds.length > 0 && <div className="alpha-discovery-error">
       <p role="status">Some discovery feeds are temporarily unavailable.</p>
       <button type="button" className="glass-control" disabled={failedFeeds.some(feed => feed.isFetching)}

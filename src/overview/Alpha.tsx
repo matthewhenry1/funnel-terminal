@@ -225,23 +225,6 @@ function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect,
   </nav>;
   const tools = <div className="alpha-discovery-tools">
     {navigation}
-    {!inspecting && view === "discover" && <button type="button" id="alpha-history-toggle" className="glass-control"
-      aria-expanded={!!history} aria-controls={history ? "alpha-discovery-history" : undefined}
-      onClick={() => history ? setHistory(null) : openPaper()}>Paper history</button>}
-    {view === "discover" && <Criteria criteria={board?.criteria} reason={board?.reason}/>}
-  </div>;
-  const paperHistory = history && !inspecting && <div className="alpha-discovery-history" id="alpha-discovery-history">
-    <button type="button" className="glass-control alpha-history-close" onClick={() => {
-      setHistory(null);
-      focusAfterUpdate("alpha-history-toggle", "alpha-board-title", true);
-    }}>Close history</button>
-    <PaperHistoryPanel key={history.cursor ?? "latest"} initialCursor={history.cursor}/>
-  </div>;
-
-  return <div className="alpha-scan" id="alpha-scan">
-    <h1 id="alpha-board-title" className="visually-hidden" tabIndex={-1}>Alpha</h1>
-    {!inspecting && <AlphaSentiment data={sentiment.data} error={sentiment.error}/>}
-    {tools}
     {!inspecting && <div className="alpha-signal-strip" role="region" aria-label="Robinhood Chain signal ticker">
       <button type="button" onClick={openSignals} className="alpha-strip-label" aria-label="Filter Discover to signals">
         <span aria-hidden="true" data-active={rows.length > 0 || undefined}/> Robinhood <span aria-hidden="true">›</span>
@@ -268,6 +251,23 @@ function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect,
       </Skeleton> : <span role="status">{error ? "Scan unavailable" :
         board?.status === "observed" ? "No qualifying signals" : status}</span>}
     </div>}
+    {!inspecting && view === "discover" && <button type="button" id="alpha-history-toggle" className="glass-control"
+      aria-expanded={!!history} aria-controls={history ? "alpha-discovery-history" : undefined}
+      onClick={() => history ? setHistory(null) : openPaper()}>Paper history</button>}
+    {view === "discover" && <Criteria criteria={board?.criteria} reason={board?.reason}/>}
+  </div>;
+  const paperHistory = history && !inspecting && <div className="alpha-discovery-history" id="alpha-discovery-history">
+    <button type="button" className="glass-control alpha-history-close" onClick={() => {
+      setHistory(null);
+      focusAfterUpdate("alpha-history-toggle", "alpha-board-title", true);
+    }}>Close history</button>
+    <PaperHistoryPanel key={history.cursor ?? "latest"} initialCursor={history.cursor}/>
+  </div>;
+
+  return <div className="alpha-scan" id="alpha-scan">
+    <h1 id="alpha-board-title" className="visually-hidden" tabIndex={-1}>Alpha</h1>
+    {!inspecting && <AlphaSentiment data={sentiment.data} error={sentiment.error}/>}
+    {tools}
     <div hidden={view !== "discover"}>
       <AlphaDiscovery key={filterReset} robinhood={launchDiscovery} recent={recent} trending={trending} pools={pools}
         network={network} label={label} onNetwork={setNetwork} onLabel={setLabel} board={board} boardError={error}

@@ -23,7 +23,7 @@
 .skeleton-row:nth-child(even) .skeleton-lines { width: min(100%, 92px); }
 .skeleton-row-value { width: 56px; height: 12px; margin-inline-start: auto; }
 
-.route-skeleton-alpha { padding-top: var(--surface-gap); max-width: calc(1220px + 2 * var(--frame-inset)); }
+.route-skeleton-alpha { padding-top: var(--surface-gap); width: 100%; }
 .route-skeleton-alpha .skeleton-rows, .skeleton-portfolio {
   background: var(--panel); border-radius: var(--surface-radius); box-shadow: var(--surface-shadow);
 }

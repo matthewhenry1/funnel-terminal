@@ -570,7 +570,7 @@ main {
     grid-template-rows: 34px var(--plot-height, clamp(184px, 23vw, 320px)) 25px minmax(24px, auto);
   }
 }
-.chart-ranges, .wire-channels {
+.chart-ranges, .wire-channels, .alpha-views {
   display: flex;
   align-items: center;
   gap: 2px;
@@ -588,7 +588,7 @@ main {
   font-size: 11px;
   padding: 6px 8px;
 }
-.chart-ranges button[aria-pressed="true"], .wire-channels button[aria-pressed="true"] {
+.chart-ranges button[aria-pressed="true"], .wire-channels button[aria-pressed="true"], .alpha-views button[aria-pressed="true"] {
   background: var(--glass-sheen), var(--selected);
   box-shadow: var(--lens);
   color: var(--ink);
