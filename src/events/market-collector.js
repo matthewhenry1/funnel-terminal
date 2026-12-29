@@ -312,8 +312,10 @@ export class MarketCollector {
     if (readOnly && !saved) return new Response(null, { status: 404 });
     const refreshOnRead = !readOnly && (history || news || hyperliquidPerpetual);
     if (!refreshOnRead && !scheduled && !saved) return new Response(null, { status: 503 });
-    const due = (refreshOnRead || scheduled) && (!saved || saved.expiresAt <= Date.now());
-    if (due && Date.now() >= this.retryAt) {
+    const cmcJustConfigured = pathname === "/alpha-published-indicators" && Boolean(env.CMC_PRO_API_KEY?.trim()) &&
+      saved?.data?.coinMarketCap?.reason === "credential_unconfigured";
+    const due = (refreshOnRead || scheduled) && (!saved || saved.expiresAt <= Date.now() || cmcJustConfigured);
+    if (due && (cmcJustConfigured || Date.now() >= this.retryAt)) {
       const pending = this.refresh(options, saved);
       if (!saved) return Response.json((await pending).data);
       this.state.waitUntil(pending.catch(() => {}));

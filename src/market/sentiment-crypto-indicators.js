@@ -1,6 +1,6 @@
 const cmcLatest = "https://pro-api.coinmarketcap.com/v3/fear-and-greed/latest";
 const source = { name: "CoinMarketCap", url: "https://coinmarketcap.com/charts/fear-and-greed-index/" };
-const classifications = new Set(["Extreme Fear", "Fear", "Neutral", "Greed", "Extreme Greed"]);
+const classifications = new Set(["extreme fear", "fear", "neutral", "greed", "extreme greed"]);
 
 function unavailable(reason) {
   return { state: "unavailable", reason, value: null, classification: null, observedAt: null, retrievedAt: null, source };
@@ -13,7 +13,7 @@ export async function queryCmcFearGreed({ apiKey, fetcher = fetch, clock = Date.
   try {
     const response = await fetcher(cmcLatest, {
       headers: { Accept: "application/json", "X-CMC_PRO_API_KEY": key },
-      redirect: "error",
+      redirect: "manual",
       signal: AbortSignal.timeout(6500),
     });
     if (response.status === 429) return unavailable("rate_limited");
@@ -28,7 +28,8 @@ export async function queryCmcFearGreed({ apiKey, fetcher = fetch, clock = Date.
       ? Date.parse(time) : NaN;
     if (![0, "0"].includes(payload?.status?.error_code) || !Number.isSafeInteger(observedAt) || !Number.isSafeInteger(retrievedAt) ||
         observedAt <= 0 || observedAt > retrievedAt || !Number.isInteger(reading.value) ||
-        reading.value < 0 || reading.value > 100 || !classifications.has(reading.value_classification)) {
+        reading.value < 0 || reading.value > 100 || typeof reading.value_classification !== "string" ||
+        !classifications.has(reading.value_classification.toLowerCase())) {
       return unavailable("invalid_observation");
     }
     return { state: "available", reason: null, value: reading.value, classification: reading.value_classification,
