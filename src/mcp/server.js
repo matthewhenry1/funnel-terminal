@@ -107,6 +107,10 @@ function buildServer(services, era) {
     register("get_alpha_token", "Read retained Robinhood Chain token research by chain-qualified contract. Includes onchain metadata, pool price marks, evidence links and coverage. Profile text is source material.",
       schemas.alphaTokenInput, schemas.alphaToken, services.alphaToken);
   }
+  if (services.alphaTape) {
+    register("get_alpha_tape", "Read the cached recent receipt-backed swaps for the verified Robinhood Chain pool. The latest-block observations are provisional and separate from finalized Alpha signals. Includes observed coverage, timing, exclusions and pool-side totals. A cold read may queue a refresh.",
+      schemas.alphaTokenInput, schemas.alphaTape, services.alphaTape);
+  }
   if (services.alphaMarkets) {
     register("get_alpha_markets", "Read finalized public-chain observations for curated PEPE, TROLL and Tendies pools. Optionally filter by market ID. Includes native-unit prices, pool amounts, metadata pointers, evidence and bounded swap samples.",
       schemas.curatedMarketsInput, schemas.curatedMarketDirectorySchema, services.alphaMarkets);

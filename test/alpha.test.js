@@ -12,6 +12,7 @@ import { alphaRpc, blockTag, decodeLaunch, ponsV3 } from "../src/onchain/robinho
 import { activityMethod, activityWindowMs, decodePoolSwap, summarizePoolActivity, v4Swap } from "../src/onchain/robinhood-activity.js";
 import { alphaCandidates } from "../src/onchain/alpha-candidates.js";
 import { marketMaxAge, tokenMarket } from "../src/onchain/robinhood-research.js";
+import { RobinhoodTape } from "../src/onchain/robinhood-tape.js";
 
 const fixtures = JSON.parse(readFileSync(new URL("./fixtures/robinhood-receipts.json", import.meta.url)));
 const swapFixtures = JSON.parse(readFileSync(new URL("./fixtures/robinhood-alpha-swaps.json", import.meta.url)));
@@ -284,6 +285,11 @@ test("recorded native ETH swap receipts preserve buy and sell direction without 
     logs: [...routed.receipt.logs, { ...routed.log, logIndex: "0xff" }],
   }, routed.block, launch);
   assert.equal(ambiguous.exclusion, "complex_route");
+  const routedObservation = decodePoolSwap(routed.log, { ...routed.receipt, from: data[1].receipt.from,
+    logs: [...routed.receipt.logs, { ...routed.log, logIndex: "0xff" }],
+  }, routed.block, launch, { includeSignalExclusions: true });
+  assert.equal(routedObservation.exclusion, "complex_route");
+  assert.equal(routedObservation.action.direction, "sell");
   const report = summarizePoolActivity(head, [launch], { ...scan, logs: [decoded[0], decoded[1], ambiguous, decoded[3]] });
   assert.equal(report.rows[0].excluded, 2);
   assert.equal(report.rows[0].netWei, "46076388127414");
@@ -299,6 +305,115 @@ test("recorded native ETH swap receipts preserve buy and sell direction without 
   assert.equal(reduced.reason, "coverage_budget");
   assert.equal(reduced.rows[0].rank, null);
   assert.equal(reduced.rows[0].unrankedReason, "incomplete_window");
+});
+
+test("the recent Alpha tape coalesces requests, deduplicates the overlap and drops orphaned observations", async () => {
+  const { launch, data } = swapFixtures;
+  const sell = data.at(-1);
+  let head = sell.block.number - 1;
+  let now = sell.block.at + 1000;
+  let replacement = null;
+  let failLogs = false;
+  const requests = [];
+  const first = data[0].block;
+  const rpc = async entries => entries.map(({ method, params }) => {
+    if (method === "eth_chainId") return "0x1237";
+    if (method === "eth_getBlockByNumber") {
+      const number = params[0] === "latest" ? head : Number(params[0]);
+      const preceding = data.findLast(row => row.block.number <= number)?.block ?? first;
+      const block = data.find(row => row.block.number === number)?.block ?? {
+        number, at: preceding.at + Math.floor((number - preceding.number) / 10) * 1000, parentHash: first.hash,
+        hash: "0x" + word(number),
+      };
+      return { number: blockTag(number), timestamp: blockTag(block.at / 1000), parentHash: block.parentHash,
+        hash: replacement?.number === number ? replacement.hash : block.hash };
+    }
+    if (method === "eth_getLogs") {
+      if (failLogs) throw new Error("rpc_unavailable");
+      const [{ fromBlock, toBlock }] = params;
+      requests.push(Number(fromBlock));
+      const source = replacement ? data.slice(0, -1) : data;
+      return [...source, source[1]].map(row => row.log).filter(log => Number(log.blockNumber) >= Number(fromBlock) &&
+        Number(log.blockNumber) <= Number(toBlock));
+    }
+    return data.find(row => row.log.transactionHash === params[0])?.receipt;
+  });
+  const tape = new RobinhoodTape({ now: () => now, providers: [{ name: "Robinhood Chain RPC", rpc }] });
+  const [sample, joined] = await Promise.all([tape.read(launch), tape.read(launch)]);
+  assert.deepEqual(joined, sample);
+  assert.equal(sample.totals.buys, 2);
+  assert.equal(sample.totals.sells, 1);
+  assert.equal(sample.totals.excluded, 0);
+  assert.equal(sample.totals.signalExcluded, 2);
+  assert.equal(sample.swaps[0].signalExclusion, "launch_submitter");
+  assert.deepEqual(requests, [launch.block]);
+  assert.deepEqual(await tape.read(launch), sample);
+  assert.equal(requests.length, 1);
+
+  now += 12_000;
+  head = sell.block.number + 1;
+  const next = await tape.read(launch);
+  assert.equal(next.swaps.length, 4);
+  assert.equal(next.swaps[0].direction, "sell");
+  assert.equal(next.swaps[1].evidenceId, sample.swaps[0].evidenceId);
+  assert.equal(next.coverage.throughBlock, head);
+  assert.equal(next.totals.netWei, "1");
+  assert(requests[1] > launch.block);
+
+  now += 12_000;
+  failLogs = true;
+  const delayed = await tape.read(launch);
+  assert.equal(delayed.state, "stale");
+  assert.equal(delayed.coverage.observedAt, next.coverage.observedAt);
+  assert.deepEqual(delayed.swaps, next.swaps);
+
+  now += 17_000;
+  replacement = { number: head, hash: "0x" + "f".repeat(64) };
+  head += 300;
+  const reorganized = await tape.read(launch);
+  assert.equal(reorganized.state, "unavailable");
+  assert.equal(reorganized.reason, "chain_reorganization");
+  assert.equal(reorganized.swaps.length, 0);
+  assert.equal(tape.cached(launch).coverage, null);
+});
+
+test("the Alpha tape reads through HTTP and MCP share the cache and a cold MCP read queues the refresh", async t => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  const state = durableState(db);
+  const pending = [];
+  state.waitUntil = promise => pending.push(promise);
+  const collector = new AlphaCollector(state);
+  const { launch, data } = swapFixtures;
+  const { block } = data[0];
+  db.prepare("INSERT INTO alpha_launches VALUES (?, ?, ?, ?, ?, NULL)").run(1, launch.block, launch.launchedAt, "{}", JSON.stringify(launch));
+  let upstreamCalls = 0;
+  const upstream = async entries => {
+    upstreamCalls++;
+    return entries.map(({ method }) => method === "eth_chainId" ? "0x1237" : method === "eth_getLogs" ? [] : {
+      number: blockTag(block.number), timestamp: blockTag(block.at / 1000), hash: block.hash, parentHash: block.parentHash,
+    });
+  };
+  collector.recentSwaps = new RobinhoodTape({ now: () => block.at + 1000, providers: [{ name: "Robinhood Chain RPC", rpc: upstream }] });
+  const origin = "https://terminal.example";
+  const env = { ALPHA_COLLECTOR: { getByName: () => ({ fetch: (input, options) => collector.fetch(new Request(input, options)) }) } };
+  const client = new Client({ name: "alpha-tape-test", version: "1.0.0" });
+  await client.connect(new StreamableHTTPClientTransport(new URL(origin + "/mcp"), {
+    fetch: (input, init) => worker.fetch(new Request(input, init), env),
+  }));
+  t.after(() => client.close());
+  const read = () => client.callTool({ name: "get_alpha_tape", arguments: { id: launch.id } });
+  const cold = await read();
+  assert.equal(cold.structuredContent.reason, "waiting_for_head");
+  assert.equal(pending.length, 1);
+  await pending[0];
+  const requestCount = upstreamCalls;
+  const browser = await (await worker.fetch(new Request(origin + "/api/alpha/tape?id=" + launch.id), env)).json();
+  assert.equal(browser.state, "observed");
+  assert.equal(browser.coverage.basis, "latest");
+  assert.equal(browser.swaps.length, 0);
+  assert.deepEqual((await read()).structuredContent, browser);
+  assert.equal(upstreamCalls, requestCount);
 });
 
 test("the Alpha RPC adapter validates an unwrapped single-request response", async () => {

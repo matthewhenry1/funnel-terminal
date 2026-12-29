@@ -7,7 +7,7 @@ Terminal helps a reader or agent answer what just moved, what was reported, how 
 | Area | Purpose | Next proof |
 | --- | --- | --- |
 | Markets and Wire | A fast cross-market overview, instrument charts and attributable reporting | Recover one NVDA or AAPL filing after a disconnect and reconstruct the evidence known at receipt. Compute the later equity move relative to SPY separately. |
-| Alpha | A short list of tokens with a specific reason to investigate now. Start with Robinhood Chain and open the research dossier from the signal. | Prove that the browser and MCP return the same candidates and evidence. Measure candidate quality, usable coverage and zero-cost collection before expanding. |
+| Alpha | A short list of tokens with a specific reason to investigate now. Start with Robinhood Chain and open the research dossier from the signal. | Verify the selected pool’s updating swap tape against public block data. Measure candidate quality, browser and MCP parity, usable coverage and zero-cost collection. |
 | Trade | One protocol-facing quote and execution interface for browser users and agents | Run an independent Durable Object through a retained NVDA trigger, two paper fills and a restart. Read identical receipt IDs and balances through the browser and authenticated MCP. |
 | Portfolio | Finalized ETH or SOL and canonical USDC balances for the connected mainnet wallet | Verify account isolation, wallet changes, and partial reads against public RPC. |
 

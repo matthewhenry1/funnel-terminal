@@ -203,6 +203,14 @@ export const alphaCandidatesOutput = z.strictObject({
   })).max(maxAlphaCandidateLimit),
 });
 export const alphaTokenInput = z.strictObject({ id: alphaId });
+export const alphaTape = z.strictObject({
+  id: alphaId, poolId: hash.nullable(), state: z.enum(["observed", "stale", "unavailable"]), reason: z.string().nullable(),
+  coverage: z.strictObject({ basis: z.literal("latest"), source: alphaRpcSource, fromBlock: count,
+    throughBlock: count, throughBlockHash: hash, fromAt: epoch, throughAt: epoch, observedAt: epoch, reduced: z.boolean() }).nullable(),
+  totals: z.strictObject({ buys: count, sells: count, excluded: count, signalExcluded: count, buyWei: z.string().regex(/^\d+$/),
+    sellWei: z.string().regex(/^\d+$/), netWei: z.string().regex(/^-?\d+$/) }).nullable(),
+  swaps: z.array(alphaSwap.extend({ signalExclusion: z.enum(["launch", "launch_submitter", "complex_route"]).nullable() })).max(12),
+});
 const curatedMarketId = z.enum(["tendies-robinhood", "pepe-ethereum", "troll-solana"]);
 const rawAmount = z.string().regex(/^\d+$/);
 export const curatedMarketsInput = z.strictObject({ id: curatedMarketId.optional() });

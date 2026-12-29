@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider, skipToken, useQuery } from "@tanstack
 import { useEffect, useState } from "react";
 import type { MouseEvent } from "react";
 import type { z } from "zod";
-import type { alphaCandidatesOutput, alphaToken, curatedMarketDirectorySchema } from "../mcp/contracts.js";
+import type { alphaCandidatesOutput, alphaTape, alphaToken, curatedMarketDirectorySchema } from "../mcp/contracts.js";
 import { AlphaResearchDetail, SwapReceipts, TokenGlyph, age, formatSwapCount, short, stamp } from "./AlphaActivity.js";
 import { CuratedMarketDetail } from "./CuratedMarketDetail.js";
 import { ChartSource } from "./MarketCard.js";
@@ -11,25 +11,28 @@ import "./alpha-activity.css";
 type Board = z.infer<typeof alphaCandidatesOutput>;
 type Candidate = Board["candidates"][number];
 type Token = z.infer<typeof alphaToken>;
+type Tape = z.infer<typeof alphaTape>;
 const counts = new Intl.NumberFormat();
 const precision = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 4 });
 const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", timeZoneName: "short" });
 const signals: Record<Candidate["signal"], string> = {
-  accelerating_buy_flow: "Volume accelerating",
-  new_buy_flow: "Buying after a quiet window",
-  early_buy_flow: "Buying in the launch window",
-  net_buying: "Net buying",
+  accelerating_buy_flow: "Volume acceleration",
+  new_buy_flow: "Net buying after a quiet window",
+  early_buy_flow: "Launch-window net buying",
+  net_buying: "Net buying in the window",
 };
 
-function useAlphaData<T>(key: string | null) {
+function useAlphaData<T>(key: string | null, interval = 60_000, paused = false) {
   const { data, isError } = useQuery<T>({
     queryKey: ["alpha", key],
+    enabled: key !== null && !paused,
     queryFn: key === null ? skipToken : async ({ signal }) => {
       const response = await fetch(key, { signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]) });
       if (!response.ok) throw new Error("Alpha response unavailable");
       return response.json();
     },
-    refetchInterval: 60_000,
+    refetchInterval: interval,
+    refetchOnWindowFocus: interval < 60_000,
   });
   return { data: data ?? null, error: isError };
 }
@@ -89,11 +92,11 @@ function Criteria({ criteria }: { criteria?: Board["criteria"] }) {
   </ChartSource>;
 }
 
-function SignalSummary({ candidate }: { candidate: Candidate }) {
+function SignalSummary({ candidate, current }: { candidate: Candidate; current: boolean }) {
   const end = candidate.window.throughAt;
   return <p className="alpha-signal-summary" aria-label="Qualifying signal">
     <strong>{signals[candidate.signal]}</strong>
-    <span> · {windowDuration(candidate.window)} finalized through <time dateTime={new Date(end).toISOString()}
+    <span> · {current ? "Finalized" : "Earlier finalized"} {windowDuration(candidate.window)} window ended <time dateTime={new Date(end).toISOString()}
       title={windowInterval(candidate.window)}>{clock.format(end)}</time></span>
   </p>;
 }
@@ -187,11 +190,17 @@ export function Alpha(props: AlphaProps) {
 function AlphaWorkspace({ active, tokenId, onSelectToken }: AlphaProps) {
   const [poolId, setPoolId] = useState(() => new URLSearchParams(location.search).get("pool"));
   const [pinned, setPinned] = useState<Candidate | null>(null);
+  const [pausedTape, setPausedTape] = useState<{ id: string; data: Tape | null; error: boolean } | null>(null);
   const board = useAlphaData<Board>(active ? "/api/alpha/candidates" : null);
   const detail = useAlphaData<Token>(active && tokenId ? "/api/alpha/token?" + new URLSearchParams({ id: tokenId }) : null);
   const pool = useAlphaData<z.infer<typeof curatedMarketDirectorySchema>>(active && poolId ? "/api/alpha/markets?" + new URLSearchParams({ id: poolId }) : null);
   const market = pool.data?.markets.find(item => item.id === poolId);
-  const candidate = pinned?.id === tokenId ? pinned : board.data?.candidates.find(row => row.id === tokenId);
+  const boardCandidate = board.data?.candidates.find(row => row.id === tokenId);
+  const candidate = boardCandidate ?? (pinned?.id === tokenId ? pinned : null);
+  const paused = pausedTape?.id === tokenId ? pausedTape : null;
+  const tape = useAlphaData<Tape>(active && tokenId && (candidate || detail.data?.launch?.pool)
+    ? "/api/alpha/tape?" + new URLSearchParams({ id: tokenId }) : null, 12_000, Boolean(paused));
+  const displayedTape = paused ?? tape;
 
   useEffect(() => {
     function syncPool() { setPoolId(new URLSearchParams(location.search).get("pool")); }
@@ -208,6 +217,7 @@ function AlphaWorkspace({ active, tokenId, onSelectToken }: AlphaProps) {
     }
     event.preventDefault();
     setPinned(item);
+    setPausedTape(null);
     setPoolId(null);
     onSelectToken(item.id);
     focusAfterUpdate("alpha-token-title");
@@ -216,6 +226,7 @@ function AlphaWorkspace({ active, tokenId, onSelectToken }: AlphaProps) {
   function closeDetail(event: MouseEvent<HTMLAnchorElement>) {
     if (!plainClick(event) || (!poolId && !onSelectToken)) return;
     event.preventDefault();
+    setPausedTape(null);
     if (poolId) {
       setPoolId(null);
       history.replaceState(history.state, "", "/alpha");
@@ -232,9 +243,12 @@ function AlphaWorkspace({ active, tokenId, onSelectToken }: AlphaProps) {
           {market ? <CuratedMarketDetail market={market}/> : <p className="alpha-empty" role="status">
             {pool.error ? "Pool research is unavailable." : pool.data ? "This pool is outside the retained catalog." : "Loading pool evidence…"}</p>}
         </> : <AlphaResearchDetail key={tokenId} token={detail.data} candidate={candidate ?? undefined}
+            tape={displayedTape.data} tapeError={displayedTape.error} tapePaused={Boolean(paused)}
+            toggleTape={() => setPausedTape(!paused && tokenId ? { id: tokenId, ...tape } : null)}
             back={<a className="alpha-back" data-mobile-only={Boolean(board.data?.candidates.some(row => row.id === tokenId))}
               href="/alpha" onClick={closeDetail} aria-label="Back to signals" title="Back to signals">←</a>}
-            error={detail.error} pending={!detail.data} signal={candidate ? <SignalSummary candidate={candidate}/> : undefined}
+            error={detail.error} pending={!detail.data} signal={candidate ? <SignalSummary candidate={candidate}
+              current={Boolean(boardCandidate && !board.error && Date.now() - candidate.window.throughAt <= (board.data?.lookbackMs ?? 0))}/> : undefined}
             evidence={candidate ? <SignalEvidence candidate={candidate} token={detail.data}/> : undefined}/>}
       </aside>}
     </div>

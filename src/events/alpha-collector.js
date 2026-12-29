@@ -4,6 +4,7 @@ import { collectPoolActivity, emptyPoolActivity, nativeEth, summarizePoolActivit
 import { collectTokenMetadata, emptyAlphaToken, launchContext, metadataMaxAge, tokenMarket } from "../onchain/robinhood-research.js";
 import { collectCuratedMarket, curatedMarketDirectory, curatedMarkets, emptyCuratedMarket, marketMaxFinalityLagMs } from "../onchain/curated-markets.js";
 import { alphaCandidateHistoryMs, alphaCandidates, defaultAlphaCandidateLimit } from "../onchain/alpha-candidates.js";
+import { emptyAlphaTape, RobinhoodTape } from "../onchain/robinhood-tape.js";
 
 const maxWindow = 2000;
 const maxLogs = 80;
@@ -20,8 +21,10 @@ const marketSchedule = 5 * 60_000;
 
 export class AlphaCollector {
   constructor(state) {
+    this.state = state;
     this.storage = state.storage;
     this.sql = this.storage.sql;
+    this.recentSwaps = new RobinhoodTape();
     this.sql.exec(`CREATE TABLE IF NOT EXISTS alpha_checkpoints (block INTEGER PRIMARY KEY, payload TEXT NOT NULL)`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS alpha_status (key TEXT PRIMARY KEY, payload TEXT NOT NULL)`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS alpha_events (
@@ -483,6 +486,24 @@ export class AlphaCollector {
       nextCursor: state !== "ok" ? after : hasMore ? events.at(-1).cursor : head };
   }
 
+  async tape({ id }, cachedOnly = false) {
+    const row = this.rows(`SELECT cursor, payload FROM alpha_launches
+      WHERE orphaned_cursor IS NULL AND json_extract(payload, '$.id') = ? ORDER BY cursor DESC LIMIT 1`, id)[0];
+    if (!row) return emptyAlphaTape(id, "token_not_in_retained_catalog");
+    const launch = JSON.parse(row.payload);
+    if (!launch.pool || launch.quoteAddress !== nativeEth) return emptyAlphaTape(id, "pool_not_covered");
+    if (cachedOnly) {
+      const response = this.recentSwaps.cached(launch);
+      this.state.waitUntil?.(this.recentSwaps.read(launch));
+      return response;
+    }
+    const response = await this.recentSwaps.read(launch);
+    if (!this.rows("SELECT 1 FROM alpha_launches WHERE cursor = ? AND orphaned_cursor IS NULL", row.cursor)[0]) {
+      return emptyAlphaTape(id, "chain_reorganization");
+    }
+    return response;
+  }
+
   async fetch(request) {
     const { pathname } = new URL(request.url);
     if (pathname === "/collect" && request.method === "POST") {
@@ -499,6 +520,8 @@ export class AlphaCollector {
     if (pathname === "/activity") return Response.json(this.activity());
     if (pathname === "/candidates") return Response.json(this.candidates(await request.json()));
     if (pathname === "/token") return Response.json(this.token(await request.json()));
+    if (pathname === "/tape") return Response.json(await this.tape(await request.json()));
+    if (pathname === "/tape-cache") return Response.json(await this.tape(await request.json(), true));
     return new Response(null, { status: 404 });
   }
 }

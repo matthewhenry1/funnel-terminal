@@ -52,6 +52,8 @@ Use `get_alpha_activity` with empty arguments or `GET /api/alpha/activity` for t
 
 Use `get_alpha_token` with a chain-qualified token ID such as `4663:0x418ca7d3ba43e810ea3b8297a580f77dcded5f39`. Its browser counterpart is `GET /api/alpha/token?id=...`. Both expose the retained profile, launch, covered pool observations, freshness and evidence. Profile and activity can be collected at different blocks. The launch replay cursor and the research snapshot revision have distinct meanings.
 
+Use `get_alpha_tape` with the same token ID for recent receipt-backed swaps from the verified native-ETH pool. The browser polls `GET /api/alpha/tape?id=...` every 12 seconds while the pool is selected in a visible tab. MCP returns the shared cached sample and can queue a refresh. Coverage includes the provider, block range and retrieval time. `observed` with zero swaps means the sampled range was quiet. Recent rows are provisional and can change before finality. Finalized signal evidence remains available through `get_alpha_candidates` and `get_alpha_token`.
+
 Call `get_alpha_markets` or `GET /api/alpha/markets` for the same scheduled snapshots of selected pools. Pass `id` as `pepe-ethereum`, `troll-solana` or `tendies-robinhood` to select a single pool. Snapshots include finalized block or slot, contract or mint identity, a native-quote price, explicit history sample bounds and RPC source. A chain-stored URI is inert text. Sampled receipts are distinct from the Pons launch replay and carry no launch replay cursor. [Covered pool evidence](ALPHA.md#coverage-and-evidence)
 
 ## Authenticated paper execution

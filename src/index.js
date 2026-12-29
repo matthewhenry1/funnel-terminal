@@ -20,6 +20,7 @@ import { emptyAlphaCandidates } from "./onchain/alpha-candidates.js";
 import { handlePortfolio } from "./onchain/portfolio.js";
 import { emptyPoolActivity } from "./onchain/robinhood-activity.js";
 import { emptyAlphaToken } from "./onchain/robinhood-research.js";
+import { emptyAlphaTape } from "./onchain/robinhood-tape.js";
 import { curatedMarketDirectory, emptyCuratedMarket } from "./onchain/curated-markets.js";
 import { queryCompanyValuationHistory, queryCompanyValuations, queryFreshCompanyValuations } from "./market/company-valuations.js";
 import { collectHistory, equityProvider, marketCollectorName, shouldRetainHistory } from "./events/market-collector.js";
@@ -51,6 +52,7 @@ async function alphaRead(env, path, args = {}) {
   if (path === "activity") return emptyPoolActivity("chain_activity_feed_not_connected");
   if (path === "candidates") return emptyAlphaCandidates("chain_activity_feed_not_connected", args.limit);
   if (path === "token") return emptyAlphaToken(args.id, "chain_activity_feed_not_connected");
+  if (path === "tape" || path === "tape-cache") return emptyAlphaTape(args.id, "chain_activity_feed_not_connected");
   if (path === "markets") return curatedMarketDirectory(args.id, market => emptyCuratedMarket(market, "market_collector_unavailable"));
   return path === "events" ? { state: "unavailable", head: 0, earliestCursor: 0, nextCursor: args.after ?? 0, hasMore: false, events: [] } :
     { chain: tendies.chain, state: "unavailable", launches: [], reason: "chain_launch_feed_not_connected" };
@@ -492,6 +494,7 @@ function serve(request, env = {}, context) {
       alphaCandidates: args => alphaRead(env, "candidates", args),
       alphaEvents: env.ALPHA_COLLECTOR ? args => alphaRead(env, "events", args) : undefined,
       alphaToken: env.ALPHA_COLLECTOR ? args => alphaRead(env, "token", args) : undefined,
+      alphaTape: env.ALPHA_COLLECTOR ? args => alphaRead(env, "tape-cache", args) : undefined,
       alphaMarkets: env.ALPHA_COLLECTOR ? args => alphaRead(env, "markets", args) : undefined,
       filingLog: env.FILING_LOG ? args => filingLog(env, "read", args) : undefined,
       marketData: async () => {
@@ -558,11 +561,12 @@ function serve(request, env = {}, context) {
     if (!parsed.success || searchParams.size > 1) return Response.json({ error: "Invalid Alpha query" }, { status: 400 });
     return alphaRead(env, "candidates", parsed.data).then(data => Response.json(data, { headers: { "Cache-Control": "no-store" } }));
   }
-  if (pathname === "/api/alpha/token") {
+  if (pathname === "/api/alpha/token" || pathname === "/api/alpha/tape") {
     if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
     const parsed = alphaTokenInput.safeParse(Object.fromEntries(searchParams));
     if (!parsed.success || searchParams.size !== 1) return Response.json({ error: "Invalid Alpha query" }, { status: 400 });
-    return alphaRead(env, "token", parsed.data).then(data => Response.json(data, { headers: { "Cache-Control": "no-store" } }));
+    const path = pathname.endsWith("/tape") ? "tape" : "token";
+    return alphaRead(env, path, parsed.data).then(data => Response.json(data, { headers: { "Cache-Control": "no-store" } }));
   }
   if (pathname === "/api/alpha/markets") {
     if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });

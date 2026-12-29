@@ -23,7 +23,7 @@ function sameEvent(left, right) {
     left.data === right.data && JSON.stringify(left.topics) === JSON.stringify(right.topics);
 }
 
-export function decodePoolSwap(log, receipt, block, launch) {
+export function decodePoolSwap(log, receipt, block, launch, { includeSignalExclusions = false } = {}) {
   if (launch.quoteAddress !== nativeEth || !launch.pool ||
       log.address !== launch.pool.manager || log.topics?.[0] !== v4Swap ||
       log.topics?.[1] !== launch.pool.id || log.topics.length !== 3 ||
@@ -40,6 +40,7 @@ export function decodePoolSwap(log, receipt, block, launch) {
   // ETH is currency0 in these pools. Positive deltas are owed to the swap caller.
   const quote = signedWord(log.data, 0);
   const token = signedWord(log.data, 1);
+  const supportedDeltas = quote !== 0n && token !== 0n && (quote < 0n) !== (token < 0n);
   let exclusion = null;
   if (receipt.transactionHash === launch.transaction ||
       receipt.logs.some(item => item.address === ponsV3.emitter && item.topics?.[0] === ponsV3.topic)) {
@@ -49,11 +50,12 @@ export function decodePoolSwap(log, receipt, block, launch) {
   } else if (receipt.logs.filter(item => item.topics?.[0] === v4Swap || item.topics?.[0] === v3Swap).length !== 1 ||
       receipt.logs.some(item => item.address === launch.pool.manager && item.topics?.[0] === modifyLiquidity)) {
     exclusion = "complex_route";
-  } else if (quote === 0n || token === 0n || (quote < 0n) === (token < 0n)) {
+  } else if (!supportedDeltas) {
     exclusion = "unsupported_deltas";
   }
   const direction = quote < 0n ? "buy" : "sell";
-  const action = exclusion ? null : { tokenId: launch.id, evidenceId: [robinhoodChainId, block.hash, log.transactionHash, quantity(log.logIndex)].join(":"),
+  const action = !supportedDeltas || (exclusion && !includeSignalExclusions) ? null : {
+    tokenId: launch.id, evidenceId: [robinhoodChainId, block.hash, log.transactionHash, quantity(log.logIndex)].join(":"),
     direction, at: block.at, block: block.number, transaction: log.transactionHash,
     quoteWei: (quote < 0n ? -quote : quote).toString(), tokenDeltaRaw: token.toString(),
     sourceUrl: explorer + "/tx/" + log.transactionHash };
