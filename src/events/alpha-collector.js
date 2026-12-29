@@ -7,6 +7,8 @@ import { marketSnapshotReading, refreshMarketSnapshot } from "../onchain/curated
 import { collectCuratedMarket, curatedMarketDirectory, curatedMarkets, emptyCuratedMarket, marketMaxFinalityLagMs } from "../onchain/curated-markets.js";
 import { alphaCandidateHistoryMs, alphaCandidateLookbackMs, alphaCandidates, defaultAlphaCandidateLimit, maxAlphaCandidateLimit } from "../onchain/alpha-candidates.js";
 import { advancePoolTape, emptyPoolTape, poolTapeDisplayLimit } from "../onchain/alpha-pool-tape.js";
+import { confirmPonsPaperQuote, observePonsPaperQuote, paperQuoteDelayMs, paperQuoteGraceMs, paperQuoteHorizons,
+  paperQuoteInputWei, ponsNativePoolKey, ponsQuoter } from "../onchain/alpha-paper-quotes.js";
 import { emptyAlphaWallets, summarizeWalletActivity } from "../onchain/robinhood-wallet-activity.js";
 import { emptyAlphaTape, RobinhoodTape } from "../onchain/robinhood-tape.js";
 
@@ -32,6 +34,10 @@ const retainedMarketSwaps = 180;
 const priceBucket = 15 * 60_000;
 const historyRetention = 8 * 86_400_000;
 const retainedMarketSwapAge = 6 * 60 * 60_000;
+const paperSampleLimit = 4;
+const paperSampleInterval = 86_400_000;
+const paperSampleRetention = 7 * paperSampleInterval;
+const paperRetryInterval = 45_000;
 
 function retainMarketSwaps(previous, next) {
   if (!previous?.history || !next.history || (previous.anchor.position === next.anchor.position &&
@@ -61,6 +67,10 @@ export class AlphaCollector {
       cursor INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, block INTEGER NOT NULL, received_at INTEGER NOT NULL, payload TEXT NOT NULL
     )`);
     this.sql.exec("CREATE INDEX IF NOT EXISTS alpha_event_kind_cursor ON alpha_events(kind, cursor DESC)");
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS alpha_paper_quotes (
+      cursor INTEGER PRIMARY KEY, token_id TEXT NOT NULL, published_at INTEGER NOT NULL,
+      next_at INTEGER, corrected_at INTEGER, payload TEXT NOT NULL
+    )`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS alpha_launches (
       cursor INTEGER PRIMARY KEY, block INTEGER NOT NULL, block_time INTEGER NOT NULL,
       raw TEXT NOT NULL, payload TEXT NOT NULL, orphaned_cursor INTEGER
@@ -688,10 +698,74 @@ export class AlphaCollector {
           schemaVersion: 1, method: board.method, firstRecordedAt: now, quoteUnit: board.quoteUnit, candidate,
           quoteMark: this.publicationQuoteMark(candidate),
         }) : null;
+        if (cursor !== null) this.queuePaperSample(cursor, candidate, now);
         this.sql.exec(`INSERT INTO alpha_signal_episodes(token_id, pool_id, signal, opened_block, last_qualified_at, event_cursor)
           VALUES (?, ?, ?, ?, ?, ?)`, candidate.id, candidate.poolId, candidate.signal, candidate.window.throughBlock, candidate.window.throughAt, cursor);
       }
     });
+  }
+
+  queuePaperSample(cursor, candidate, publishedAt) {
+    const count = this.rows("SELECT COUNT(*) AS count FROM alpha_paper_quotes WHERE published_at > ?", publishedAt - paperSampleInterval)[0].count;
+    if (count >= paperSampleLimit) return;
+    const row = this.rows(`SELECT raw, payload FROM alpha_launches WHERE orphaned_cursor IS NULL AND
+      json_extract(payload, '$.id') = ? AND json_extract(payload, '$.pool.id') = ? ORDER BY cursor DESC LIMIT 1`,
+    candidate.id, candidate.poolId)[0];
+    const key = row && ponsNativePoolKey(JSON.parse(row.payload), JSON.parse(row.raw).relatedLogs);
+    if (!key) return;
+    const startAt = publishedAt + paperQuoteDelayMs;
+    const observations = paperQuoteHorizons.map(minutes => ({ minutes, dueAt: startAt + minutes * 60_000, state: "pending" }));
+    this.sql.exec("INSERT OR IGNORE INTO alpha_paper_quotes VALUES (?, ?, ?, ?, NULL, ?)",
+      cursor, candidate.id, publishedAt, startAt, JSON.stringify({ poolId: candidate.poolId, key, observations }));
+  }
+
+  collectPaperSamples() {
+    this.pendingPaperSamples ??= this.capturePaperSamples().finally(() => { this.pendingPaperSamples = null; });
+    return this.pendingPaperSamples;
+  }
+
+  async capturePaperSamples() {
+    const now = Date.now();
+    const head = this.status().head;
+    const rows = this.rows(`SELECT cursor, payload FROM alpha_paper_quotes WHERE corrected_at IS NULL
+      AND next_at <= ? ORDER BY next_at, cursor LIMIT ?`, now, paperSampleLimit);
+    for (const row of rows) {
+      const job = JSON.parse(row.payload);
+      const step = job.observations.find(item => item.state === "pending" && item.dueAt <= now);
+      const entry = job.observations[0];
+      try {
+        if (step) {
+          const amount = step.minutes === 0 ? paperQuoteInputWei : entry.amountOut;
+          if (!amount || entry.state === "orphaned") Object.assign(step, { state: "unavailable", reason: "entry_quote_unavailable" });
+          else if (now >= step.dueAt + paperQuoteGraceMs) Object.assign(step, { state: "missed", reason: "capture_window_elapsed" });
+          else Object.assign(step, await observePonsPaperQuote(job.key, step.minutes === 0, amount, step.dueAt));
+        }
+        const provisional = job.observations.find(item => item.state === "provisional" && head && item.block <= head.number);
+        if (provisional) Object.assign(provisional, await confirmPonsPaperQuote(provisional, head));
+        if (["unavailable", "missed", "orphaned"].includes(entry.state)) {
+          for (const pending of job.observations.filter(item => item.state === "pending")) {
+            Object.assign(pending, { state: "unavailable", reason: "entry_quote_unavailable" });
+          }
+        }
+      } catch (error) {
+        console.warn("Alpha paper capture deferred", error.name);
+      }
+      const active = job.observations.filter(item => item.state === "pending" || item.state === "provisional");
+      const nextAt = active.length ? Math.min(...active.map(item =>
+        item.state === "pending" ? Math.max(now + paperRetryInterval, item.dueAt) : now + paperRetryInterval)) : null;
+      this.sql.exec("UPDATE alpha_paper_quotes SET payload = ?, next_at = ? WHERE cursor = ? AND corrected_at IS NULL",
+        JSON.stringify(job), nextAt, row.cursor);
+    }
+    this.sql.exec("DELETE FROM alpha_paper_quotes WHERE published_at < ?", now - paperSampleRetention);
+  }
+
+  paperOutcome(id, poolId) {
+    const row = this.rows(`SELECT cursor, published_at, corrected_at, payload FROM alpha_paper_quotes WHERE token_id = ?
+      AND json_extract(payload, '$.poolId') = ? ORDER BY cursor DESC LIMIT 1`, id, poolId)[0];
+    if (!row) return null;
+    const { observations } = JSON.parse(row.payload);
+    return { cursor: row.cursor, publishedAt: row.published_at, correctedAt: row.corrected_at,
+      poolId, inWei: paperQuoteInputWei, quoter: ponsQuoter, observations };
   }
 
   publicationQuoteMark(candidate) {
@@ -715,6 +789,7 @@ export class AlphaCollector {
       this.event("signal.publication_corrected", row.block, now, {
         id: candidate.id, poolId: candidate.poolId, originalCursor: row.cursor, reason: "block_reorganized",
       });
+      this.sql.exec("UPDATE alpha_paper_quotes SET corrected_at = ?, next_at = NULL WHERE cursor = ?", now, row.cursor);
     }
     this.sql.exec("DELETE FROM alpha_signal_episodes WHERE opened_block > ?", throughBlock);
     this.sql.exec("UPDATE alpha_signal_episodes SET closed_block = NULL WHERE closed_block > ?", throughBlock);
@@ -785,7 +860,11 @@ export class AlphaCollector {
     const flow = activity.rows.find(item => item.token === id);
     const coverage = this.launchCoverage(status);
     const reason = status.reason ?? (now - status.checkedAt > 3 * schedule ? "collection_overdue" : "limited_protocol_coverage");
+    const paperOutcome = launch.pool ? this.paperOutcome(id, launch.pool.id) : null;
+    const paperRevision = paperOutcome ? [paperOutcome.cursor, paperOutcome.correctedAt,
+      ...paperOutcome.observations.map(item => item.state)].join("/") : null;
     return { ...emptyAlphaToken(id), state: "partial", reason, launch, coverage, market, evidenceCursor: row.cursor,
+      ...(paperOutcome && { paperOutcome }),
       metadata: metadata ? { ...metadata, isStale: metadataIsStale } : null, context: launchContext(launch),
       swaps: swaps.slice(-12).reverse(),
       flow: flow ? { fromAt: activity.fromAt, throughAt: activity.throughAt, observedAt: activity.observedAt,
@@ -793,7 +872,8 @@ export class AlphaCollector {
         unrankedReason: flow.unrankedReason, buys: flow.buys, sells: flow.sells, excluded: flow.excluded,
         buyWei: flow.buyWei, sellWei: flow.sellWei, netWei: flow.netWei } : null,
       revision: ["alpha-v1", row.cursor, coverage.throughBlock, coverage.fromBlock, reason, metadata?.observedAt,
-        metadataIsStale, activity.observedAt, activity.status, activity.reason, market.priceState].join(":") };
+        metadataIsStale, activity.observedAt, activity.status, activity.reason, market.priceState,
+        ...(paperRevision ? [paperRevision] : [])].join(":") };
   }
 
   events({ after = 0, limit = 25, includeSignals = false }) {
@@ -934,6 +1014,10 @@ export class AlphaCollector {
       const retained = this.markets({ id });
       this.state.waitUntil(this.queueMarket(market, activeMarketSchedule));
       return Response.json(retained);
+    }
+    if (pathname === "/collect-paper-quotes" && request.method === "POST") {
+      await this.collectPaperSamples();
+      return Response.json({ ok: true });
     }
     if (pathname === "/collect-pool-tape" && request.method === "POST") {
       await this.schedulePoolTape();

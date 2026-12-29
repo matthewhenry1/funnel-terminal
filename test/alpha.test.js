@@ -12,6 +12,7 @@ import { decodePumpSwapTrades, pumpSwapVirtualQuote } from "../src/onchain/curat
 import { alphaRpc, blockTag, decodeLaunch, ponsV3 } from "../src/onchain/robinhood-launches.js";
 import { activityMethod, activityWindowMs, decodePoolSwap, scanPoolActivity, summarizePoolActivity, v4Swap } from "../src/onchain/robinhood-activity.js";
 import { alphaCandidates } from "../src/onchain/alpha-candidates.js";
+import { paperQuoteDelayMs, paperQuoteGraceMs, paperQuoteInputWei, ponsQuoter } from "../src/onchain/alpha-paper-quotes.js";
 import { marketMaxAge, tokenMarket } from "../src/onchain/robinhood-research.js";
 import { RobinhoodTape } from "../src/onchain/robinhood-tape.js";
 
@@ -19,6 +20,7 @@ const fixtures = JSON.parse(readFileSync(new URL("./fixtures/robinhood-receipts.
 const swapFixtures = JSON.parse(readFileSync(new URL("./fixtures/robinhood-alpha-swaps.json", import.meta.url)));
 const { log, at, receiptLogs } = fixtures.v3;
 const launchBlock = Number(log.blockNumber);
+const retainedLaunchLogs = receiptLogs.map(item => ({ ...item, blockHash: log.blockHash, transactionHash: log.transactionHash }));
 
 const word = value => BigInt(value).toString(16).padStart(64, "0");
 function textResult(value) {
@@ -191,7 +193,7 @@ test("signal publications replay their original verified evidence across restart
   const source = "Pinax Robinhood Chain RPC + Robinhood Chain RPC";
   const pool = signalRow(1, at, { token: launch.id, contract: launch.contract, poolId: launch.pool.id });
   const quiet = { ...pool, buys: 0, sells: 0, buyWei: "0", sellWei: "0", netWei: "0", unrankedReason: "fewer_than_two_buys" };
-  db.prepare("INSERT INTO alpha_launches VALUES (?, ?, ?, ?, ?, NULL)").run(1, launchBlock, at, "{}", JSON.stringify(launch));
+  db.prepare("INSERT INTO alpha_launches VALUES (?, ?, ?, ?, ?, NULL)").run(1, launchBlock, at, JSON.stringify({ relatedLogs: retainedLaunchLogs }), JSON.stringify(launch));
   db.prepare("INSERT INTO alpha_token_metadata VALUES (?, ?, ?, ?, ?)").run(launch.id, launch.evidenceId, launchBlock, at,
     JSON.stringify({ ...signalIdentity(pool), decimals: 18 }));
   let anchor;
@@ -221,6 +223,7 @@ test("signal publications replay their original verified evidence across restart
   const first = collector.events({ includeSignals: true }).events[0];
   assert.equal(first.kind, "signal.published");
   assert.equal(first.receivedAt, publishedAt);
+  assert.equal(collector.paperOutcome(launch.id, launch.pool.id).cursor, first.cursor);
   assert.equal(first.evidence.firstRecordedAt, publishedAt);
   assert.equal(first.block, window.throughBlock);
   assert.equal(first.evidence.candidate.poolId, launch.pool.id);
@@ -289,6 +292,7 @@ test("signal publications replay their original verified evidence across restart
   await rewind(ordinal + 4, advanced.throughAt);
   const secondCorrection = (await call(second.cursor)).events[0];
   assert.equal(secondCorrection.evidence.originalCursor, second.cursor);
+  assert.equal(collector.paperOutcome(launch.id, launch.pool.id).correctedAt, now);
   assert.deepEqual((await readBoard()).recentPublications.map(item => item.cursor), [first.cursor]);
   collector.save({ ...collector.status(), reason: null });
   collector.saveActivityStatus({ checkedAt: now, reason: null });
@@ -303,6 +307,69 @@ test("signal publications replay their original verified evidence across restart
   assert.deepEqual((await readBoard()).recentPublications, []);
   assert.deepEqual((await (await read("?after=0")).json()).events, []);
   assert.deepEqual((await call(amended.nextCursor)).events, []);
+});
+
+test("scheduled Alpha paper quotes retain only on-time read-only samples and verify finality", async t => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  const state = durableState(db);
+  let collector = new AlphaCollector(state);
+  const launch = decodeLaunch(log, { number: launchBlock, hash: log.blockHash, at }, receiptLogs);
+  db.prepare("INSERT INTO alpha_launches VALUES (?, ?, ?, ?, ?, NULL)").run(1, launchBlock, at,
+    JSON.stringify({ relatedLogs: retainedLaunchLogs }), JSON.stringify({ ...launch, receivedAt: at, backfill: false }));
+  const publishedAt = at + 1_000;
+  let now = publishedAt;
+  let quoted = 0;
+  const blockNo = launchBlock + 100;
+  const hash = number => "0x" + word(number);
+  const block = (number, blockHash) => ({ number: blockTag(number), timestamp: blockTag(Math.trunc(now / 1_000)),
+    hash: blockHash, parentHash: hash(number - 1) });
+  t.mock.method(Date, "now", () => now);
+  t.mock.method(globalThis, "fetch", async (_url, options) => {
+    const batch = JSON.parse(options.body);
+    return Response.json(batch.map(({ id, method, params }) => {
+      if (method === "eth_chainId") return { id, result: "0x1237" };
+      if (method === "eth_getBlockByNumber") return { id, result: block(blockNo, hash(blockNo)) };
+      assert.equal(method, "eth_call");
+      assert.equal(params[0].to, ponsQuoter);
+      assert.deepEqual(params[1], { blockHash: hash(blockNo), requireCanonical: true });
+      quoted++;
+      return { id, result: "0x" + word(2_000_000) + word(120_000) };
+    }));
+  });
+  collector.queuePaperSample(10, { id: launch.id, poolId: launch.pool.id }, publishedAt);
+  const stored = () => collector.paperOutcome(launch.id, launch.pool.id);
+  const tick = () => collector.fetch(new Request("https://alpha/collect-paper-quotes", { method: "POST" }));
+  assert.equal(stored().observations[0].state, "pending");
+  await tick();
+  assert.equal(quoted, 0);
+  now += paperQuoteDelayMs;
+  await tick();
+  assert.equal(quoted, 1);
+  assert.equal(stored().inWei, paperQuoteInputWei);
+  assert.equal(stored().observations[0].state, "provisional");
+  assert.equal(stored().observations[0].amountOut, "2000000");
+  collector = new AlphaCollector(state);
+  collector.save({ ...collector.status(), head: { number: blockNo, hash: hash(blockNo) } });
+  now += 60_000;
+  await tick();
+  assert.equal(stored().observations[0].state, "finalized");
+  const env = { ALPHA_COLLECTOR: { getByName: () => ({ fetch: (input, init) => collector.fetch(new Request(input, init)) }) } };
+  const origin = "https://terminal.example";
+  const client = new Client({ name: "alpha-paper-quote-test", version: "1.0.0" });
+  await client.connect(new StreamableHTTPClientTransport(new URL(origin + "/mcp"), {
+    fetch: (input, init) => worker.fetch(new Request(input, init), env),
+  }));
+  t.after(() => client.close());
+  const browser = await (await worker.fetch(new Request(origin + "/api/alpha/token?id=" + launch.id), env)).json();
+  const mcp = await client.callTool({ name: "get_alpha_token", arguments: { id: launch.id } });
+  assert.equal(mcp.isError, undefined, JSON.stringify(mcp.content));
+  assert.deepEqual(browser.paperOutcome, mcp.structuredContent.paperOutcome);
+  assert.equal(quoted, 1);
+  now = publishedAt + paperQuoteDelayMs + 5 * 60_000 + paperQuoteGraceMs;
+  await tick();
+  assert.equal(stored().observations[1].state, "missed");
+  assert.equal(quoted, 1);
 });
 
 test("Alpha wallet activity reconciles exact token transfers across retained pools and keeps ambiguous receipts out", async t => {

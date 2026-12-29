@@ -474,6 +474,8 @@ export default {
         .fetch("https://alpha/collect-markets", { method: "POST" }) : null,
       alphaPoolTape: env.ALPHA_COLLECTOR ? env.ALPHA_COLLECTOR.getByName("robinhood:launches:v1")
         .fetch("https://alpha/collect-pool-tape", { method: "POST" }) : null,
+      alphaPaperQuotes: env.ALPHA_COLLECTOR ? env.ALPHA_COLLECTOR.getByName("robinhood:launches:v1")
+        .fetch("https://alpha/collect-paper-quotes", { method: "POST" }) : null,
       ...(!env.MARKET_COLLECTOR ? {} : {
         market: collector(env, marketCollectorName(env), "market?collect=1"),
         wire: collector(env, "official-wire", "wire?collect=1"),

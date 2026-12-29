@@ -203,6 +203,36 @@ function NearHeadTape({ tape, error, market, decimals, symbol, paused, toggle }:
   </ActivityPanel></div>;
 }
 
+function PaperQuoteOutcomes({ outcome }: { outcome: NonNullable<Token["paperOutcome"]> }) {
+  const [entry, ...exits] = outcome.observations;
+  const entryDelay = entry.blockAt ? Math.round((entry.blockAt - outcome.publishedAt) / 1000) : null;
+  const stateLabel = { pending: "Awaiting sample", unavailable: "Quote unavailable", missed: "Capture window elapsed",
+    orphaned: "Block reorganized", finalized: "Finalized quote", provisional: "Provisional quote" };
+  const percentage = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 2, signDisplay: "exceptZero" });
+  return <section className="alpha-sheet-section" aria-label="Paper quote follow-through">
+    <details className="alpha-proof">
+      <summary>Paper quote follow-through</summary>
+      {outcome.correctedAt ? <p className="alpha-muted">The original signal was corrected.</p> : <>
+        <p className="alpha-muted">{eth(outcome.inWei)} input · Uniswap v4 simulation · Before transaction gas</p>
+        <dl>
+          <div><dt>{entryDelay !== null ? "Entry +" + entryDelay + "s" : "Entry target +60s"}</dt><dd>{entry.sourceUrl ?
+            <a href={entry.sourceUrl} title={entry.blockAt ? stamp.format(entry.blockAt) : undefined} target="_blank" rel="noreferrer">{stateLabel[entry.state]} ↗</a> : stateLabel[entry.state]}</dd></div>
+          {exits.map(exit => {
+            const valid = (entry.state === "finalized" || entry.state === "provisional") &&
+              (exit.state === "finalized" || exit.state === "provisional") ? exit.amountOut : undefined;
+            const text = valid ? eth(valid) + " · " + percentage.format(Number(valid) / Number(outcome.inWei) - 1) : stateLabel[exit.state];
+            const horizon = exit.minutes >= 60 ? (exit.minutes / 60) + "h" : exit.minutes + "m";
+            return <div key={exit.minutes}><dt>{horizon} exit</dt><dd>
+              {exit.sourceUrl ? <a href={exit.sourceUrl} title={exit.blockAt ? stamp.format(exit.blockAt) : undefined} target="_blank" rel="noreferrer">{text} ↗</a> : text}
+              {valid && (entry.state === "provisional" || exit.state === "provisional") ? " · Provisional" : ""}
+            </dd></div>;
+          })}
+        </dl>
+      </>}
+    </details>
+  </section>;
+}
+
 export function AlphaResearchDetail({ token, candidate, pending, error, back, signal, evidence, dark, tape, tapeError, tapePaused, toggleTape }: {
   token: Token | null; candidate?: Candidate; pending: boolean; error: boolean; back: ReactNode; signal?: ReactNode; evidence?: ReactNode;
   dark: boolean; tape: Tape | null; tapeError: boolean; tapePaused: boolean; toggleTape: () => void;
@@ -258,6 +288,7 @@ export function AlphaResearchDetail({ token, candidate, pending, error, back, si
       <AlphaPriceHistory network="robinhood" pool={poolId} symbol={identity?.symbol ?? title} dark={dark}
         verifyToken={contract} retained={retainedPrice}/>
     </section> : retainedPrice}
+    {token?.paperOutcome && <PaperQuoteOutcomes outcome={token.paperOutcome}/>}
     {poolId && <NearHeadTape tape={tape} error={tapeError} market={market} decimals={token?.metadata?.decimals}
       symbol={identity?.symbol} paused={tapePaused} toggle={toggleTape}/>}
     {(candidate || launch) && <section className="alpha-sheet-section alpha-swap-section" aria-label="Finalized swaps">

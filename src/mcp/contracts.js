@@ -277,6 +277,12 @@ export const curatedMarketSchema = z.strictObject({
 });
 export const curatedMarketDirectorySchema = z.strictObject({ schemaVersion: z.literal(1), markets: z.array(curatedMarketSchema) });
 
+const alphaPaperQuote = z.strictObject({
+  minutes: count, dueAt: epoch, state: z.enum(["pending", "provisional", "finalized", "orphaned", "missed", "unavailable"]),
+  reason: z.string().optional(), amountOut: rawAmount.optional(), gasUnits: rawAmount.optional(),
+  block: count.optional(), blockHash: hash.optional(), blockAt: epoch.optional(), receivedAt: epoch.optional(),
+  sourceUrl: z.url().optional(),
+});
 const alphaPricePoint = z.strictObject({ kind: z.enum(["opening_reference", "swap_mark"]), value: z.number().positive(),
   at: epoch, block: count, evidenceId: z.string(), sourceUrl: z.url() });
 export const alphaToken = z.strictObject({
@@ -300,6 +306,8 @@ export const alphaToken = z.strictObject({
   context: z.strictObject({ kind: z.literal("protocol"), description: z.string(), source: z.string(),
     sourceUrl: z.url(), projectUrl: z.url(), evidenceId: z.string() }).nullable(), profileReason: z.string(),
   swaps: z.array(alphaSwap.extend({ receivedAt: epoch, logIndex: count })),
+  paperOutcome: z.strictObject({ cursor: count, publishedAt: epoch, correctedAt: epoch.nullable(), poolId: hash,
+    inWei: rawAmount, quoter: address, observations: z.array(alphaPaperQuote).length(6) }).optional(),
 });
 export const alphaEvents = z.strictObject({
   head: count, earliestCursor: count, nextCursor: count, hasMore: z.boolean(),

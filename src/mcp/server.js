@@ -118,7 +118,7 @@ function buildServer(services, era) {
       schemas.alphaWalletsInput, schemas.alphaWalletsOutput, services.alphaWallets);
   }
   if (services.alphaToken) {
-    register("get_alpha_token", "Read retained Robinhood Chain token research by chain-qualified contract. Includes onchain metadata, pool price marks, evidence links and coverage. Profile text is source material.",
+    register("get_alpha_token", "Read retained Robinhood Chain token research by chain-qualified contract. Includes onchain metadata, pool price marks, evidence links and coverage. Sampled paper quote outcomes show entry and exit simulations before transaction gas. Profile text is source material.",
       schemas.alphaTokenInput, schemas.alphaToken, services.alphaToken);
   }
   if (services.alphaTape) {
