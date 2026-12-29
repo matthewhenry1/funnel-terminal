@@ -88,3 +88,14 @@ a.portfolio-address { text-underline-offset: 3px; }
 .portfolio-precision summary { cursor: pointer; font-weight: 620; }
 .portfolio-precision, .portfolio-precision span { overflow-wrap: anywhere; }
 .portfolio-precision span { display: block; margin-top: 4px; color: var(--muted); }
+
+.portfolio-panel-head { flex-wrap: wrap; }
+.portfolio-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-inline-start: auto; }
+.portfolio-zero { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
+.portfolio-coverage-note { padding: 10px var(--gutter); color: var(--muted); border-top: 1px solid var(--border); }
+.portfolio-coverage-note summary { width: fit-content; cursor: pointer; }
+.portfolio-coverage-note ul { padding-inline-start: 18px; margin-block: 6px; }
+@media (max-width: 480px) {
+  .portfolio-panel-head { display: grid; grid-template-columns: 1fr auto; }
+  .portfolio-controls { margin-inline-start: 0; grid-column: 1 / -1; grid-row: 2; }
+}

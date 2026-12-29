@@ -46,6 +46,14 @@ Use the same renderer on either tab when the underlying data supports it. An AMM
 - Trade uses the stacked ticket and a short pair picker. Portfolio has an in-page wallet action, full-precision balance disclosure and a common observation caption when reads agree.
 - Follow-up work includes validating the live book and GLEEP replay, extending Alpha’s comparison columns and pair summary as coverage permits, and reusing the same picker framework between more flows.
 
+## Portfolio coverage
+
+The holdings table starts with finalized native balances and a configured token list. Each row has its own network, contract and chain observation. Keep a confirmed zero distinct from a failed read. [Base network](https://docs.base.org/get-started/connect-to-base) · [Optimism network](https://docs.optimism.io/op-mainnet/network-information/connecting-to-op) · [Robinhood Chain providers](https://docs.robinhood.com/chain/connecting/)
+
+For arbitrary tokens and NFTs, verify an authorized address index against a wallet with several networks, an ERC-721 and an ERC-1155. Zerion is a candidate for EVM tokens and NFTs. Confirm chain-specific coverage and usage terms before enabling display or redistribution. OpenSea offers a paginated, API-key-protected NFT-only route with hidden-item controls. Public explorer instance probes returned HTTP 403. [Zerion coverage](https://developers.zerion.io/supported-blockchains) · [Zerion terms](https://zerion.io/api-license-agreement/13-july-2026) · [OpenSea NFTs by account](https://docs.opensea.io/reference/get_nfts_by_account)
+
+Extend the same table with a Tokens / NFTs control once both views have data. Use collection marks and item counts for NFTs. Show a USD subtotal only for priced holdings and call out unpriced items. Label NFT marks as estimates and show their basis. Add value history and P/L after obtaining sourced historical observations and cost basis.
+
 ## Verification
 
 Exercise both workspaces with identical chart and trade fixtures. Assert the same controls, values and keyboard behavior. Resize and reopen each list independently. Switch instruments during an update and verify that rows never cross instruments. Test book sorting, cumulative size, stale snapshots and recovery with labeled fixtures before enabling live depth.

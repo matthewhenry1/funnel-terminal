@@ -9,13 +9,13 @@ Terminal helps a reader or agent answer what just moved, what was reported, how 
 | Markets and Wire | A fast cross-market overview, instrument charts and attributable reporting | Recover one NVDA or AAPL filing after a disconnect and reconstruct the evidence known at receipt. Compute the later equity move relative to SPY separately. |
 | Alpha | A short list of tokens with a specific reason to investigate now. Start with Robinhood Chain and open the research dossier from the signal. | Verify the selected pool’s updating swap tape against public block data. Measure candidate quality, browser and MCP parity, usable coverage and zero-cost collection. |
 | Trade | One protocol-facing quote and execution interface for browser users and agents | Run an independent Durable Object through a retained NVDA trigger, two paper fills and a restart. Read identical receipt IDs and balances through the browser and authenticated MCP. |
-| Portfolio | Finalized ETH or SOL and canonical USDC balances for the connected mainnet wallet | Verify account isolation, wallet changes, and partial reads against public RPC. |
+| Portfolio | Finalized balances for the connected wallet across supported networks and assets | Verify account isolation, wallet changes, and partial reads against public RPC. |
 
 Trade opens one externally signed swap ticket. The initial routes are ETH/USDC on Ethereum, SOL/USDC on Solana and a clearly labeled ETH/USDC test route on Sepolia for the browser. The simulated NVDA/USDG round trip remains available from the applicable instrument route. Humans connect an existing wallet. Agents bring a signer and use their wallet address as their identity. See the [execution plan](TRADE-PLAN.md#external-wallet-boundary).
 
 The [U.S. equities milestone](US-EQUITIES-MILESTONE.md) is open. The first release requires one venue-authorized buy and sell of a tokenized U.S. equity on Solana for an eligible U.S. investor, with the same wallet eligibility check in the browser and MCP.
 
-The next Portfolio slice is one holdings table across Ethereum, Optimism, Base and Robinhood Chain for a connected EVM address. Public RPC probes verified native balances and known ERC-20 contracts on all four. Keep network identity, supported assets and observation age visible. Use a priced subtotal only for assets with a verified price and show unpriced assets in the same table. Arbitrary token discovery needs an address index and spam handling. Zerion documents all four networks, with usage and redistribution terms to verify before integration. [Robinhood Chain providers](https://docs.robinhood.com/chain/connecting/) · [Zerion coverage](https://developers.zerion.io/supported-blockchains) · [Zerion API terms](https://zerion.io/api-license-agreement/13-july-2026)
+Portfolio shows finalized balances for a configured asset list across Ethereum, Optimism, Base and Robinhood Chain for a connected EVM address. Solana shows SOL and canonical USDC. The next slice adds indexed token and NFT holdings with coverage, spam handling and sourced valuations. See the [interface plan](INTERFACE-PLAN.md#portfolio-coverage).
 
 ## Shared contract
 

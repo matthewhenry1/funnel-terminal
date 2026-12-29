@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import worker from "../src/index.js";
-import { queryPortfolio } from "../src/onchain/portfolio.js";
+import { queryHoldings, queryPortfolio } from "../src/onchain/portfolio.js";
 import { solanaMainnetGenesis } from "../src/onchain/network-ids.js";
 import { ethereumSwapRoute } from "../src/trade/onchain-ethereum.js";
 import { solanaSwapRoute } from "../src/trade/onchain-solana.js";
@@ -83,4 +83,24 @@ test("Portfolio routes the app shell and rejects invalid reads without contactin
   assert.equal((await read(`/api/portfolio?network=ethereum&account=${evmAccount}&account=${evmAccount}`)).status, 400);
   assert.equal((await read(`/api/portfolio?network=ethereum&account=${evmAccount}`, { headers: { Origin: "https://other.example" } })).status, 403);
   assert.equal((await read(`/api/portfolio?network=ethereum&account=${evmAccount}`, { method: "POST" })).status, 405);
+});
+
+test("Holdings preserve per-chain assets and show unavailable finality without losing other rows", async () => {
+  const ids = new Map([["eip155:1", "0x1"], ["eip155:10", "0xa"], ["eip155:8453", "0x2105"]]);
+  const hash = "0x" + "11".repeat(32);
+  const anchor = { hash, parentHash: "0x" + "22".repeat(32), number: "0x11", timestamp: "0x" + (now() / 1000 - 60).toString(16) };
+  function rpcForChain(chain) {
+    return async ([request]) => {
+      if (request.method === "eth_chainId") return [ids.get(chain), anchor];
+      assert.deepEqual(request.params[1], { blockHash: hash, requireCanonical: true });
+      return [request.method === "eth_getBalance" ? "0x1" : "0x" + "0".repeat(64)];
+    };
+  }
+  const positions = await queryHoldings("ethereum", evmAccount, { now, evmRpc: rpcForChain("eip155:1"), rpcForChain });
+  assert.equal(positions.status, "partial");
+  const usdc = positions.balances.filter(row => row.symbol === "USDC");
+  assert.deepEqual(usdc.map(row => row.chain), ["eip155:1", "eip155:10", "eip155:8453"]);
+  assert.equal(new Set(usdc.map(row => row.address)).size, 3);
+  assert.ok(usdc.every(row => row.amountRaw === "0" && row.observation.position === 17));
+  assert.equal(positions.balances.find(row => row.chain === "eip155:4663").amountRaw, null);
 });
