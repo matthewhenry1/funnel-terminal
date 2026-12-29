@@ -1,18 +1,20 @@
-import type { CSSProperties } from "react";
+import { useState } from "react";
 import type { ReactNode } from "react";
 import type { z } from "zod";
-import type { alphaToken } from "../mcp/contracts.js";
+import type { alphaCandidatesOutput, alphaToken } from "../mcp/contracts.js";
 import { HistoryPlot } from "./HistoryPlot.js";
 
 type Token = z.infer<typeof alphaToken>;
+type Candidate = z.infer<typeof alphaCandidatesOutput>["candidates"][number];
+type Swap = Candidate["swaps"][number];
+type PoolMarket = NonNullable<Token["market"]>;
 type Flow = Pick<NonNullable<Token["flow"]>, "buyWei" | "sellWei" | "netWei" | "unrankedReason">;
 type Identity = Pick<NonNullable<Token["metadata"]>, "name" | "symbol"> | null | undefined;
-type Selected = { contract?: string; network: string; identity?: Identity; flow?: Flow };
 export const stamp = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
 const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", second: "2-digit" });
 const precision = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 4 });
-const asPercent = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 2, signDisplay: "exceptZero" });
 const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 2 });
+const scientific = new Intl.NumberFormat(undefined, { notation: "scientific", maximumSignificantDigits: 4 });
 export const short = (id: string) => id.slice(0, 8) + "…" + id.slice(-4);
 
 export function formatSwapCount(count: number, direction: "buy" | "sell") {
@@ -31,24 +33,21 @@ function eth(raw: string, signed = false) {
   const value = BigInt(raw);
   const magnitude = Number(value < 0n ? -value : value) / 1e18;
   const sign = value < 0n ? "−" : signed && value > 0n ? "+" : "";
-  return sign + (magnitude && magnitude < 0.00001 ? "<0.00001" : precision.format(magnitude)) + " ETH";
+  return sign + (magnitude && magnitude < 0.000001 ? precision.format(magnitude * 1e9) + " nETH" : precision.format(magnitude) + " ETH");
 }
 
-export function TokenGlyph({ identity, contract }: { identity?: Identity; contract: string }) {
+export function TokenGlyph({ identity, contract, imageUrl }: { identity?: Identity; contract: string; imageUrl?: string | null }) {
+  const [failedImage, setFailedImage] = useState<string | null>(null);
   const seed = Number.parseInt(contract.slice(-2), 16);
   const text = (identity?.symbol ?? identity?.name ?? contract.slice(-2)).trim();
-  return <span className="alpha-token-glyph" data-tint={seed % 4} aria-hidden="true">{Array.from(text).slice(0, 2).join("").toUpperCase()}</span>;
+  return <span className="alpha-token-glyph" data-tint={seed % 4} aria-hidden="true">{imageUrl && failedImage !== imageUrl ?
+    <img src={imageUrl} loading="lazy" referrerPolicy="no-referrer" alt="" onError={() => setFailedImage(imageUrl)}/> :
+    Array.from(text).slice(0, 2).join("").toUpperCase()}</span>;
 }
 
-export function hasPoolFlow(flow?: Flow | null): flow is Flow {
+function hasPoolFlow(flow?: Flow | null): flow is Flow {
   return Boolean(flow && !(flow.netWei === "0" && flow.buyWei === "0" && flow.sellWei === "0" &&
     ["incomplete_window", "stale_window", "ambiguous_flow"].includes(flow.unrankedReason ?? "")));
-}
-
-export function FlowValue({ flow }: { flow?: Flow | null }) {
-  if (!hasPoolFlow(flow)) return <span className="muted">—</span>;
-  const sign = BigInt(flow.netWei);
-  return <span className={sign > 0n ? "up" : sign < 0n ? "down" : "muted"}>{eth(flow.netWei, true)}</span>;
 }
 
 const flowReasons: Record<string, string> = {
@@ -59,107 +58,131 @@ const flowReasons: Record<string, string> = {
   stale_window: "Ranking paused for the last retained window.",
 };
 
-function FlowSummary({ flow }: { flow: Token["flow"] }) {
-  if (!flow) return <p className="alpha-muted">There is no observation for this pool in the latest activity snapshot.</p>;
-  const buy = Number(flow.buyWei);
-  const sell = Number(flow.sellWei);
-  const share = buy + sell ? 100 * buy / (buy + sell) : null;
-  const sample = flow.fromAt && flow.throughAt ? Math.round((flow.throughAt - flow.fromAt) / 60_000) : null;
-  return <div className="alpha-flow-summary">
-    <div className="alpha-flow-values"><span><strong>{eth(flow.buyWei)}</strong> · {formatSwapCount(flow.buys, "buy")}</span>
-      <span><strong>{eth(flow.sellWei)}</strong> · {formatSwapCount(flow.sells, "sell")}</span></div>
-    {share !== null && <meter className="alpha-flow-balance" aria-label="Buy share of observed ETH pool volume" min={0} max={100}
-      value={share} low={0} high={0} optimum={100} style={{ "--buy-share": share + "%" } as CSSProperties}/>}
-    <p className="alpha-muted">{sample != null ? `${sample}m ` : ""}{flow.status === "stale" ? "last retained window" :
-      flow.complete ? "eligible pool window" : "partial sample"} · {flow.excluded} excluded · {
-      flow.rank != null ? `Rank #${flow.rank} by net ETH` : flowReasons[flow.unrankedReason ?? ""] ?? "Unranked"}</p>
-  </div>;
+function priceUnits(market?: PoolMarket | null) {
+  return (market?.latest?.value ?? market?.opening?.value ?? 1) < 0.00001
+    ? { scale: 1e9, unit: " nETH" } : { scale: 1, unit: " ETH" };
 }
 
-function AlphaPrice({ market }: { market: NonNullable<Token["market"]> }) {
+function AlphaPrice({ market }: { market: PoolMarket }) {
   const observed = market.series.filter(point => point.kind === "swap_mark");
-  const scale = (market.latest?.value ?? market.opening?.value ?? 1) < 0.00001 ? 1e9 : 1;
-  const unit = scale === 1e9 ? " nETH" : " ETH";
+  const { scale, unit } = priceUnits(market);
   const uniqueTimes = new Map(observed.map(point => [point.at, { at: point.at, value: point.value * scale }]));
   const points = [...uniqueTimes.values()];
-  const change = observed.length > 1 ? observed.at(-1)!.value / observed[0].value - 1 : null;
-  return <section className="alpha-price" aria-label="Observed price">
-    <div className="alpha-section-head">
-      <div><h3>Pool price</h3><span>Retained swap marks · Uniswap v4</span></div>
-      <div className="alpha-price-quote">
-        <strong>{market.latest ? precision.format(market.latest.value * scale) + unit : "—"}</strong>
-        {market.priceState === "stale" ? <small>Last known mark</small> : change != null && <small className={change > 0 ? "up" : change < 0 ? "down" : undefined}>
-          {asPercent.format(change)} across retained marks
-        </small>}
-      </div>
-    </div>
-    {points.length > 1 ? <div className="chart"><HistoryPlot points={points} daily={false} preview={false}
-      formatPrice={value => precision.format(value)} formatTime={value => stamp.format(value)} unit={unit}/></div> : <p className="alpha-empty-chart">
-      {points.length ? `One plotted time · ${stamp.format(points[0].at)}`
-        : market.reason === "token_decimals_unavailable" ? "Waiting for onchain token precision."
+  const first = observed[0];
+  const last = observed.at(-1);
+  const range = first && last ? `${stamp.format(first.at)}–${stamp.format(last.at)}` : undefined;
+  const span = first && last ? Math.round((last.at - first.at) / 1000) : 0;
+  return <section className="alpha-price alpha-retained-price" aria-label="Observed price">
+    <header className="alpha-section-head"><h3>Swap marks</h3>
+      <span title={range}>{observed.length} {observed.length === 1 ? "observation" : "observations"}
+        {observed.length > 1 ? span === 0 ? " · One timestamp" : ` · ${span < 60 ? `${span}s` : age(first.at, last!.at)}` : ""}</span>
+    </header>
+    {points.length >= 8 ? <div className="chart"><HistoryPlot points={points} daily={false} preview={false}
+      formatPrice={value => precision.format(value)} formatTime={value => stamp.format(value)} unit={unit}/></div> : last ?
+      <ul className="alpha-mark-list" aria-label="Recent observed swap prices">{observed.slice(-4).map(point => <li key={point.evidenceId}>
+        <a href={point.sourceUrl} target="_blank" rel="noreferrer" title={stamp.format(point.at)}>
+          <strong>{precision.format(point.value * scale) + unit}</strong>
+          <time dateTime={new Date(point.at).toISOString()}>{clock.format(point.at)}</time>
+        </a>
+      </li>)}</ul> : <p className="alpha-empty-chart">
+      {market.reason === "token_decimals_unavailable" ? "Waiting for onchain token precision."
         : market.reason === "pool_price_not_covered" ? "This pool or quote asset has no connected price series."
         : "No swap marks retained for this pool."}</p>}
-    {market.opening && <p className="alpha-opening"><a href={market.opening.sourceUrl} target="_blank" rel="noreferrer">Opening pool reference</a>
-      <span>{precision.format(market.opening.value * scale) + unit}</span></p>}
   </section>;
 }
 
-export function AlphaResearchDetail({ token, selected, pending, error, signal, evidence }: {
-  token: Token | null; selected?: Selected; pending: boolean; error: boolean; signal?: ReactNode; evidence?: ReactNode;
+export function SwapReceipts({ swaps, market, decimals, symbol }: {
+  swaps: readonly Swap[]; market?: PoolMarket | null; decimals?: number | null; symbol?: string | null;
+}) {
+  const marks = new Map(market?.series.filter(point => point.kind === "swap_mark").map(point => [point.evidenceId, point.value]));
+  const { scale, unit } = priceUnits(market);
+  return <table className="alpha-swap-table" aria-label="Pool-side swap receipts" role="table">
+    <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Time and receipt</th><th scope="col" role="columnheader">Side</th>
+      <th scope="col" role="columnheader">Pool amount</th><th scope="col" role="columnheader">{symbol || "Token"} amount</th>
+      <th scope="col" role="columnheader">Price per token</th></tr></thead>
+    <tbody role="rowgroup">{swaps.map(swap => {
+      const amount = decimals == null ? null : Math.abs(Number(swap.tokenDeltaRaw) / 10 ** decimals);
+      const mark = marks.get(swap.evidenceId);
+      return <tr key={swap.evidenceId} role="row">
+        <td role="cell"><a href={swap.sourceUrl} target="_blank" rel="noreferrer"
+          aria-label={`View ${swap.direction} receipt at ${stamp.format(swap.at)}`}><time dateTime={new Date(swap.at).toISOString()}
+            title={stamp.format(swap.at)}>{clock.format(swap.at)}</time> ↗</a></td>
+        <td role="cell" className={swap.direction === "buy" ? "up" : "down"}>{swap.direction === "buy" ? "Buy" : "Sell"}</td>
+        <td role="cell" data-label="Pool amount">{eth(swap.quoteWei)}</td>
+        <td role="cell" data-label={symbol || "Token"} title={amount === null ? undefined : String(amount)}>{amount === null ? "—" :
+          (amount > 0 && amount < 0.000001 ? scientific : amount >= 100_000 ? compact : precision).format(amount)}</td>
+        <td role="cell" data-label="Unit price">{mark === undefined ? "—" : precision.format(mark * scale) + unit}</td>
+      </tr>;
+    })}</tbody>
+  </table>;
+}
+
+export function AlphaResearchDetail({ token, candidate, pending, error, back, signal, evidence }: {
+  token: Token | null; candidate?: Candidate; pending: boolean; error: boolean; back: ReactNode; signal?: ReactNode; evidence?: ReactNode;
 }) {
   const launch = token?.launch;
-  const identity = token?.metadata ?? selected?.identity;
-  const contract = launch?.contract ?? selected?.contract;
+  const identity = token?.metadata ?? candidate?.identity;
+  const profile = token?.metadata?.profile;
+  const contract = launch?.contract ?? candidate?.contract;
   const title = identity?.name ?? identity?.symbol ?? (contract ? short(contract) : "Token research");
-  const network = token?.chain ?? selected?.network;
-  const fdv = token?.market?.estimatedFdv;
+  const network = token?.chain ?? (candidate ? "Robinhood Chain" : null);
+  const market = token?.market;
+  const latest = market?.latest;
+  const fdv = market?.estimatedFdv;
   const coverage = token?.coverage;
   const flow = token?.flow;
-  const countedSwaps = flow && hasPoolFlow(flow) ? flow.buys + flow.sells : null;
-  return <article className="alpha-sheet" aria-labelledby="alpha-token-title">
+  const displayedFlow = candidate ?? (hasPoolFlow(flow) ? flow : null);
+  const gross = displayedFlow ? (BigInt(displayedFlow.buyWei) + BigInt(displayedFlow.sellWei)).toString() : null;
+  const net = displayedFlow ? BigInt(displayedFlow.netWei) : 0n;
+  const { scale, unit } = priceUnits(market);
+  const swaps = token?.swaps.length ? token.swaps : candidate?.swaps ?? [];
+  return <article className="alpha-sheet alpha-token-sheet" aria-labelledby="alpha-token-title">
     <header className="alpha-sheet-header">
-      {contract && <TokenGlyph identity={identity} contract={contract}/>}
+      {back}
+      {contract && <TokenGlyph identity={identity} contract={contract} imageUrl={profile?.imageUrl ?? candidate?.identity.imageUrl}/>}
       <div className="alpha-sheet-identity">
         <h2 id="alpha-token-title" tabIndex={-1}>{title}</h2>
         {contract && <p>{[identity?.symbol !== title ? identity?.symbol : null, network, short(contract)].filter(Boolean).join(" · ")}</p>}
       </div>
-      {launch && <a className="alpha-explorer-link" href={launch.sourceUrl} target="_blank" rel="noreferrer">Launch receipt ↗</a>}
     </header>
-    {signal}
+    {(signal || flow?.throughAt || profile?.links.length) ? <div className="alpha-token-context">
+      {signal ?? (flow?.throughAt && <p className="alpha-signal-summary">{flow.status === "stale" ? "Last retained flow" :
+        flow.complete ? "Finalized flow" : "Partial flow sample"} through <time dateTime={new Date(flow.throughAt).toISOString()}
+          title={stamp.format(flow.throughAt)}>{clock.format(flow.throughAt)}</time></p>)}
+      {!!profile?.links.length && <nav className="alpha-project-links" aria-label="Creator-provided project links">
+        {profile.links.map(({ platform, url }) => <a key={platform} href={url} target="_blank" rel="noopener noreferrer">{platform} ↗</a>)}
+      </nav>}
+    </div> : null}
     {error && <p className="alpha-empty" role="status">Couldn’t refresh token research.{token ? " Showing retained evidence." : ""}</p>}
     {!error && pending && <p className="alpha-empty" role="status">Loading token evidence…</p>}
     {!error && token && !launch && <p className="alpha-empty" role="status">
       {token.reason === "token_not_in_retained_catalog" ? "This token is outside the retained launch catalog." : "Token research is unavailable."}</p>}
+    {(candidate || launch) && <dl className="alpha-statline">
+      <div><dt>{market?.priceState === "stale" ? "Last retained mark" : "Latest swap mark"}</dt><dd>{latest ?
+        <a href={latest.sourceUrl} title={stamp.format(latest.at)} target="_blank" rel="noreferrer">{precision.format(latest.value * scale) + unit}</a> : "—"}</dd></div>
+      <div><dt>{candidate ? "Signal net flow" : "Net pool flow"}</dt><dd className={net > 0n ? "up" : net < 0n ? "down" : undefined}>
+        {displayedFlow ? eth(displayedFlow.netWei, true) : "—"}</dd></div>
+      <div><dt>{candidate ? "Signal gross flow" : "Gross pool flow"}</dt><dd>{gross ? eth(gross) : "—"}</dd></div>
+      <div><dt>Estimated FDV</dt><dd>{fdv ? compact.format(fdv.value) + " ETH" : "—"}</dd></div>
+    </dl>}
+    {market && <AlphaPrice market={market}/>}
+    {(candidate || launch) && <section className="alpha-sheet-section alpha-swap-section" aria-label="Retained swaps">
+      <header className="alpha-section-head"><h3>Recent swaps</h3><span>Pool-side amounts{token?.swaps.length ? "" : candidate?.swaps.length ? " · Signal sample" : ""}</span></header>
+      {swaps.length ? <>
+        <SwapReceipts swaps={swaps.slice(0, 6)} market={market} decimals={token?.metadata?.decimals} symbol={identity?.symbol}/>
+        {swaps.length > 6 && <details className="alpha-proof alpha-more-swaps"><summary>Show {swaps.length - 6} earlier retained swaps</summary>
+          <SwapReceipts swaps={swaps.slice(6)} market={market} decimals={token?.metadata?.decimals} symbol={identity?.symbol}/>
+        </details>}
+      </> : <p className="alpha-muted">No decoded swaps retained for this pool.</p>}
+    </section>}
+    {evidence && <section className="alpha-sheet-section alpha-evidence-disclosure">{evidence}</section>}
     {token && launch && <>
-      {token.market && <AlphaPrice market={token.market}/>}
-      <dl className="alpha-statline" data-signal={evidence ? "true" : undefined}>
-        {!evidence && <div><dt>Latest net flow</dt><dd><FlowValue flow={token.flow}/></dd></div>}
-        <div><dt>Estimated FDV</dt><dd>{fdv ? compact.format(fdv.value) + " ETH" : "—"}</dd></div>
-        {!evidence && <div><dt>Latest counted swaps</dt><dd>{countedSwaps ?? "—"}</dd></div>}
-        <div><dt>Launch age</dt><dd><time dateTime={new Date(launch.launchedAt).toISOString()} title={stamp.format(launch.launchedAt)}>{age(launch.launchedAt, Date.now())} ago</time></dd></div>
-      </dl>
-    </>}
-    {evidence}
-    {token && launch && <>
-      <section className="alpha-sheet-section" aria-label="Pool flow and receipts">
-        <div className="alpha-section-head"><h3>Latest retained pool flow</h3><span>ETH-side swap deltas</span></div>
-        <FlowSummary flow={token.flow}/>
-        {token.swaps.length > 0 && <>
-          <h4>Recent retained receipts</h4>
-          <ul className="alpha-receipt-list">{token.swaps.map(swap => <li key={swap.evidenceId}>
-            <span className={swap.direction === "buy" ? "up" : "down"}>{swap.direction === "buy" ? "Buy" : "Sell"}</span>
-            <span>{eth(swap.quoteWei)}</span><a href={swap.sourceUrl} target="_blank" rel="noreferrer"
-              aria-label={`View ${swap.direction} transaction at ${stamp.format(swap.at)}`}>{clock.format(swap.at)} ↗</a>
-          </li>)}</ul>
-        </>}
-      </section>
       <section className="alpha-sheet-section alpha-context" aria-label="Token context">
-        <div className="alpha-section-head"><h3>Launch context</h3><span>{launch.protocol === "pons-v3" ? "Pons v3" : "Pons v2"}</span></div>
-        {token.context && <p>{token.context.description} <a href={token.context.sourceUrl} target="_blank" rel="noreferrer">Protocol docs ↗</a></p>}
-        {token.context && <p><a href={token.context.projectUrl} target="_blank" rel="noreferrer">Project page on Pons ↗</a></p>}
         <details className="alpha-proof">
-          <summary>Contract, sources and coverage</summary>
+          <summary>Contract and market sources</summary>
           <dl>
+            <div><dt>Launch</dt><dd><a href={launch.sourceUrl} target="_blank" rel="noreferrer">{stamp.format(launch.launchedAt)} ↗</a>
+              {` · ${launch.protocol === "pons-v3" ? "Pons v3" : "Pons v2"}`}</dd></div>
             <div><dt>Token contract</dt><dd><a href={`https://robinhoodchain.blockscout.com/address/${launch.contract}`}
               target="_blank" rel="noreferrer"><code>{launch.contract}</code></a></dd></div>
             <div><dt>Launch submitter</dt><dd><code>{launch.deployer}</code></dd></div>
@@ -169,11 +192,19 @@ export function AlphaResearchDetail({ token, selected, pending, error, signal, e
               target="_blank" rel="noreferrer">{token.metadata.source}</a> · safe block {token.metadata.block.toLocaleString()}
               {token.metadata.isStale ? " · last retained" : ""}</dd></div>}
             {coverage?.throughAt && <div><dt>Launch coverage through</dt><dd>{stamp.format(coverage.throughAt)}</dd></div>}
+            {market?.opening && <div><dt>Opening pool reference</dt><dd><a href={market.opening.sourceUrl} target="_blank" rel="noreferrer">
+              {precision.format(market.opening.value * scale) + unit} ↗</a> · {stamp.format(market.opening.at)}</dd></div>}
             <div><dt>Estimated FDV</dt><dd>{fdv ? `Reported total supply as of ${stamp.format(fdv.supplyAt)} × pool mark at ${stamp.format(fdv.priceAt)}` :
               "A recent swap mark and onchain total supply are required."}</dd></div>
             <div><dt>Circulating market cap</dt><dd>Circulating supply unverified.</dd></div>
             <div><dt>Executable depth and wallet activity</dt><dd>Unavailable for this research profile.</dd></div>
+            {flow && <div><dt>Latest activity snapshot</dt><dd>{flow.fromAt != null && flow.throughAt != null &&
+              `${stamp.format(flow.fromAt)}–${stamp.format(flow.throughAt)} · `}{flow.status === "stale" ? "Last retained" : flow.complete ? "Complete" : "Partial"}
+              {` · ${formatSwapCount(flow.buys, "buy")} · ${formatSwapCount(flow.sells, "sell")} · ${flow.excluded} excluded · ${eth(flow.buyWei)} in · ${eth(flow.sellWei)} out`}
+              {` · ${flow.rank != null ? `Rank #${flow.rank} by net ETH` : flowReasons[flow.unrankedReason ?? ""] ?? "Unranked"}`}</dd></div>}
           </dl>
+          {token.context && <p>{token.context.description} <a href={token.context.sourceUrl} target="_blank" rel="noreferrer">Protocol docs ↗</a></p>}
+          {token.context && <p><a href={token.context.projectUrl} target="_blank" rel="noreferrer">Project page on Pons ↗</a></p>}
         </details>
       </section>
     </>}

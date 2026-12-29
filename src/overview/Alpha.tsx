@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import type { MouseEvent } from "react";
 import type { z } from "zod";
 import type { alphaCandidatesOutput, alphaToken, curatedMarketDirectorySchema } from "../mcp/contracts.js";
-import { AlphaResearchDetail, TokenGlyph, age, formatSwapCount, short, stamp } from "./AlphaActivity.js";
+import { AlphaResearchDetail, SwapReceipts, TokenGlyph, age, formatSwapCount, short, stamp } from "./AlphaActivity.js";
 import { CuratedMarketDetail } from "./CuratedMarketDetail.js";
 import { ChartSource } from "./MarketCard.js";
 import "./alpha-activity.css";
@@ -91,40 +91,30 @@ function Criteria({ criteria }: { criteria?: Board["criteria"] }) {
 
 function SignalSummary({ candidate }: { candidate: Candidate }) {
   const end = candidate.window.throughAt;
-  return <section className="alpha-signal-summary" aria-label="Qualifying signal">
-    <div className="alpha-section-head">
-      <h3>{signals[candidate.signal]}</h3>
-      <time dateTime={new Date(end).toISOString()} title={windowInterval(candidate.window)}>{clock.format(end)}</time>
-    </div>
-    <p className="alpha-muted">{signalContext(candidate)}</p>
-  </section>;
+  return <p className="alpha-signal-summary" aria-label="Qualifying signal">
+    <strong>{signals[candidate.signal]}</strong>
+    <span> · {windowDuration(candidate.window)} finalized through <time dateTime={new Date(end).toISOString()}
+      title={windowInterval(candidate.window)}>{clock.format(end)}</time></span>
+  </p>;
 }
 
-function SignalEvidence({ candidate }: { candidate: Candidate }) {
+function SignalEvidence({ candidate, token }: { candidate: Candidate; token: Token | null }) {
   const { window, comparison } = candidate;
-  return <section className="alpha-signal-evidence" aria-label="Signal evidence">
-    <header className="alpha-section-head"><h3>Signal evidence</h3><span>{windowDuration(window)} window · ETH</span></header>
-    <dl className="alpha-evidence-values">
-      <div><dt>Net ETH</dt><dd className="up">{eth(candidate.netWei, true)}</dd></div>
-      <div><dt>Counted swaps</dt><dd>{swapCounts(candidate)}</dd></div>
-      <div><dt>Excluded</dt><dd>{counts.format(candidate.excluded)}</dd></div>
-    </dl>
-    <details className="alpha-proof">
-      <summary>Window and sample receipts</summary>
+  return <details className="alpha-proof">
+      <summary>Signal receipts and coverage</summary>
       <dl>
+        <div><dt>Signal basis</dt><dd>{signalContext(candidate)}</dd></div>
+        <div><dt>Counted and excluded swaps</dt><dd>{swapCounts(candidate)} · {counts.format(candidate.excluded)} excluded</dd></div>
+        <div><dt>Counted inflows and outflows</dt><dd>{eth(candidate.buyWei)} in · {eth(candidate.sellWei)} out</dd></div>
         <div><dt>Evidence window</dt><dd>{windowInterval(window)}</dd></div>
         <div><dt>Finalized block range</dt><dd>{counts.format(window.fromBlock)}–{counts.format(window.throughBlock)}</dd></div>
         <div><dt>Collected</dt><dd>{stamp.format(window.observedAt)} · {window.rpcSource}</dd></div>
         <div><dt>Verified pool ID</dt><dd><code>{candidate.poolId}</code></dd></div>
         {comparison && <div><dt>Comparison window</dt><dd>{windowInterval(comparison.window)} · {eth(comparison.grossWei)} gross</dd></div>}
       </dl>
-      {candidate.swaps.length > 0 && <ul className="alpha-receipt-list">{candidate.swaps.map(swap => <li key={swap.evidenceId}>
-        <span className={swap.direction === "buy" ? "up" : "down"}>{swap.direction === "buy" ? "Buy" : "Sell"}</span>
-        <span>{eth(swap.quoteWei)}</span>
-        <a href={swap.sourceUrl} target="_blank" rel="noreferrer">{clock.format(swap.at)} ↗</a>
-      </li>)}</ul>}
-    </details>
-  </section>;
+      {candidate.swaps.length > 0 && <SwapReceipts swaps={candidate.swaps} market={token?.market}
+        decimals={token?.metadata?.decimals} symbol={candidate.identity.symbol}/>}
+  </details>;
 }
 
 function CandidateBoard({ board, error, tokenId, inspect }: {
@@ -158,9 +148,9 @@ function CandidateBoard({ board, error, tokenId, inspect }: {
           const name = identity.name || identity.symbol || short(contract);
           const ticker = identity.symbol && identity.symbol.toLowerCase() !== name.toLowerCase() ? identity.symbol : null;
           return <tr key={id} data-selected={id === tokenId || undefined}>
-            <th scope="row"><a id={`alpha-row-${id}`} className="alpha-token-link" href={`/alpha/${id}`}
+            <th scope="row"><a id={`alpha-row-${id}`} className="alpha-token-link" href={id === tokenId ? "/alpha" : `/alpha/${id}`}
               aria-current={id === tokenId || undefined} onClick={event => inspect(event, candidate)}>
-              <TokenGlyph identity={identity} contract={contract}/>
+              <TokenGlyph identity={identity} contract={contract} imageUrl={identity.imageUrl}/>
               <span className="alpha-token-text"><strong title={name}>{name}</strong><small title={contract}>
                 {[ticker, short(contract)].filter(Boolean).join(" · ")}</small></span>
             </a></th>
@@ -212,6 +202,10 @@ function AlphaWorkspace({ active, tokenId, onSelectToken }: AlphaProps) {
 
   function inspect(event: MouseEvent<HTMLAnchorElement>, item: Candidate) {
     if (!onSelectToken || !plainClick(event)) return;
+    if (item.id === tokenId) {
+      closeDetail(event);
+      return;
+    }
     event.preventDefault();
     setPinned(item);
     setPoolId(null);
@@ -233,12 +227,15 @@ function AlphaWorkspace({ active, tokenId, onSelectToken }: AlphaProps) {
     <div className="alpha-workbench" data-inspecting={Boolean(tokenId || poolId)}>
       <CandidateBoard board={board.data} error={board.error} tokenId={tokenId} inspect={inspect}/>
       {(tokenId || poolId) && <aside className="alpha-detail-view" aria-label="Token evidence">
-        <div className="alpha-detail-nav"><a href="/alpha" onClick={closeDetail}>← Signals</a><span>Token evidence</span></div>
-        {poolId ? market ? <CuratedMarketDetail market={market}/> : <p className="alpha-empty" role="status">
-          {pool.error ? "Pool research is unavailable." : pool.data ? "This pool is outside the retained catalog." : "Loading pool evidence…"}</p> :
-          <AlphaResearchDetail key={tokenId} token={detail.data} selected={candidate ? { ...candidate, network: "Robinhood Chain" } : undefined}
+        {poolId ? <>
+          <div className="alpha-detail-nav"><a href="/alpha" onClick={closeDetail}>← Signals</a></div>
+          {market ? <CuratedMarketDetail market={market}/> : <p className="alpha-empty" role="status">
+            {pool.error ? "Pool research is unavailable." : pool.data ? "This pool is outside the retained catalog." : "Loading pool evidence…"}</p>}
+        </> : <AlphaResearchDetail key={tokenId} token={detail.data} candidate={candidate ?? undefined}
+            back={<a className="alpha-back" data-mobile-only={Boolean(board.data?.candidates.some(row => row.id === tokenId))}
+              href="/alpha" onClick={closeDetail} aria-label="Back to signals" title="Back to signals">←</a>}
             error={detail.error} pending={!detail.data} signal={candidate ? <SignalSummary candidate={candidate}/> : undefined}
-            evidence={candidate ? <SignalEvidence candidate={candidate}/> : undefined}/>}
+            evidence={candidate ? <SignalEvidence candidate={candidate} token={detail.data}/> : undefined}/>}
       </aside>}
     </div>
   </main>;
