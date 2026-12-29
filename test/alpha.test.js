@@ -261,7 +261,15 @@ test("signal publications replay their original verified evidence across restart
     assert.deepEqual(result.structuredContent, browser);
     return browser;
   };
+  const readBoard = async () => {
+    const mcp = await client.callTool({ name: "get_alpha_candidates", arguments: {} });
+    assert.equal(mcp.isError, undefined, JSON.stringify(mcp.content));
+    const browser = await (await worker.fetch(new Request(origin + "/api/alpha/candidates"), env)).json();
+    assert.deepEqual(mcp.structuredContent, browser);
+    return browser;
+  };
   assert.deepEqual((await call(0)).events, [first]);
+  assert.deepEqual((await readBoard()).recentPublications.map(item => [item.cursor, item.publishedAt]), [[first.cursor, publishedAt]]);
 
   store(ordinal + 5, quiet);
   collector.recordSignalPublications();
@@ -270,6 +278,7 @@ test("signal publications replay their original verified evidence across restart
   const second = (await call(first.cursor)).events[0];
   assert.equal(second.kind, "signal.published");
   assert.equal(second.block, ordinal + 6);
+  assert.deepEqual((await readBoard()).recentPublications.map(item => item.cursor), [second.cursor, first.cursor]);
   const rewind = (number, at) => {
     const boundary = { number, at, hash: hash(number), parentHash: hash(number - 1) };
     return collector.rollback([boundary], collector.status(), now, async () => [{
@@ -280,6 +289,7 @@ test("signal publications replay their original verified evidence across restart
   await rewind(ordinal + 4, advanced.throughAt);
   const secondCorrection = (await call(second.cursor)).events[0];
   assert.equal(secondCorrection.evidence.originalCursor, second.cursor);
+  assert.deepEqual((await readBoard()).recentPublications.map(item => item.cursor), [first.cursor]);
   collector.save({ ...collector.status(), reason: null });
   collector.saveActivityStatus({ checkedAt: now, reason: null });
   collector.recordSignalPublications();
@@ -290,6 +300,7 @@ test("signal publications replay their original verified evidence across restart
   assert.equal(amended.events.length, 1);
   assert.deepEqual(amended.events[0].evidence, { id: launch.id, poolId: launch.pool.id, originalCursor: first.cursor, reason: "block_reorganized" });
   assert.equal(amended.events[0].kind, "signal.publication_corrected");
+  assert.deepEqual((await readBoard()).recentPublications, []);
   assert.deepEqual((await (await read("?after=0")).json()).events, []);
   assert.deepEqual((await call(amended.nextCursor)).events, []);
 });

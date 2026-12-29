@@ -233,6 +233,8 @@
 .alpha-strip-label > span:first-child { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
 .alpha-strip-label > span[data-active] { background: var(--up); }
 .alpha-signal-strip ul { display: flex; gap: 0; flex: 1; list-style: none; margin: 0; padding: 2px; overflow-x: auto; white-space: nowrap; }
+.alpha-published-label { flex: none; white-space: nowrap; }
+.alpha-signal-strip time { font-variant-numeric: tabular-nums; }
 .alpha-signal-strip li + li { border-inline-start: 1px solid var(--border); }
 .alpha-signal-strip a { display: flex; gap: 7px; align-items: center; color: inherit; padding: 3px 10px; text-decoration: none; border-radius: 7px; }
 .alpha-signal-strip a:hover { background: var(--soft); }

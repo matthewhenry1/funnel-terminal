@@ -5,7 +5,7 @@ import { collectPoolActivity, emptyPoolActivity, nativeEth, summarizePoolActivit
 import { collectTokenMetadata, emptyAlphaToken, launchContext, metadataMaxAge, tokenMarket } from "../onchain/robinhood-research.js";
 import { marketSnapshotReading, refreshMarketSnapshot } from "../onchain/curated-pool-snapshot.js";
 import { collectCuratedMarket, curatedMarketDirectory, curatedMarkets, emptyCuratedMarket, marketMaxFinalityLagMs } from "../onchain/curated-markets.js";
-import { alphaCandidateHistoryMs, alphaCandidates, defaultAlphaCandidateLimit, maxAlphaCandidateLimit } from "../onchain/alpha-candidates.js";
+import { alphaCandidateHistoryMs, alphaCandidateLookbackMs, alphaCandidates, defaultAlphaCandidateLimit, maxAlphaCandidateLimit } from "../onchain/alpha-candidates.js";
 import { advancePoolTape, emptyPoolTape, poolTapeDisplayLimit } from "../onchain/alpha-pool-tape.js";
 import { emptyAlphaWallets, summarizeWalletActivity } from "../onchain/robinhood-wallet-activity.js";
 import { emptyAlphaTape, RobinhoodTape } from "../onchain/robinhood-tape.js";
@@ -60,6 +60,7 @@ export class AlphaCollector {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS alpha_events (
       cursor INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, block INTEGER NOT NULL, received_at INTEGER NOT NULL, payload TEXT NOT NULL
     )`);
+    this.sql.exec("CREATE INDEX IF NOT EXISTS alpha_event_kind_cursor ON alpha_events(kind, cursor DESC)");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS alpha_launches (
       cursor INTEGER PRIMARY KEY, block INTEGER NOT NULL, block_time INTEGER NOT NULL,
       raw TEXT NOT NULL, payload TEXT NOT NULL, orphaned_cursor INTEGER
@@ -615,22 +616,36 @@ export class AlphaCollector {
     return summarizeWalletActivity({ id, poolId: pool?.poolId }, coverage, evidence, pools, staleReason);
   }
 
-  candidates({ limit = defaultAlphaCandidateLimit } = {}, current = this.activity()) {
+  recentSignalPublications(now) {
+    return this.rows(`SELECT cursor, received_at, payload FROM alpha_events publication
+      WHERE kind = 'signal.published' AND received_at >= ? AND NOT EXISTS (
+        SELECT 1 FROM alpha_events correction WHERE correction.kind = 'signal.publication_corrected'
+          AND correction.cursor > publication.cursor
+          AND json_extract(correction.payload, '$.originalCursor') = publication.cursor)
+      ORDER BY cursor DESC LIMIT 3`, now - alphaCandidateLookbackMs).map(row => {
+      const { candidate } = JSON.parse(row.payload);
+      const { id, poolId, identity, netWei, signal } = candidate;
+      return { cursor: row.cursor, publishedAt: row.received_at, id, poolId, identity, netWei, signal };
+    });
+  }
+
+  candidates({ limit = defaultAlphaCandidateLimit } = {}, current = this.activity(), includeRecent = true) {
     const now = Date.now();
     const retained = current.status === "observed" && current.complete ? this.rows(
       "SELECT payload FROM alpha_activity_windows WHERE observed_at >= ? ORDER BY observed_at DESC LIMIT 64",
       now - alphaCandidateHistoryMs,
     ).map(row => JSON.parse(row.payload)) : [];
-    return alphaCandidates(current, retained, item => {
+    const board = alphaCandidates(current, retained, item => {
       const match = this.rows(`SELECT payload FROM alpha_launches WHERE orphaned_cursor IS NULL
         AND json_extract(payload, '$.id') = ? AND json_extract(payload, '$.pool.id') = ? ORDER BY cursor DESC LIMIT 1`, item.token, item.poolId)[0];
       return match ? this.identity(item.token, JSON.parse(match.payload).evidenceId) : null;
     }, now, limit);
+    return includeRecent ? { ...board, recentPublications: this.recentSignalPublications(now) } : board;
   }
 
   recordSignalPublications() {
     const current = this.activity();
-    const board = this.candidates({ limit: maxAlphaCandidateLimit }, current);
+    const board = this.candidates({ limit: maxAlphaCandidateLimit }, current, false);
     if (board.status !== "observed" || !board.currentWindow?.complete) return;
     const now = Date.now();
     const initialized = this.rows("SELECT key FROM alpha_status WHERE key = 'signal-publications'").length > 0;

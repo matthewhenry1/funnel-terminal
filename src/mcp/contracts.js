@@ -203,6 +203,8 @@ export const alphaCandidatesOutput = z.strictObject({
     minGrossGrowthBps: count, maxComparisonGapMs: count }),
   lookbackMs: count, poolsReviewed: count, eligibleCount: count, currentWindow: candidateWindow.nullable(),
   candidates: z.array(alphaCandidate).max(maxAlphaCandidateLimit),
+  recentPublications: z.array(alphaCandidate.pick({ id: true, poolId: true, identity: true, netWei: true, signal: true })
+    .extend({ cursor: count, publishedAt: epoch })).max(3).optional(),
 });
 export const alphaWalletsInput = z.strictObject({ id: alphaId.optional(), poolId: hash.optional() })
   .refine(({ id, poolId }) => !poolId || !!id, "A pool requires its token ID");

@@ -110,7 +110,7 @@ function buildServer(services, era) {
       z.strictObject({}), schemas.alphaActivity, services.alphaActivity);
   }
   if (services.alphaCandidates) {
-    register("get_alpha_candidates", "Read the evidence-backed Robinhood Chain Alpha board. Returns named pools with material net ETH inflow and at least two counted buys in a complete retained window, with explicit pilot thresholds. Acceleration compares gross flow across matching windows. Includes coverage, exclusions and receipt links.",
+    register("get_alpha_candidates", "Read the evidence-backed Robinhood Chain Alpha board. Returns named pools with material net ETH inflow and at least two counted buys in a complete retained window, with explicit pilot thresholds. Acceleration compares gross flow across matching windows. Includes coverage, exclusions, receipt links and recent non-orphaned signal publications.",
       schemas.alphaCandidatesInput, schemas.alphaCandidatesOutput, services.alphaCandidates);
   }
   if (services.alphaWallets) {

@@ -313,6 +313,7 @@ function CandidateBoard({ board, error, tokenId, poolId, inspect, children }: {
     if (poolId) setView("pools");
   }, [tokenId, poolId]);
   const rows = board?.candidates ?? [];
+  const recent = board?.recentPublications ?? [];
   const sorted = sort === "signal" ? rows : rows.toSorted((a, b) => {
     if (sort === "recent") return b.window.throughAt - a.window.throughAt;
     const value = (row: Candidate) => sort === "gross" ? BigInt(row.buyWei) + BigInt(row.sellWei) : BigInt(row.netWei);
@@ -340,7 +341,7 @@ function CandidateBoard({ board, error, tokenId, poolId, inspect, children }: {
   return <div className="alpha-scan" id="alpha-scan">
     <h1 id="alpha-board-title" className="visually-hidden" tabIndex={-1}>Alpha</h1>
     {!tokenId && !poolId && <AlphaSentiment data={sentiment.data} error={sentiment.error}/>}
-    {view === "pools" && <div className="alpha-signal-strip" aria-label="Latest Robinhood Chain signals">
+    {((!tokenId && !poolId) || view === "pools") && <div className="alpha-signal-strip" role="region" aria-label="Robinhood Chain signal ticker">
       <button type="button" onClick={() => openView("signals")} className="alpha-strip-label" aria-label="Open Robinhood signals">
         <span aria-hidden="true" data-active={rows.length > 0 || undefined}/> Robinhood <span aria-hidden="true">›</span>
       </button>
@@ -350,7 +351,18 @@ function CandidateBoard({ board, error, tokenId, poolId, inspect, children }: {
           <span>{signals[candidate.signal]}</span>
           <span className="up">{eth(candidate.netWei, true)}</span>
         </a>
-      </li>)}</ul> : <span role="status">{waiting ? "Checking Robinhood Chain…" : error ? "Scan unavailable" :
+      </li>)}</ul> : recent.length > 0 ? <>
+        <span className="alpha-published-label">Earlier</span>
+        <ul aria-label="Earlier signal publications">{recent.map(publication => <li key={publication.cursor}>
+          <a href={`/alpha/${publication.id}`} title={signals[publication.signal]}>
+            <strong>{publication.identity.symbol || publication.identity.name || short(publication.id.split(":")[1])}</strong>
+            <span>{eth(publication.netWei, true)}</span>
+            <time dateTime={new Date(publication.publishedAt).toISOString()} title={stamp.format(publication.publishedAt)}>
+              {age(publication.publishedAt, now)} ago
+            </time>
+          </a>
+        </li>)}</ul>
+      </> : <span role="status">{waiting ? "Checking Robinhood Chain…" : error ? "Scan unavailable" :
         board?.status === "observed" ? "No qualifying signals" : status}</span>}
     </div>}
     <div hidden={view !== "pools"}>{children(view === "pools" ? navigation : null)}</div>
