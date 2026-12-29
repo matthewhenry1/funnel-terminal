@@ -13,9 +13,10 @@ type SolanaChain = "solana:mainnet" | "solana:devnet" | "solana:testnet";
 export type WalletNetwork = { chain: "ethereum"; chainId: number } | { chain: "solana"; cluster: SolanaChain };
 export type WalletTransaction = { kind: "evm"; chainId: number; from: string; to: string; data: string; value: string }
   | { kind: "solana"; account: string; serializedTransaction: string; encoding: "base64"; blockhash: string; lastValidBlockHeight: number };
-type WalletSnapshot = { account: string | null; networkReady: boolean };
+export type WalletSnapshot = { account: string | null; networkReady: boolean; activeChainId?: number };
 export type WalletSession = {
   name: string;
+  pairingId?: string;
   snapshot: () => Promise<WalletSnapshot>;
   onChange: (changed: () => void) => () => void;
   send: (transaction: WalletTransaction, expectedAccount: string) => Promise<string>;
@@ -23,7 +24,7 @@ export type WalletSession = {
   switchNetwork?: () => Promise<void>;
 };
 
-export type WalletChoice = { id: string; name: string; chain: WalletNetwork["chain"]; connect: (network: WalletNetwork) => Promise<WalletSession> };
+export type WalletChoice = { id: string; name: string; rdns?: string; chain: WalletNetwork["chain"]; connect: (network: WalletNetwork) => Promise<WalletSession> };
 
 const hexAddress = /^0x[0-9a-f]{40}$/i;
 const evmHash = /^0x[0-9a-f]{64}$/i;
@@ -60,14 +61,15 @@ function providerOf(value: unknown) {
 function evmSession(provider: EvmProvider, name: string, chainId: number): WalletSession {
   const chain = "0x" + chainId.toString(16);
   const events: EvmEvent[] = ["accountsChanged", "chainChanged", "disconnect"];
-  async function snapshot() {
+  async function snapshot(): Promise<WalletSnapshot> {
     const [addresses, current] = await Promise.all([
       provider.request({ method: "eth_accounts" }),
       provider.request({ method: "eth_chainId" }),
     ]);
     const address = Array.isArray(addresses) ? addresses[0] : null;
+    const activeChainId = typeof current === "string" && /^0x[0-9a-f]+$/i.test(current) ? Number.parseInt(current, 16) : undefined;
     return { account: typeof address === "string" && hexAddress.test(address) ? address : null,
-      networkReady: typeof current === "string" && /^0x[0-9a-f]+$/i.test(current) && Number.parseInt(current, 16) === chainId };
+      networkReady: activeChainId === chainId, activeChainId };
   }
   return {
     name, snapshot,
@@ -143,7 +145,9 @@ function solanaSession(wallet: StandardWallet, cluster: SolanaChain, initialAcco
 }
 
 export function watchWalletChoices(update: (choices: WalletChoice[]) => void) {
-  const providerChoices = new Map<EvmProvider, { id: string; name: string }>();
+  const providerChoices = new Map<EvmProvider, Pick<WalletChoice, "id" | "name" | "rdns">>();
+  const solanaIds = new WeakMap<StandardWallet, number>();
+  let nextSolanaId = 0;
   const registry = getWallets();
   function publish() {
     const evm: WalletChoice[] = [...providerChoices].map(([provider, wallet]) => ({
@@ -154,12 +158,13 @@ export function watchWalletChoices(update: (choices: WalletChoice[]) => void) {
         return evmSession(provider, wallet.name, network.chainId);
       },
     }));
-    const solana: WalletChoice[] = registry.get().flatMap((wallet, index) => {
+    const solana: WalletChoice[] = registry.get().flatMap(wallet => {
       const connect = wallet.features["standard:connect"] as StandardConnect | undefined;
       const events = wallet.features["standard:events"] as StandardEvents | undefined;
       const send = wallet.features[solanaSend] as StandardSend | undefined;
-      if (!wallet.chains.some(chain => chain.startsWith("solana:")) || !connect?.connect || !events?.on || !send?.signAndSendTransaction) return [];
-      return [{ id: "solana:" + index, name: wallet.name.slice(0, 48), chain: "solana",
+      if (!wallet.chains.includes("solana:mainnet") || !connect?.connect || !events?.on || !send?.signAndSendTransaction) return [];
+      if (!solanaIds.has(wallet)) solanaIds.set(wallet, ++nextSolanaId);
+      return [{ id: "solana:" + solanaIds.get(wallet), name: wallet.name.slice(0, 48), chain: "solana",
         async connect(network: WalletNetwork) {
           if (network.chain !== "solana" || !wallet.chains.includes(network.cluster)) throw new Error("This wallet does not advertise the selected Solana network.");
           const result = await connect.connect();
@@ -172,15 +177,17 @@ export function watchWalletChoices(update: (choices: WalletChoice[]) => void) {
     const detail = (event as CustomEvent).detail;
     const id = detail?.info?.uuid;
     const name = detail?.info?.name;
+    const rdns = detail?.info?.rdns;
     const provider = providerOf(detail?.provider);
     if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id) || typeof name !== "string" || !provider) return;
-    providerChoices.set(provider, { id, name: name.slice(0, 48) });
+    providerChoices.set(provider, { id, name: name.slice(0, 48), ...(typeof rdns === "string" && { rdns: rdns.slice(0, 128) }) });
     publish();
   }
   window.addEventListener("eip6963:announceProvider", announce);
   window.dispatchEvent(new Event("eip6963:requestProvider"));
-  const legacy = window as Window & { ethereum?: unknown; phantom?: { ethereum?: unknown }; coinbaseWalletExtension?: unknown };
-  for (const [value, name] of [[legacy.phantom?.ethereum, "Phantom"], [legacy.coinbaseWalletExtension, "Coinbase Wallet"], [legacy.ethereum, "Browser wallet"]] as const) {
+  const legacy = window as Window & { ethereum?: EvmProvider & { isMetaMask?: boolean }; phantom?: { ethereum?: unknown }; coinbaseWalletExtension?: unknown };
+  for (const [value, name] of [[legacy.phantom?.ethereum, "Phantom"], [legacy.coinbaseWalletExtension, "Coinbase Wallet"],
+    [legacy.ethereum, legacy.ethereum?.isMetaMask ? "MetaMask" : "Browser wallet"]] as const) {
     const provider = providerOf(value);
     if (provider && !providerChoices.has(provider)) providerChoices.set(provider, { id: name, name });
   }

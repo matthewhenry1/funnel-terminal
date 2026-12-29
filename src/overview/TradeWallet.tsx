@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
-import { sameWalletAccount, watchWalletChoices } from "./trade-wallets.js";
-import type { WalletChoice, WalletNetwork, WalletSession, WalletTransaction } from "./trade-wallets.js";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useBrowserWallet, walletDeclined } from "./WalletPicker.js";
+import { sameWalletAccount } from "./trade-wallets.js";
+import type { WalletNetwork, WalletTransaction } from "./trade-wallets.js";
 
 import { ethereumMainnetId, solanaMainnetId } from "../onchain/network-ids.js";
 const endpoint = "/api/trade/onchain";
@@ -8,7 +9,7 @@ const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-di
 
 type Asset = { symbol: string; decimals: number };
 type Route = { id: string; chain: string; input: Asset; output: Asset; venue?: string; maxAmountIn?: string };
-type Config = { routes: Route[]; walletConnectProjectId: string | null };
+type Config = { routes: Route[] };
 type Quote = {
   routeId: string; chain: string; account?: string | null; amountIn: string; expectedOut: string; minimumOut: string;
   slippageBps: number; observedAt: number; expiresAt: number; quoteSource: { provider: string; sourceUrl: string };
@@ -19,7 +20,6 @@ type Prepared = Quote & {
 };
 type Receipt = { state: "pending" | "confirmed" | "failed" | "mismatch"; txId: string; amountOut?: string | null;
   observedAt?: number | null; sourceUrl?: string | null; reason?: string | null };
-type Connection = { wallet: WalletSession; chain: string; account: string | null; networkReady: boolean };
 type Submission = { intentId: string; txId: string; account: string; route: Route };
 
 function networkFor(chain: string | undefined): WalletNetwork | null {
@@ -44,11 +44,6 @@ function formatAmount(value: string, asset: Asset) {
   const whole = asset.decimals ? digits.slice(0, -asset.decimals) : digits;
   const fraction = asset.decimals ? digits.slice(-asset.decimals).replace(/0+$/, "") : "";
   return whole + (fraction ? "." + fraction : "") + " " + asset.symbol;
-}
-
-function walletDeclined(error: unknown) {
-  const code = (error as { code?: number })?.code;
-  return code === 4001 || code === 5000 || code === 5001;
 }
 
 async function getTrade<Result>(operation?: string, args = {}, signal?: AbortSignal): Promise<Result> {
@@ -101,114 +96,38 @@ function receiptLabel(receipt: Receipt | null, retrying: boolean) {
   return "Transaction did not match the prepared swap";
 }
 
-function PairingDialog({ pairing, cancel }: { pairing: { uri: string | null }; cancel: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [image, setImage] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
-  useEffect(() => { dialog.current?.showModal(); }, []);
-  useEffect(() => {
-    let active = true;
-    if (pairing.uri) void import("qrcode").then(code => code.toDataURL(pairing.uri!, { width: 224, margin: 2 }))
-      .then(qr => { if (active) setImage(qr); }).catch(() => {});
-    return () => { active = false; };
-  }, [pairing.uri]);
-  return <dialog ref={dialog} className="trade-pairing" aria-labelledby="trade-pairing-heading" onCancel={event => { event.preventDefault(); cancel(); }}>
-    <h3 id="trade-pairing-heading">WalletConnect</h3>
-    <p>{pairing.uri ? "Scan with your wallet or copy the pairing link." : "Starting wallet pairing…"}</p>
-    {image && <img src={image} alt="WalletConnect pairing QR code" width={224} height={224}/>}
-    <div className="trade-connection">
-      {pairing.uri && <button type="button" onClick={() => void navigator.clipboard.writeText(pairing.uri!)
-        .then(() => setCopied(true)).catch(() => setCopied(false))}>{copied ? "Pairing link copied" : "Copy pairing link"}</button>}
-      <button type="button" onClick={cancel}>Cancel pairing</button>
-    </div>
-  </dialog>;
-}
-
 export function PaperWallet({ chainId }: { chainId: number }) {
-  const [choices, setChoices] = useState<WalletChoice[]>([]);
-  const [picked, setPicked] = useState("");
-  const [wallet, setWallet] = useState<WalletSession | null>(null);
-  const [snapshot, setSnapshot] = useState<Awaited<ReturnType<WalletSession["snapshot"]>> | null>(null);
-  const [connecting, setConnecting] = useState(false);
-  const [error, setError] = useState(false);
-  const ethereum = choices.filter(choice => choice.chain === "ethereum");
-  const selected = ethereum.find(choice => choice.id === picked) ?? ethereum[0];
-
-  useEffect(() => watchWalletChoices(setChoices), []);
-  useEffect(() => {
-    if (!wallet) return;
-    let active = true;
-    let revision = 0;
-    const refresh = () => {
-      const current = ++revision;
-      void wallet.snapshot().then(value => {
-        if (active && current === revision) setSnapshot(value);
-      }).catch(() => { if (active && current === revision) setSnapshot(null); });
-    };
-    const stop = wallet.onChange(refresh);
-    refresh();
-    return () => { active = false; stop(); };
-  }, [wallet]);
-
-  async function connect() {
-    if (!selected || connecting) return;
-    setConnecting(true);
-    setError(false);
-    try {
-      const session = await selected.connect({ chain: "ethereum", chainId });
-      const state = await session.snapshot();
-      if (!state.account) throw new Error("No wallet account");
-      setWallet(session);
-      setSnapshot(state);
-    } catch { setError(true); }
-    finally { setConnecting(false); }
-  }
-
+  const { connection } = useBrowserWallet();
+  if (connection?.network !== "ethereum" || !connection.account || connection.activeChainId !== chainId) return null;
   return <section className="trade-connection" aria-label="Watch-only wallet">
-    {wallet && snapshot?.account ? <>
-      <span className="trade-connection-account"><strong>{wallet.name} · Watch-only</strong>
-        <code>{snapshot.account}</code><span className="muted">{snapshot.networkReady ? `Robinhood Chain · ${chainId}` : `Select Robinhood Chain · ${chainId} in your wallet`}</span></span>
-      <button type="button" onClick={() => { setWallet(null); setSnapshot(null); setError(false); }}>Disconnect wallet</button>
-    </> : <>
-      {ethereum.length > 1 && <select aria-label="Ethereum wallet" disabled={connecting} value={selected?.id ?? ""}
-        onChange={event => setPicked(event.currentTarget.value)}>{ethereum.map(choice => <option key={choice.id} value={choice.id}>{choice.name}</option>)}</select>}
-      <button type="button" disabled={connecting || !selected} onClick={() => void connect()}>{connecting ? "Connecting…" : "Connect wallet"}</button>
-    </>}
-    {error && <p role="status" className="muted">Couldn’t connect the watch-only wallet.</p>}
+    <span className="trade-connection-account"><strong>{connection.wallet.name} · Watch-only</strong>
+      <code>{connection.account}</code><span className="muted">Robinhood Chain · {chainId}</span></span>
   </section>;
 }
 
 export function TradeWallet() {
+  const { connection, openWallet, switchNetwork: switchWalletNetwork } = useBrowserWallet();
   const [config, setConfig] = useState<Config | null>(null);
   const [configError, setConfigError] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
-  const [wallets, setWallets] = useState<WalletChoice[]>([]);
-  const [picked, setPicked] = useState("");
   const [routeId, setRouteId] = useState("");
-  const [connection, setConnection] = useState<Connection | null>(null);
   const [amount, setAmount] = useState("");
   const [slippage, setSlippage] = useState(50);
   const [quote, setQuote] = useState<Quote | null>(null);
   const [prepared, setPrepared] = useState<Prepared | null>(null);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
-  const [pairing, setPairing] = useState<{ uri: string | null } | null>(null);
-  const pairingController = useRef<AbortController | null>(null);
-  const [busy, setBusy] = useState<"connect" | "network" | "quote" | "prepare" | "wallet" | null>(null);
+  const [busy, setBusy] = useState<"network" | "quote" | "prepare" | "wallet" | null>(null);
   const busyRef = useRef(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now);
   const generation = useRef(0);
   const route = config?.routes.find(item => item.id === routeId) ?? config?.routes[0];
   const network = networkFor(route?.chain);
-  const connectedWallet = connection?.wallet;
-  const connectedChain = connection?.chain;
-  const currentConnection = connection?.chain === route?.chain ? connection : null;
+  const currentConnection = connection && connection.network === network?.chain ? connection : null;
   const account = currentConnection?.account ?? null;
   const amountIn = route ? parseAmount(amount, route.input.decimals) : null;
   const maximum = route?.maxAmountIn && /^\d+$/.test(route.maxAmountIn) ? route.maxAmountIn : null;
   const exceedsMaximum = amountIn != null && maximum != null && BigInt(amountIn) > BigInt(maximum);
-  const walletChoices = wallets.filter(wallet => wallet.chain === network?.chain);
-  const selectedWallet = walletChoices.find(wallet => wallet.id === picked) ?? walletChoices[0];
   const accountIsReady = Boolean(account && currentConnection?.networkReady);
   const expired = quote != null && now >= quote.expiresAt;
   const submission = submissions.find(item => item.route.chain === route?.chain && network && sameWalletAccount(network, account, item.account)) ?? null;
@@ -225,8 +144,6 @@ export function TradeWallet() {
     return () => controller.abort();
   }, [loadAttempt]);
 
-  useEffect(() => watchWalletChoices(setWallets), []);
-  useEffect(() => () => pairingController.current?.abort(), []);
   useEffect(() => {
     if (!quote) return;
     const timer = setInterval(() => setNow(Date.now()), 1_000);
@@ -239,29 +156,9 @@ export function TradeWallet() {
     setPrepared(null);
   }
 
-  useEffect(() => {
-    if (!connectedWallet || !connectedChain) return;
-    let alive = true;
-    let refresh = 0;
-    function update(invalidateQuote: boolean) {
-      const request = ++refresh;
-      if (invalidateQuote) {
-        invalidate();
-        setConnection(current => current && current.wallet === connectedWallet ? { ...current, account: null, networkReady: false } : current);
-        setNotice("Wallet changed. Request a fresh quote before sending.");
-      }
-      void connectedWallet!.snapshot().then(snapshot => {
-        if (alive && request === refresh) setConnection(current => current && current.wallet === connectedWallet
-          ? { ...current, ...snapshot } : current);
-      }).catch(() => {
-        if (alive && request === refresh) setConnection(current => current && current.wallet === connectedWallet
-          ? { ...current, account: null, networkReady: false } : current);
-      });
-    }
-    const off = connectedWallet.onChange(() => update(true));
-    update(false);
-    return () => { alive = false; off(); };
-  }, [connectedWallet, connectedChain]);
+  const wallet = currentConnection?.wallet;
+  const walletRevision = currentConnection?.revision;
+  useLayoutEffect(() => { invalidate(); }, [wallet, walletRevision]);
 
   function begin(action: NonNullable<typeof busy>) {
     if (busyRef.current) return false;
@@ -276,45 +173,11 @@ export function TradeWallet() {
     setBusy(null);
   }
 
-  async function connect(remote: boolean) {
-    if (!network || !route || !begin("connect")) return;
-    const revision = generation.current;
-    const controller = new AbortController();
-    try {
-      let wallet: WalletSession | undefined;
-      if (remote && config?.walletConnectProjectId) {
-        pairingController.current = controller;
-        setPairing({ uri: null });
-        wallet = await (await import("./trade-walletconnect.js")).connectWalletConnect(config.walletConnectProjectId, network,
-          uri => setPairing({ uri }), controller.signal);
-      } else wallet = await selectedWallet?.connect(network);
-      if (!wallet) return;
-      const snapshot = await wallet.snapshot();
-      if (revision !== generation.current) { await wallet.disconnect(); return; }
-      if (!snapshot.account) { await wallet.disconnect(); throw new Error("No matching wallet account."); }
-      invalidate();
-      setConnection({ wallet, ...snapshot, chain: route.chain });
-    } catch (error) {
-      setNotice(controller.signal.aborted ? "Wallet pairing cancelled." : walletDeclined(error) ? "Wallet connection was declined."
-        : "Couldn’t connect a wallet for this network.");
-    } finally { pairingController.current = null; setPairing(null); finish(); }
-  }
-
-  async function disconnect() {
-    if (!currentConnection) return;
-    invalidate();
-    setNotice(null);
-    setConnection(null);
-    await currentConnection.wallet.disconnect().catch(() => {});
-  }
-
   async function switchNetwork() {
     if (!currentConnection?.wallet.switchNetwork || !begin("network")) return;
     invalidate();
     try {
-      await currentConnection.wallet.switchNetwork();
-      const snapshot = await currentConnection.wallet.snapshot();
-      setConnection(current => current?.wallet === currentConnection.wallet ? { ...current, ...snapshot } : current);
+      await switchWalletNetwork();
     } catch (error) {
       setNotice(walletDeclined(error) ? "Network switch was declined." : "Switch networks in your wallet and reconnect.");
     } finally { finish(); }
@@ -323,11 +186,6 @@ export function TradeWallet() {
   function selectRoute(id: string) {
     invalidate();
     setNotice(null);
-    if (connectedChain !== config?.routes.find(item => item.id === id)?.chain) {
-      if (connectedWallet) void connectedWallet.disconnect().catch(() => {});
-      setConnection(null);
-      setPicked("");
-    }
     setRouteId(id);
     setAmount("");
   }
@@ -454,28 +312,19 @@ export function TradeWallet() {
     {route && <section className="trade-positions" aria-label="Wallet and receipt">
       <div className="trade-section-head"><h3>Wallet</h3></div>
       <div className="trade-wallet-panel">
-        {currentConnection ? <>
+        {currentConnection?.account ? <>
           <span className="trade-connection-account"><strong>{currentConnection.wallet.name}</strong>
-            {currentConnection.account && <code>{currentConnection.account}</code>}
-            <small>{accountIsReady ? chainLabel(route.chain) : "Connect an account on " + chainLabel(route.chain)}</small>
+            <code>{currentConnection.account}</code>
+            <small>{accountIsReady ? chainLabel(route.chain) : `Switch to ${chainLabel(route.chain)} in your wallet`}</small>
           </span>
-          <div className="trade-connection">
-            {!currentConnection.networkReady && currentConnection.wallet.switchNetwork && <button type="button" disabled={Boolean(busy)}
-              onClick={() => void switchNetwork()}>Switch wallet network</button>}
-            <button type="button" disabled={busy === "connect"} onClick={() => void disconnect()}>Disconnect wallet</button>
-          </div>
-        </> : <>
-          <div className="trade-connection">
-            {walletChoices.length > 0 && <>
-              <select aria-label="Detected wallet" value={selectedWallet?.id} disabled={Boolean(busy)} onChange={event => setPicked(event.currentTarget.value)}>
-                {walletChoices.map(wallet => <option key={wallet.id} value={wallet.id}>{wallet.name}</option>)}
-              </select>
-              <button type="button" disabled={Boolean(busy)} onClick={() => void connect(false)}>{busy === "connect" ? "Connecting…" : "Connect wallet"}</button>
-            </>}
-            {config?.walletConnectProjectId && <button type="button" disabled={Boolean(busy)} onClick={() => void connect(true)}>WalletConnect</button>}
-          </div>
-          {!walletChoices.length && <p className="muted">Open Trade in a compatible browser or wallet browser to connect {chainLabel(route.chain)}.</p>}
-        </>}
+          {!accountIsReady && currentConnection.wallet.switchNetwork && <div className="trade-connection">
+            <button type="button" disabled={Boolean(busy)} onClick={() => void switchNetwork()}>Switch to {chainLabel(route.chain)}</button>
+          </div>}
+        </> : network && <div className="trade-connection">
+          <button type="button" disabled={Boolean(busy)} onClick={event => openWallet(network.chain, event.currentTarget)}>
+            {connection?.account ? `Connect ${chainLabel(route.chain)} wallet` : "Choose wallet"}
+          </button>
+        </div>}
       </div>
       <div className="trade-section-head trade-activity-head"><h3>Receipt</h3></div>
       <div className="trade-wallet-panel" role="status">
@@ -489,6 +338,5 @@ export function TradeWallet() {
         </> : <p className="muted">Submitted swaps appear here for the connected wallet.</p>}
       </div>
     </section>}
-    {pairing && <PairingDialog pairing={pairing} cancel={() => { pairingController.current?.abort(); setPairing(null); }}/>}
   </div>;
 }

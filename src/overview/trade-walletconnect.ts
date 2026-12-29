@@ -28,7 +28,7 @@ function getProvider(projectId: string) {
 }
 
 export async function connectWalletConnect(projectId: string, network: WalletNetwork,
-  showUri: (uri: string) => void, signal: AbortSignal): Promise<WalletSession> {
+  showUri: (uri: string) => void, signal: AbortSignal, options: { exclude?: string; fresh?: boolean } = {}): Promise<WalletSession> {
   if (!/^[0-9a-f]{32}$/i.test(projectId)) throw new Error("WalletConnect configuration unavailable");
   if (network.chain === "ethereum" ? network.chainId !== 1 : network.cluster !== "solana:mainnet") {
     throw new Error("WalletConnect does not support this route");
@@ -47,7 +47,7 @@ export async function connectWalletConnect(projectId: string, network: WalletNet
       .filter(account => account.startsWith(prefix)).map(account => account.slice(prefix.length)).find(account => address.test(account)) ?? null;
   }
   const disconnectSession = (topic: string) => client.disconnect({ topic, reason: { code: 6000, message: "User disconnected" } });
-  let session = client.session.getAll().find(item => usableAccount(item.topic));
+  let session = options.fresh ? undefined : client.session.getAll().find(item => item.topic !== options.exclude && usableAccount(item.topic));
   if (!session) {
     const proposal = await client.connect({ requiredNamespaces: {
       [namespace]: { chains: [chainId], methods: [method], events: network.chain === "ethereum" ? ["accountsChanged", "chainChanged"] : [] },
@@ -77,9 +77,10 @@ export async function connectWalletConnect(projectId: string, network: WalletNet
   const name = session.peer.metadata.name?.slice(0, 48) || "WalletConnect";
   return {
     name,
+    pairingId: topic,
     async snapshot() {
       const account = usableAccount(topic);
-      return { account, networkReady: Boolean(account) };
+      return { account, networkReady: Boolean(account), ...(network.chain === "ethereum" && account && { activeChainId: network.chainId }) };
     },
     onChange(changed) {
       const handle = (event: { topic: string }) => { if (event.topic === topic) changed(); };

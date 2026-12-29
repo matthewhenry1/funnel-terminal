@@ -47,6 +47,6 @@ In Trade, link the paper account using the token. The browser keeps it in memory
 
 ## WalletConnect relay
 
-Injected Ethereum wallets and Solana Wallet Standard wallets connect in Trade's Onchain mode. To enable WalletConnect QR sessions, set `WALLETCONNECT_PROJECT_ID` to the app's public project ID in `.dev.vars`. Allow `https://terminal.matthewhenry.dev` in the relay dashboard for hosted use. The relay permits localhost for development. [Reown relay configuration](https://docs.reown.com/cloud/relay)
+Open Connect in the header to use an injected Ethereum wallet or a Solana Wallet Standard wallet. For WalletConnect QR sessions, create an app project in the [WalletConnect Dashboard](https://dashboard.walletconnect.com/). Allow `https://terminal.matthewhenry.dev` in the project configuration and put the public project ID in `.dev.vars` as `WALLETCONNECT_PROJECT_ID`. The relay permits localhost for development. [WalletConnect app setup](https://walletconnect.com/blog/how-to-add-a-connect-wallet-button-to-your-app-or-website)
 
 Use the [durable replay proof](TRADE-PLAN.md#durable-replay-proof) with a retained NVDA filing cursor from research MCP. The authenticated runner uses deterministic fixture prices. Its `POST /api/trade/paper-runs` accepts `{"cursor": 123}` with the actual retained cursor. Poll `GET /api/trade/paper-runs?id=<returned-id>` with the same account until the run settles. Read both receipt IDs on execution MCP and compare to the linked browser ledger in fixture NVDA mode.

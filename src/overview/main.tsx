@@ -18,6 +18,7 @@ import type { ChartStyle, MarketReadingProps } from "./MarketCard.js";
 import { AssetMark } from "./AssetMark.js";
 import { Watchlist } from "./Watchlist.js";
 import { Wire } from "./Wire.js";
+import { BrowserWalletProvider, HeaderWalletButton } from "./WalletPicker.js";
 import type { MacroReleases } from "./ReleaseCalendar.js";
 import type { OfficialWire } from "./Wire.js";
 import "@fontsource-variable/inter";
@@ -1060,7 +1061,7 @@ function App() {
 
   useEffect(() => {
     function handleShortcut(event: KeyboardEvent) {
-      if (event.defaultPrevented || event.altKey || event.shiftKey || !(event.metaKey || event.ctrlKey) ||
+      if (event.defaultPrevented || document.querySelector(".wallet-dialog[open]") || event.altKey || event.shiftKey || !(event.metaKey || event.ctrlKey) ||
           event.key.toLowerCase() !== "k") return;
       event.preventDefault();
       setSearchOpen(true);
@@ -1128,6 +1129,7 @@ function App() {
       <div className="bar-actions">
         <ReferenceMoves quotes={tracked} onSelect={focusInstrument}/>
         <Appearance dark={dark} onChange={setTheme}/>
+        <HeaderWalletButton/>
       </div>
     </div></header>
     {searchOpen && <TickerSearch instruments={quotes.filter(item => item.state !== "unconnected" || item.disclosure || benchmarks[item.id] || externalSymbols[item.id])}
@@ -1266,4 +1268,4 @@ function App() {
   </>;
 }
 
-createRoot(document.getElementById("root")!).render(<App/>);
+createRoot(document.getElementById("root")!).render(<BrowserWalletProvider><App/></BrowserWalletProvider>);
