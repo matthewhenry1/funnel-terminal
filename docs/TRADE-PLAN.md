@@ -62,6 +62,10 @@ One exact-input swap per chain settled on a localhost mainnet fork. Anvil verifi
 
 ## Tokenized equities on Solana
 
+Track the current status, outstanding evidence, and release checklist in the [U.S. equities milestone](US-EQUITIES-MILESTONE.md).
+
+### Execution and venue research
+
 Terminal is a thin MCP and browser interface over an existing venue. The venue owns the quote, permission rules, execution and settlement. The wallet owner or their agent chooses the instrument, side and size. Terminal checks eligibility, passes through venue quotes and unsigned transactions, and verifies receipts. The external wallet controls the keys, signs and submits. Assets stay in the wallet or move through the venue's settlement path.
 
 Use the existing wallet connection for both the browser and autonomous MCP. The investor completes required onboarding with the issuer or venue and registers the exact wallet the signer will use. The provider owns onboarding records and any required consent. Terminal uses the wallet address as the account identity. The target workflow is unattended buy and sell for a venue-authorized signer without a Terminal account.

@@ -13,7 +13,7 @@ Terminal helps a reader or agent answer what just moved, what was reported, how 
 
 Trade opens one externally signed swap ticket. The initial routes are ETH/USDC on Ethereum, SOL/USDC on Solana and a clearly labeled ETH/USDC test route on Sepolia for the browser. The simulated NVDA/USDG round trip remains available from the applicable instrument route. Humans connect an existing wallet. Agents bring a signer and use their wallet address as their identity. See the [execution plan](TRADE-PLAN.md#external-wallet-boundary).
 
-Tokenized equities on Solana are a follow-on Trade route for both browser users and autonomous MCP agents. Both use the same programmatic wallet eligibility check. The issuer or venue handles onboarding and identity verification. See the [equities execution flow](TRADE-PLAN.md#tokenized-equities-on-solana).
+The [U.S. equities milestone](US-EQUITIES-MILESTONE.md) is open. The first release requires one venue-authorized buy and sell of a tokenized U.S. equity on Solana for an eligible U.S. investor, with the same wallet eligibility check in the browser and MCP.
 
 The next Portfolio slice is one holdings table across Ethereum, Optimism, Base and Robinhood Chain for a connected EVM address. Public RPC probes verified native balances and known ERC-20 contracts on all four. Keep network identity, supported assets and observation age visible. Use a priced subtotal only for assets with a verified price and show unpriced assets in the same table. Arbitrary token discovery needs an address index and spam handling. Zerion documents all four networks, with usage and redistribution terms to verify before integration. [Robinhood Chain providers](https://docs.robinhood.com/chain/connecting/) · [Zerion coverage](https://developers.zerion.io/supported-blockchains) · [Zerion API terms](https://zerion.io/api-license-agreement/13-july-2026)
 
@@ -45,6 +45,7 @@ For parity, compare a browser snapshot and MCP at the same revision. Replay a du
 | [Design](DESIGN.md) | Markets and Wire layout, data surfaces, interaction and accessibility |
 | [Alpha](ALPHA.md) | Cross-network discovery, collection order, attribution and evaluation |
 | [Trade](TRADE-PLAN.md) | Quote, paper execution, audit and external-wallet boundaries |
+| [U.S. equities milestone](US-EQUITIES-MILESTONE.md) | Investor eligibility, venue evidence, and release criteria |
 | [MCP](MCP.md) | Public research tools, resources, subscriptions and replay |
 | [Sources](SOURCES.md) and [Wire](WIRE-SOURCES.md) | Provider mapping, rights and current coverage gaps |
 | [Verification](VERIFICATION.md) | Reproducible checks and release evidence |
