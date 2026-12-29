@@ -17,7 +17,7 @@ Can I find a token in time, confirm what moved and why it matters, and demonstra
 
 The existing half-hour Codex job starts a fresh session for one milestone. Use this plan, Git and the latest local checkpoint as the handoff. Continue the first unfinished milestone that can be verified with the data available. If a forward outcome is still maturing, record its due time and work on the next independent milestone. A missed or unprofitable paper trade is a research result and stays in the sample.
 
-Cloudflare reported that the account exceeded the free Durable Objects limit of 5 million SQLite rows read per UTC day on December 29. The account allowance is shared across namespaces. The alert establishes the exhausted allowance. The incident investigation owns attribution. While hosted storage is blocked, use local tests and bounded upstream research. Confirm recovery and coordinate production changes with the incident work before releasing features that expand collection or reads. [Cloudflare pricing and reset policy](https://developers.cloudflare.com/durable-objects/platform/pricing/)
+Keep research changes within the measured [Cloudflare storage budget](STORAGE.md). Coordinate releases that change production collection or read volume with the incident follow-up.
 
 1. Open hosted Alpha and ask a concrete trade-research question. Inspect the corresponding MCP results. Record collection lag, missing fields, quote and depth availability, and where the UI obscures the answer. Start with the next question below.
 2. Compare the closest primary sources and probe a representative exact pool or token. Choose a bounded improvement with a clear success condition. Record the source, contract or mint, the data provenance, and the reason for inclusion.
@@ -27,6 +27,35 @@ Cloudflare reported that the account exceeded the free Durable Objects limit of 
 ## Current checkpoint
 
 The four scheduled paper samples produced one on-time 0.01 ETH entry. For cursor 723, the exact Quoter rejected the matched 5m, 15m and 1h sells for insufficient liquidity. The 8MORE launch-recency control also failed at those blocks. There is no matched return. A separate TAST replay estimated a 7.30% loss at 5m after route gas and a 1% reduction in quoted exit proceeds. The observations support abstaining at the tested size. [Forward cohort and source verification](VERIFICATION.md#exact-pool-exit-depth-2026-12-29)
+
+## D1 paper research prototype
+
+Keep finalized receipts, collector checkpoints, signal publication, corrections and scheduled quote capture with their owning Alpha Durable Object. Project compact research facts to D1 so a cohort query reads a time range across pools without replaying receipts or scanning collector state. An in-memory cache can reuse a compact result between reads. The recorded experiment and its inputs must survive a restart. D1 meters scanned rows and indexed writes and has a separate budget outside the approved Workers and Durable Objects usage stops. One D1 database processes queries sequentially, so keep interactive queries bounded. [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/) · [D1 limits](https://developers.cloudflare.com/d1/platform/limits/)
+
+### First experiment
+
+- Use one Robinhood Pons v3 native-ETH experiment and a fixed primary 60-minute exit. Compare the existing signal with a launch-recency control chosen from the same eligible set at decision time. Match pool age, observable liquidity and available quote coverage where possible. Record sampling decisions and unmatched controls. Retain additional horizons for comparison without choosing the best exit after the fact.
+- Apply the same entry delay, amount, fees, gas and slippage assumptions to both cohorts. Use the exact verified pool for each observation. Preserve declines and unavailable quotes. A missing executable exit leaves return null. Keep actual quote timestamps and anchors. Distinguish executable paper quotes, markouts and later historical replay. Report eligibility, entry coverage, exit coverage and paired net return separately. Keep native quote assets separate.
+- Record one compact scan-run row with source, coverage, rule version, reviewed and eligible counts, and a selection watermark. Store one decision row per evaluated candidate or control, keyed by experiment and exact decision ID. Preserve the published cursor where one exists. Store one outcome row per attempted horizon with status, evidence reference, raw amounts when needed and nullable net return. Record budget-skipped candidates. Keep repeated token finds and alternate pools distinct.
+- Start with retained journal and paper quote exports. Project facts and a watermark in a D1 batch using stable keys, then resume from the watermark on retry. Replay a batch and verify zero rows written for unchanged data. Apply versioned corrections with a link to the original publication. Pass through coverage and projection lag. The browser and MCP should read the same version here without calling the collector or requesting provider quotes. [D1 atomic batches](https://developers.cloudflare.com/d1/worker-api/d1-database/#batch)
+- Index decisions by experiment, native quote asset and decision time. Key outcomes by decision and horizon. Left join outcomes to decisions so missed and skipped cases stay in the denominator. If running full-history comparisons becomes frequent, publish daily cohort counts and return aggregates. Keep raw receipts in their existing store. Revisit a separate archive when retention or replay requirements justify it.
+
+### Measured local sizing
+
+The incident export contained 23 retained signal publications and five paper jobs. One job had a finalized entry, three missed the entry window, and one was unavailable. These counts describe coverage. There is insufficient evidence to estimate strategy profitability.
+
+A local D1 probe loaded synthetic data for eight signal and eight control decisions per day, with six horizon slots per decision. It measured the same seven-day cohort query at a single exit horizon with different retention sizes. The result rows matched before and after indexing.
+
+| Case | D1 rows read |
+| --- | ---: |
+| Seven-day dataset, range filter without an index | 336 |
+| One year retained, same seven-day query without the range index | 6,064 |
+| One year retained, same seven-day query with the range index | 337 |
+| Full-year comparison with the index | 17,520 |
+
+With the index, one additional day wrote 32 decision-table and index rows plus 96 outcome rows. Replaying one identical outcome with a unique key and no-op conflict handling wrote zero rows. These are local D1 counters for the prototype schema and cohort query. Live quote traffic, storage charges, and other datasets are outside this measurement. [D1 row metrics](https://developers.cloudflare.com/d1/platform/pricing/#track-your-d1-usage)
+
+For the next proof, reproduce cursor 723 and its recorded control in the same cohort output. Keep unquoted exits and returns as separate fields. Test duplicate delivery, a correction and interrupted sync. Verify browser and MCP revision parity and row metrics before requesting a production D1 binding. Expand quote capture only when it improves usable coverage within the provider and storage budgets.
 
 ## Next questions
 
