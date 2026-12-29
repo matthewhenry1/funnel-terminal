@@ -126,7 +126,7 @@ function buildServer(services, era) {
       schemas.alphaTokenInput, schemas.alphaTape, services.alphaTape);
   }
   if (services.alphaMarkets) {
-    register("get_alpha_markets", "Read finalized public-chain observations for curated PEPE, FARTCOIN, NEET and TENDIES pools. Optionally filter by market ID. Includes native-unit finalized evidence and timestamped exact-pair USD snapshots for price, 24h activity, liquidity and FDV where available.",
+    register("get_alpha_markets", "Read finalized public-chain observations for curated PEPE, FARTCOIN, NEET and TENDIES pools. Optionally filter by market ID. Includes native-unit finalized evidence and timestamped exact-pair USD snapshots for price, 24h activity, liquidity and FDV where available. FARTCOIN includes a same-mint Raydium research venue.",
       schemas.curatedMarketsInput, schemas.curatedMarketDirectorySchema, services.alphaMarkets);
   }
   if (services.alphaPoolTape) {

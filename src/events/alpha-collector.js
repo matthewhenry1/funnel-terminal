@@ -146,10 +146,11 @@ export class AlphaCollector {
   }
 
   collectPoolSnapshots() {
-    this.pendingSnapshots ??= Promise.all(curatedMarkets.map(async market => {
+    const tracked = curatedMarkets.flatMap(market => market.researchVenue ?
+      [market, { ...market, ...market.researchVenue }] : [market]);
+    this.pendingSnapshots ??= Promise.all(tracked.map(async market => {
       const key = "pool-snapshot:" + market.id;
-      const row = this.rows("SELECT payload FROM alpha_status WHERE key = ?", key)[0];
-      const record = row ? JSON.parse(row.payload) : null;
+      const record = this.poolSnapshotRecord(market.id);
       const next = await refreshMarketSnapshot(market, record, { apiKey: this.coinMarketCapKey });
       if (next === record) return;
       this.sql.exec("INSERT OR REPLACE INTO alpha_status VALUES (?, ?)", key, JSON.stringify(next));
@@ -240,15 +241,24 @@ export class AlphaCollector {
     return pending;
   }
 
+  poolSnapshotRecord(id) {
+    const row = this.rows("SELECT payload FROM alpha_status WHERE key = ?", "pool-snapshot:" + id)[0];
+    return row ? JSON.parse(row.payload) : null;
+  }
+
   markets({ id } = {}) {
     return curatedMarketDirectory(id, config => {
       const marketId = config.id;
-      const stats = this.rows("SELECT payload FROM alpha_status WHERE key = ?", "pool-snapshot:" + marketId)[0];
-      const recorded = stats ? JSON.parse(stats.payload) : null;
+      const recorded = this.poolSnapshotRecord(marketId);
       const snapshot = marketSnapshotReading(recorded);
       const row = this.rows("SELECT payload FROM alpha_curated_markets WHERE id = ?", marketId)[0];
       const market = row ? { quoteAdjustmentRaw: null, ...JSON.parse(row.payload) } : emptyCuratedMarket(config);
       if (snapshot) market.snapshot = snapshot;
+      if (config.researchVenue) {
+        const { id, pool, venue } = config.researchVenue;
+        market.researchVenue = { pool, venue, poolUrl: config.explorer + "/address/" + pool,
+          snapshot: marketSnapshotReading(this.poolSnapshotRecord(id)) };
+      }
       market.snapshotCoverage = { checkedAt: Math.max(recorded?.checkedAt ?? 0, recorded?.fallbackCheckedAt ?? 0) || null,
         reason: recorded?.reason ??
         (snapshot?.state === "stale" ? "snapshot_overdue" : snapshot ? null : "pending_collection") };

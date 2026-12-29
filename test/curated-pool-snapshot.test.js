@@ -47,10 +47,11 @@ test("invalid identity and rate limits leave the last reading visibly stale", as
 
 test("provider throttling uses a bounded CoinMarketCap fallback with exact reversed-pair semantics", async () => {
   let at = now;
+  let recovered = false;
   const requests = [];
   const fetcher = async (url, options) => {
     requests.push(url);
-    if (url.includes("dexscreener")) return new Response(null, { status: 429 });
+    if (url.includes("dexscreener")) return recovered ? Response.json({ pairs: [sourcePair] }) : new Response(null, { status: 429 });
     assert.equal(options.headers["X-CMC_PRO_API_KEY"], "fixture");
     const query = new URL(url).searchParams;
     assert.equal(query.get("network_id"), "300");
@@ -77,4 +78,15 @@ test("provider throttling uses a bounded CoinMarketCap fallback with exact rever
   const next = await refreshMarketSnapshot(market, second, options);
   assert.equal(requests.length, 5);
   assert.equal(next.snapshot.retrievedAt, at);
+  const freshFallback = next.snapshot;
+  recovered = true;
+  at += 10 * 60_000;
+  const direct = await refreshMarketSnapshot(market, next, options);
+  assert.equal(direct.snapshot.source, "DEX Screener");
+  recovered = false;
+  at += poolSnapshotInterval;
+  const throttledAgain = await refreshMarketSnapshot(market, direct, options);
+  assert.deepEqual(throttledAgain.snapshot, freshFallback);
+  assert.equal(marketSnapshotReading(throttledAgain, at).state, "available");
+  assert.equal(requests.length, 7);
 });

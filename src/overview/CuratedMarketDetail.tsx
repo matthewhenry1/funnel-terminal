@@ -29,6 +29,29 @@ function amount(raw: string | null, decimals: number | null, unit: string) {
   return raw !== null && decimals !== null ? `${volumeFormat.format(units(raw, decimals))} ${unit}` : "—";
 }
 
+function PoolVenues({ market }: { market: CuratedMarket }) {
+  const comparison = market.researchVenue;
+  if (!comparison) return null;
+  const venues = [market, comparison];
+  return <section className="alpha-sheet-section alpha-venues" aria-label="Same-pair venues">
+    <div className="alpha-section-head"><h3>Same-pair venues</h3></div>
+    <table>
+      <thead><tr><th scope="col">Pool</th><th scope="col">Liquidity</th><th scope="col">24h volume</th></tr></thead>
+      <tbody>{venues.map(venue => {
+        const { snapshot } = venue;
+        return <tr key={venue.pool}>
+          <th scope="row"><a href={snapshot?.sourceUrl ?? venue.poolUrl} target="_blank" rel="noreferrer"
+            title={snapshot ? snapshot.source + " · " + stamp.format(snapshot.observedAt ?? snapshot.retrievedAt) : undefined}>{venue.venue} ↗</a>
+            {venue.pool === market.pool && <small>Tracked pool</small>}</th>
+          <td>{snapshot?.liquidityUsd == null ? "—" : compactUsd.format(snapshot.liquidityUsd)}</td>
+          <td>{snapshot?.volume24hUsd == null ? "—" : compactUsd.format(snapshot.volume24hUsd)}
+            {snapshot?.state === "stale" && <small>Delayed</small>}</td>
+        </tr>;
+      })}</tbody>
+    </table>
+  </section>;
+}
+
 export function CuratedMarketDetail({ market, tape, reference, dark, paused, delayed, onToggle }: {
   market: CuratedMarket; tape: PoolTape | null; reference?: UsdReference; dark: boolean; paused: boolean; delayed: boolean; onToggle: () => void;
 }) {
@@ -59,6 +82,7 @@ export function CuratedMarketDetail({ market, tape, reference, dark, paused, del
         {swapRoute && <a className="alpha-explorer-link" href={"/trade?route=" + swapRoute}>Trade</a>}
       </div>
     </header>
+    <PoolVenues market={market}/>
     {!anchor ? <p className="alpha-empty" role="status">{market.reason === "pending_collection"
       ? "Waiting for finalized pool data." : "The finalized pool snapshot is unavailable."}</p> : <>
       <section className="alpha-price alpha-pool-price" aria-label="Pool price chart">

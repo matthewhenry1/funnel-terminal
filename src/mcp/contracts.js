@@ -241,6 +241,12 @@ export const poolTapeSchema = z.strictObject({
   throughPosition: count.nullable(), swaps: z.array(curatedSwap), total: count,
 });
 export const curatedMarketsInput = z.strictObject({ id: curatedMarketId.optional() });
+const curatedMarketSnapshot = z.strictObject({
+  state: z.enum(["available", "stale"]), source: z.enum(["DEX Screener", "CoinMarketCap"]), sourceUrl: z.url(),
+  retrievedAt: epoch, observedAt: epoch.optional(), priceUsd: z.number().positive().nullable(), change24hPercent: z.number().nullable(),
+  volume24hUsd: z.number().nonnegative().nullable(), liquidityUsd: z.number().nonnegative().nullable(),
+  fdvUsd: z.number().positive().nullable(),
+});
 export const curatedMarketSchema = z.strictObject({
   id: curatedMarketId, symbol: z.string(), chain: z.string(), network: z.string(), venue: z.string(), token: z.string(),
   quoteToken: z.string(), quoteUnit: z.enum(["WETH", "SOL"]), pool: z.string(), source: z.string(), poolUrl: z.url(),
@@ -258,12 +264,9 @@ export const curatedMarketSchema = z.strictObject({
     priceAt: epoch, supplyAt: epoch }).nullable(),
   marketCap: z.null(),
   snapshotCoverage: z.strictObject({ checkedAt: epoch.nullable(), reason: z.string().nullable() }).optional(),
-  snapshot: z.strictObject({
-    state: z.enum(["available", "stale"]), source: z.enum(["DEX Screener", "CoinMarketCap"]), sourceUrl: z.url(), retrievedAt: epoch, observedAt: epoch.optional(),
-    priceUsd: z.number().positive().nullable(), change24hPercent: z.number().nullable(),
-    volume24hUsd: z.number().nonnegative().nullable(), liquidityUsd: z.number().nonnegative().nullable(),
-    fdvUsd: z.number().positive().nullable(),
-  }).optional(),
+  snapshot: curatedMarketSnapshot.optional(),
+  researchVenue: z.strictObject({ pool: z.string(), venue: z.string(), poolUrl: z.url(),
+    snapshot: curatedMarketSnapshot.nullable() }).optional(),
   volume24h: z.strictObject({ raw: rawAmount, from: epoch, to: epoch, source: z.string(), transactions: count }).optional(),
   priceHistory: z.array(z.strictObject({ at: epoch, value: z.number().positive(), position: count, hash: z.string().nullable(),
     source: z.string(), sourceUrl: z.url() })).optional(),

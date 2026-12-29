@@ -67,7 +67,7 @@ Pons documents project fields in its creator form. Its public launch API covers 
 
 ## Pool comparison
 
-The Pools board shows DEX Screener’s current exact-pair USD price, rolling 24-hour volume, USD liquidity, estimated FDV, and provider-reported 24-hour change. The worker matches network, pool, base asset, and quote asset and records retrieval time. Browser and MCP reads share those snapshots. Finalized marks, receipt evidence and their native units remain available on pool detail. A provider miss preserves the previous snapshot as delayed and excludes it from active ranking and volume filters. The compact board uses liquidity in place of the sparse seven-day comparison. See the [review loop](ALPHA-REVIEW.md) for the next evidence check.
+The Pools board shows exact-pair USD price, rolling 24-hour volume, liquidity, estimated FDV, and provider-reported 24-hour change from DEX Screener or the bounded CoinMarketCap fallback. The worker matches network, pool, base asset, and quote asset and records retrieval time. Browser and MCP reads share those snapshots. Finalized marks, receipt evidence and their native units remain available on pool detail. A provider miss preserves the previous snapshot as delayed and excludes it from active ranking and volume filters. The compact board shows liquidity and 24-hour turnover. FARTCOIN detail shows the same two measures for its tracked PumpSwap pool and the exact Raydium research pool. See the [review loop](ALPHA-REVIEW.md) for the next evidence check.
 
 ## Forward paper quotes
 

@@ -25,6 +25,7 @@ export const curatedMarkets = [
     source: "Pocket Network Ethereum RPC", explorer: "https://etherscan.io" },
   { ...pumpSwap, id: "fartcoin-solana", symbol: "FARTCOIN", token: "9BB6NFEcjBCtnNLFko2FqVQBq8HHM13kCyYcdQbgpump",
     pool: "AmmpSnW5xVeKHTAU9fMjyKEMPgrzmUj3ah5vgvHhAB5J", metadata: "9XQ1xyaxP4ALeRbzj9Rm9KByCuwcLjf5yJ4nbyKLxG5u",
+    researchVenue: { id: "fartcoin-raydium-solana", pool: "Bzc9NZfMqkXR6fz1DBph7BDf9BroyEf6pnzESP7v5iiw", venue: "Raydium AMM v4" },
     baseVault: "E1gaED81eE56vJfbtGscMrWYaT5gUevVkqTFjz5rfhb9", quoteVault: "4uRCZ3YcYpvkn7ueoVTKK5RaUMEoyJrR5xYZbTzC7pxy" },
   { ...pumpSwap, id: "neet-solana", symbol: "NEET", token: "Ce2gx9KGXJ6C9Mp5b5x1sn9Mg87JwEbrQby4Zqo3pump",
     pool: "5wNu5QhdpRGrL37ffcd6TMMqZugQgxwafgz477rShtHy", metadata: "GQqLakMQBp32m2HpScU4LE5T2S8hUCBQmzYLJ8eqomES",

@@ -119,13 +119,19 @@ export async function refreshMarketSnapshot(market, previous, { apiKey, fetcher 
   if (dexDue) {
     const dex = await collectPoolSnapshot(market, previous, { fetcher, now });
     if (!dex.reason) return { ...record, ...dex, dexReason: null };
-    record = { ...record, ...dex, dexReason: dex.reason,
-      reason: record?.snapshot?.source === "CoinMarketCap" ? record.reason : dex.reason };
+    const cachedFallback = record?.fallbackSnapshot;
+    const reason = record?.snapshot?.source === "CoinMarketCap" ? record.reason : dex.reason;
+    record = { ...record, ...dex, dexReason: dex.reason, reason };
+    if (cachedFallback && checkedAt - cachedFallback.observedAt <= 2 * fallbackInterval) {
+      record.snapshot = cachedFallback;
+      record.reason = record.fallbackReason ?? null;
+    }
   }
   if (!apiKey || !record?.dexReason || (record.fallbackCheckedAt && checkedAt - record.fallbackCheckedAt < fallbackInterval)) {
     return record;
   }
   const fallback = await coinMarketCapSnapshot(market, apiKey, fetcher, now);
   return { ...record, snapshot: fallback.snapshot ?? record.snapshot, reason: fallback.reason,
+    fallbackSnapshot: fallback.snapshot ?? record.fallbackSnapshot, fallbackReason: fallback.reason,
     fallbackCheckedAt: now() };
 }
