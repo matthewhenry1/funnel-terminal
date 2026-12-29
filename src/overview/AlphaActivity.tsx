@@ -212,7 +212,6 @@ function PaperQuoteOutcomes({ outcome }: { outcome: NonNullable<Token["paperOutc
     insufficient_pool_liquidity: "Insufficient liquidity at size",
     entry_exit_insufficient_liquidity: "Skipped · insufficient exit liquidity",
     entry_exit_quote_unavailable: "Skipped · same-block exit quote unavailable",
-    entry_quote_unavailable: "No paper entry",
   };
   const label = (quote: typeof entry) => reasonLabel[quote.reason ?? ""] ?? stateLabel[quote.state];
   const percentage = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 2, signDisplay: "exceptZero" });
@@ -229,7 +228,7 @@ function PaperQuoteOutcomes({ outcome }: { outcome: NonNullable<Token["paperOutc
             <dt>Same-block exit quote</dt><dd>{eth(entry.reverseQuote.amountOut)} · {percentage.format(
               Number(entry.reverseQuote.amountOut) / Number(outcome.inWei) - 1)}</dd>
           </div>}
-          {exits.map(exit => {
+          {exits.filter(exit => exit.reason !== "entry_quote_unavailable").map(exit => {
             const valid = (entry.state === "finalized" || entry.state === "provisional") &&
               (exit.state === "finalized" || exit.state === "provisional") ? exit.amountOut : undefined;
             const text = valid ? eth(valid) + " · " + percentage.format(Number(valid) / Number(outcome.inWei) - 1) : label(exit);
