@@ -15,7 +15,8 @@ import { handlePaperReplay } from "./agent/paper-replay.js";
 import { historyRanges } from "./market/history.js";
 import { instruments, liveSources, tendies } from "./market/instruments.js";
 import { handleMcpRequest } from "./mcp/server.js";
-import { alphaEventsInput, alphaTokenInput, curatedMarketsInput, launchInput } from "./mcp/contracts.js";
+import { alphaCandidatesInput, alphaEventsInput, alphaTokenInput, curatedMarketsInput, launchInput } from "./mcp/contracts.js";
+import { emptyAlphaCandidates } from "./onchain/alpha-candidates.js";
 import { emptyPoolActivity } from "./onchain/robinhood-activity.js";
 import { emptyAlphaToken } from "./onchain/robinhood-research.js";
 import { curatedMarketDirectory, emptyCuratedMarket } from "./onchain/curated-markets.js";
@@ -47,6 +48,7 @@ async function alphaRead(env, path, args = {}) {
     }
   }
   if (path === "activity") return emptyPoolActivity("chain_activity_feed_not_connected");
+  if (path === "candidates") return emptyAlphaCandidates("chain_activity_feed_not_connected", args.limit);
   if (path === "token") return emptyAlphaToken(args.id, "chain_activity_feed_not_connected");
   if (path === "markets") return curatedMarketDirectory(args.id, market => emptyCuratedMarket(market, "market_collector_unavailable"));
   return path === "events" ? { state: "unavailable", head: 0, earliestCursor: 0, nextCursor: args.after ?? 0, hasMore: false, events: [] } :
@@ -485,6 +487,7 @@ function serve(request, env = {}, context) {
       },
       alphaLaunches: args => alphaRead(env, "launches", args),
       alphaActivity: env.ALPHA_COLLECTOR ? () => alphaRead(env, "activity") : undefined,
+      alphaCandidates: args => alphaRead(env, "candidates", args),
       alphaEvents: env.ALPHA_COLLECTOR ? args => alphaRead(env, "events", args) : undefined,
       alphaToken: env.ALPHA_COLLECTOR ? args => alphaRead(env, "token", args) : undefined,
       alphaMarkets: env.ALPHA_COLLECTOR ? args => alphaRead(env, "markets", args) : undefined,
@@ -544,6 +547,14 @@ function serve(request, env = {}, context) {
     if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
     if (searchParams.size) return Response.json({ error: "Invalid Alpha query" }, { status: 400 });
     return alphaRead(env, "activity").then(data => Response.json(data, { headers: { "Cache-Control": "no-store" } }));
+  }
+  if (pathname === "/api/alpha/candidates") {
+    if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
+    const query = Object.fromEntries(searchParams);
+    if (/^\d{1,2}$/.test(query.limit ?? "")) query.limit = Number(query.limit);
+    const parsed = alphaCandidatesInput.safeParse(query);
+    if (!parsed.success || searchParams.size > 1) return Response.json({ error: "Invalid Alpha query" }, { status: 400 });
+    return alphaRead(env, "candidates", parsed.data).then(data => Response.json(data, { headers: { "Cache-Control": "no-store" } }));
   }
   if (pathname === "/api/alpha/token") {
     if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });

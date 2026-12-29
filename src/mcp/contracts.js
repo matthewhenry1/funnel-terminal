@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { maxAlphaCandidateLimit } from "../onchain/alpha-candidates.js";
 
 const epoch = z.number().int().nonnegative();
 const count = z.number().int().nonnegative();
@@ -182,6 +183,24 @@ export const alphaActivity = z.strictObject({
     token: alphaId, contract: address, launchedAt: epoch, poolId: hash, identity: alphaIdentity.nullable().optional(),
     ...alphaFlowValues, swaps: z.array(alphaSwap),
   })),
+});
+const candidateWindow = z.strictObject({ fromAt: epoch, throughAt: epoch, observedAt: epoch, fromBlock: count, throughBlock: count,
+  rpcSource: alphaRpcSource, complete: z.boolean() });
+const candidateLimit = z.number().int().min(1).max(maxAlphaCandidateLimit);
+export const alphaCandidatesInput = z.strictObject({ limit: candidateLimit.optional() });
+export const alphaCandidatesOutput = z.strictObject({
+  schemaVersion: z.literal(1), method: z.literal("pons_native_eth_buy_flow_v1"), chain: z.literal("Robinhood Chain"), quoteUnit: z.literal("ETH"),
+  status: z.enum(["observed", "partial", "unavailable", "stale"]), reason: z.string().nullable(), limit: candidateLimit,
+  criteria: z.strictObject({ windowMs: count, minCountedBuys: count, minNetWei: z.string().regex(/^[1-9]\d*$/),
+    minGrossGrowthBps: count, maxComparisonGapMs: count }),
+  lookbackMs: count, poolsReviewed: count, eligibleCount: count, currentWindow: candidateWindow.nullable(),
+  candidates: z.array(z.strictObject({
+    id: alphaId, contract: address, poolId: hash, identity: alphaIdentity, launchedAt: epoch,
+    signal: z.enum(["accelerating_buy_flow", "new_buy_flow", "early_buy_flow", "net_buying"]), window: candidateWindow,
+    comparison: z.strictObject({ window: candidateWindow, grossWei: z.string().regex(/^\d+$/) }).nullable(),
+    grossWei: z.string().regex(/^\d+$/), buyWei: z.string().regex(/^\d+$/), sellWei: z.string().regex(/^\d+$/),
+    netWei: z.string().regex(/^[1-9]\d*$/), buys: count, sells: count, excluded: count, swaps: z.array(alphaSwap),
+  })).max(maxAlphaCandidateLimit),
 });
 export const alphaTokenInput = z.strictObject({ id: alphaId });
 const curatedMarketId = z.enum(["tendies-robinhood", "pepe-ethereum", "troll-solana"]);

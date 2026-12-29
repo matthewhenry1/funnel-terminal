@@ -8,7 +8,8 @@ import worker from "../src/index.js";
 import { curatedMarkets } from "../src/onchain/curated-markets.js";
 import { decodePumpSwapTrades, pumpSwapVirtualQuote } from "../src/onchain/curated-solana-market.js";
 import { alphaRpc, blockTag, decodeLaunch, ponsV3 } from "../src/onchain/robinhood-launches.js";
-import { decodePoolSwap, summarizePoolActivity, v4Swap } from "../src/onchain/robinhood-activity.js";
+import { activityMethod, activityWindowMs, decodePoolSwap, summarizePoolActivity, v4Swap } from "../src/onchain/robinhood-activity.js";
+import { alphaCandidates } from "../src/onchain/alpha-candidates.js";
 import { marketMaxAge, tokenMarket } from "../src/onchain/robinhood-research.js";
 
 const fixtures = JSON.parse(readFileSync(new URL("./fixtures/robinhood-receipts.json", import.meta.url)));
@@ -72,6 +73,93 @@ function durableState(sqlite) {
     },
   } };
 }
+
+const sampleWei = value => (BigInt(value) * 10n ** 13n).toString();
+
+function signalRow(index, launchedAt, amounts = {}) {
+  const contract = "0x" + index.toString(16).padStart(40, "0");
+  return { token: `4663:${contract}`, contract, poolId: "0x" + index.toString(16).padStart(64, "0"), launchedAt,
+    buys: 2, sells: 1, excluded: 0, buyWei: sampleWei(360), sellWei: sampleWei(60), netWei: sampleWei(300), unrankedReason: null,
+    swaps: [], ...amounts };
+}
+
+function signalWindow(throughAt, throughBlock, rows, overrides = {}) {
+  return { status: "observed", basis: activityMethod, complete: true, reason: null, fromAt: throughAt - activityWindowMs,
+    throughAt, observedAt: throughAt + 500, fromBlock: throughBlock - 100, throughBlock, rpcSource: "Robinhood Chain RPC", rows, ...overrides };
+}
+
+function signalIdentity(row) {
+  return { name: "Example pool", symbol: "EX", observedAt: row.launchedAt, sourceUrl: `https://example.com/${row.contract}` };
+}
+
+test("Alpha qualifies only current, comparable and named pool evidence and caps the prioritized board", () => {
+  const now = Date.now();
+  const latestAt = now - 5_000;
+  const latestBlock = 500;
+  const launchedAt = now - 55 * 60_000;
+  const row = signalRow(1, launchedAt);
+  const early = signalRow(2, latestAt - 60_000);
+  const quiet = signalRow(3, launchedAt, { buys: 0, sells: 0, buyWei: "0", sellWei: "0", netWei: "0", unrankedReason: "fewer_than_two_buys" });
+  const noName = signalRow(4, launchedAt);
+  const ambiguous = signalRow(5, launchedAt, { unrankedReason: "ambiguous_flow" });
+  const dust = signalRow(6, launchedAt, { buyWei: "65", sellWei: "21", netWei: "44" });
+  const latest = signalWindow(latestAt, latestBlock, [row, early, quiet, noName, ambiguous, dust]);
+  const prior = signalWindow(latest.fromAt, latest.fromBlock - 1, [signalRow(1, launchedAt, { buyWei: sampleWei(170), sellWei: sampleWei(30), netWei: sampleWei(140) }), signalRow(3, launchedAt)]);
+  const identity = item => item === noName ? null : signalIdentity(item);
+  const read = windows => alphaCandidates(latest, windows, identity, now);
+
+  const result = read([prior, latest]);
+  assert.equal(result.poolsReviewed, 6);
+  assert.equal(result.eligibleCount, 2);
+  assert.deepEqual(result.candidates.map(item => item.signal), ["accelerating_buy_flow", "early_buy_flow"]);
+  assert.equal(result.candidates[0].comparison.grossWei, sampleWei(200));
+  assert.equal(result.candidates[0].grossWei, sampleWei(420));
+  assert.equal(read([latest, { ...prior, throughBlock: latest.fromBlock }]).candidates[1].comparison, null);
+  assert.equal(read([latest, { ...prior, fromAt: prior.fromAt + 1000 }]).candidates[1].comparison, null);
+  assert.equal(read([latest, { ...prior, rows: [signalRow(1, launchedAt, {
+    buys: 0, sells: 0, buyWei: "0", sellWei: "0", netWei: "0", unrankedReason: "fewer_than_two_buys",
+  })] }]).candidates[0].signal, "new_buy_flow");
+  assert.equal(alphaCandidates({ ...latest, complete: false }, [prior, latest], identity, now).status, "partial");
+  assert.deepEqual(alphaCandidates({ ...latest, status: "stale" }, [prior, latest], identity, now).candidates, []);
+
+  const many = signalWindow(latestAt, latestBlock, Array.from({ length: 21 }, (_, index) => signalRow(index + 10, launchedAt)));
+  assert.equal(alphaCandidates(many, [many], signalIdentity, now).candidates.length, 15);
+  const bounded = alphaCandidates(many, [many], signalIdentity, now, 2);
+  assert.equal(bounded.eligibleCount, 21);
+  assert.deepEqual(bounded.candidates.map(item => item.id), [signalRow(10, launchedAt).token, signalRow(11, launchedAt).token]);
+});
+
+test("Alpha candidates expose the same retained evidence through HTTP and MCP without RPC reads", async t => {
+  const now = at + 10 * 60_000;
+  t.mock.method(Date, "now", () => now);
+  t.mock.method(globalThis, "fetch", () => { throw new Error("A stored candidate read must not request upstream data"); });
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  const collector = new AlphaCollector(durableState(db));
+  const launch = decodeLaunch(log, { number: launchBlock, hash: log.blockHash, at }, receiptLogs);
+  const pool = signalRow(1, at, { token: launch.id, contract: launch.contract, poolId: launch.pool.id });
+  const window = signalWindow(now - 1500, launchBlock + 50, [pool]);
+  collector.save({ head: { number: window.throughBlock, at: window.throughAt }, reason: null });
+  db.prepare("INSERT INTO alpha_launches VALUES (?, ?, ?, ?, ?, NULL)").run(1, launchBlock, at, "{}", JSON.stringify(launch));
+  db.prepare("INSERT INTO alpha_token_metadata VALUES (?, ?, ?, ?, ?)").run(launch.id, launch.evidenceId, launchBlock, at, JSON.stringify(signalIdentity(pool)));
+  db.prepare("INSERT INTO alpha_activity_windows VALUES (?, ?, ?)").run(window.observedAt, window.throughBlock, JSON.stringify(window));
+  const origin = "https://terminal.example";
+  const env = { ALPHA_COLLECTOR: { getByName: () => ({ fetch: (input, options) => collector.fetch(new Request(input, options)) }) } };
+  const read = query => worker.fetch(new Request(origin + "/api/alpha/candidates" + query), env);
+  const browser = await (await read("?limit=2")).json();
+  assert.equal(browser.limit, 2);
+  assert.equal(browser.candidates[0].id, launch.id);
+  assert.equal(browser.candidates[0].signal, "early_buy_flow");
+  assert.equal((await read("?limit=31")).status, 400);
+  const client = new Client({ name: "alpha-candidates-test", version: "1.0.0" });
+  await client.connect(new StreamableHTTPClientTransport(new URL(origin + "/mcp"), {
+    fetch: (input, init) => worker.fetch(new Request(input, init), env),
+  }));
+  t.after(() => client.close());
+  const result = await client.callTool({ name: "get_alpha_candidates", arguments: { limit: 2 } });
+  assert.equal(result.isError, undefined, JSON.stringify(result.content));
+  assert.deepEqual(result.structuredContent, browser);
+});
 
 test("covered pools share finalized snapshots through HTTP and MCP across RPC failover and outage", async t => {
   const db = new DatabaseSync(":memory:");

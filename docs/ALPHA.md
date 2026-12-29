@@ -1,12 +1,15 @@
-# Alpha discovery across networks
+# Alpha signals and evidence
 
-Alpha is a research canvas. Help someone spot an unusual change, learn what a token represents, and inspect the evidence before making a judgment. A useful observation can warrant research even when it lacks enough history to rank. Start with zero incremental data cost and measure where the public chain data stops being sufficient.
+Alpha gives people and agents a short list of tokens that warrant investigation now. Each entry needs a concrete observation, a timestamp, and a link to the evidence. Open the token dossier to research the contract, market, and trading history. Use public chain data with zero API-service spend.
 
-## Discovery table
+## Candidate board
 
-Covered pools is the default cross-network table. Filter by network, token name, ticker, address or presence of sampled swaps. Sort by token, network, venue or finalized observation time. Open a pool detail from its row and preserve the filters and sort on return. New lists launches. Pool activity compares Robinhood Chain launch pools within the covered window.
+- Keep the result small enough to review. Fifteen is an initial display budget. Qualifying evidence determines how many tokens appear. Use chain-qualified token IDs to keep one entry per token.
+- Establish a baseline using finalized pool observations with receipt evidence. Define each signal with its coverage, size and time window. Compare trending activity against an earlier comparable window for the same pool. A zero baseline can support a first-activity signal. An unavailable baseline leaves acceleration unknown.
+- Separate unusual buying, unusual selling and first observed activity. Look for underfollowed tokens through measurable proxies such as early activity or low observed participation. Label the proxy and its limits. Pool volume and swap counts establish activity. Market attention and beneficial wallet identity require separate evidence.
+- Serve the same candidate records in the browser and MCP, including why each qualified, evidence links, freshness and coverage. Show an explicit quiet state when none qualify. Use the dossier for contract lookup and deeper research.
 
-The cross-chain design preview uses independent simulated figures and familiar markets, including PEPE on Ethereum and TROLL on Solana. Filter by network, search and minimum liquidity. Choose the 5m, 1h, 6h or 24h window for change, swaps and volume. Price, liquidity, market cap and FDV have separate columns and timestamped live inputs when available. The preview stays clearly labeled and separate from live evidence and rankings. On small screens keep token, network, change and volume easy to scan and expose other observations in detail. [DEX Screener market table](https://dexscreener.com/) · [PEPE on Ethereum](https://dexscreener.com/ethereum/0x6982508145454ce325ddbe47a25d4ec3d2311933) · [TROLL on Solana](https://dexscreener.com/solana/4w2cysotX6czaUGmmWg13hDpY4QEMG2CzeKYEQyK9Ama)
+The pilot uses a named pool's latest complete 25-minute window within the last hour. It requires two counted buys and at least 0.001 ETH in net flow. Acceleration requires at least 50% more gross flow than a comparable, non-overlapping window for the same pool that ended within three minutes of the current window's start. These are initial thresholds. Before expanding the board, measure how many candidates qualify, how often the signals lead to useful outcomes, and whether another candidate adds enough evidence to review. Increase collection scope and display capacity independently.
 
 ## Network rollout
 
@@ -18,17 +21,17 @@ The cross-chain design preview uses independent simulated figures and familiar m
 | Base and Arbitrum | Extend the EVM collector for a verified venue on each network. Check deployment addresses and fee and finality assumptions independently. |
 | BNB Chain and other networks | Expand based on covered relevant markets, reliable collection and comparable data within the budget. |
 
-Start with curated pools and public RPC. Add an adapter only after measuring lag, bounded backfill, identifiable gaps, request budgets and availability in the browser and MCP. Make the live network selector reflect verified coverage. Keep provider-specific collection out of table rendering. [Uniswap protocol docs](https://developers.uniswap.org/docs/protocols/v4/overview) · [Solana public RPC](https://solana.com/developers/docs/references/clusters)
+Start candidate selection with the Robinhood Chain launch collector. Use curated pools as research evidence. Add an adapter only after measuring lag, bounded backfill, identifiable gaps, request budgets and availability in the browser and MCP. Keep provider-specific collection out of table rendering. [Uniswap protocol docs](https://developers.uniswap.org/docs/protocols/v4/overview) · [Solana public RPC](https://solana.com/developers/docs/references/clusters)
 
 Use network namespace, network ID and contract or mint as the token identity. A pool adds its canonical venue-specific address and quote asset. Match tickers for search only. Keep EVM address normalization and case-sensitive mint identity separate. Persist raw series in their native quote assets. Sort aggregated volume, depth and valuation across networks only with compatible coverage and timestamped conversion. Keep partial metrics visible with their denominators and withhold cross-network ranks when inputs are incomparable.
 
 ## Evidence presentation
 
-- Lead discovery with token name, symbol, age, supported pool, price and recent activity where observed. Use the chain-qualified contract as authoritative identity. Tokens with the same symbol remain separate. The default directory requires a name or ticker. Contract lookup still exposes address-only records.
+- Lead with the signal and the token name, symbol and pool. Show observed price and activity inside the dossier. Use the chain-qualified contract as authoritative identity. Tokens with the same symbol remain separate. Contract lookup exposes address-only records in research.
 - Use the token detail as a dossier. Show an observation chart, a concise view of trading activity, market and coverage context, and a way to inspect the underlying receipts. Add descriptions or project links when there is an attributable source with suitable reuse rights. Mark creator statements as claims and keep external strings inert.
 - Report capitalization as price × verified circulating supply. With only total supply, report price × total supply as a fully diluted estimate. Keep each price, supply, quote currency and timestamp independently attributable. Amounts derived from different quote assets are incomparable without a time-aligned reference.
 - Show verified per-pool observations and, when collected, separate buy and sell quotes at a named size. A v4 pool manager's aggregate holdings cannot establish one pool's reserves or an executable exit. Flag unknown depth and unsupported markets.
-- Use New for verifiable launches and Activity for observed pool flow. Add Trending when comparable trailing windows are complete. Add Accumulating and Wallets when economic attribution and historical outcomes support the research rules below.
+- Use verifiable launches and observed pool flow as inputs. Add buyer accumulation when economic attribution and historical outcomes support the research rules below.
 
 ## Coverage and evidence
 
@@ -44,7 +47,7 @@ Use bounded, scheduled public Robinhood RPC requests with a fallback only after 
 
 The activity baseline covers a bounded set of eligible native ETH pools. Pool-side flow is the signed ETH-side swap delta, with explicit excluded flows and coverage bounds. A short sample can still be useful if labeled partial. A receipt verifies the swap, while a routed account or transaction sender can differ from the economic beneficiary. Measure window completeness and head lag independently. The next collection step is bounded incremental scans per pool with replayable raw evidence, including verified no-trade ranges.
 
-Use DEX Screener as a discovery UX reference. Pons documents project fields in its creator form, while its public launch API covers only a subset of launches and metadata. [Pons launch API](https://docs.ponsfamily.com/launch-api/reference)
+Pons documents project fields in its creator form. Its public launch API covers a subset of launches and metadata. [Pons launch API](https://docs.ponsfamily.com/launch-api/reference)
 
 ## Wallet attribution and evaluation
 

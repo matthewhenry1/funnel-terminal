@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import type { ReactNode } from "react";
 import type { z } from "zod";
 import type { alphaToken } from "../mcp/contracts.js";
 import { HistoryPlot } from "./HistoryPlot.js";
@@ -55,7 +56,7 @@ const flowReasons: Record<string, string> = {
 };
 
 function FlowSummary({ flow }: { flow: Token["flow"] }) {
-  if (!flow) return <p className="alpha-muted">No retained activity window for this pool.</p>;
+  if (!flow) return <p className="alpha-muted">There is no observation for this pool in the latest activity snapshot.</p>;
   const buy = Number(flow.buyWei);
   const sell = Number(flow.sellWei);
   const share = buy + sell ? 100 * buy / (buy + sell) : null;
@@ -73,7 +74,7 @@ function FlowSummary({ flow }: { flow: Token["flow"] }) {
 
 function AlphaPrice({ market }: { market: NonNullable<Token["market"]> }) {
   const observed = market.series.filter(point => point.kind === "swap_mark");
-  const scale = (market.latest?.value ?? 1) < 0.00001 ? 1e9 : 1;
+  const scale = (market.latest?.value ?? market.opening?.value ?? 1) < 0.00001 ? 1e9 : 1;
   const unit = scale === 1e9 ? " nETH" : " ETH";
   const uniqueTimes = new Map(observed.map(point => [point.at, { at: point.at, value: point.value * scale }]));
   const points = [...uniqueTimes.values()];
@@ -99,8 +100,8 @@ function AlphaPrice({ market }: { market: NonNullable<Token["market"]> }) {
   </section>;
 }
 
-export function AlphaResearchDetail({ token, selected, pending, error }: {
-  token: Token | null; selected?: Selected; pending: boolean; error: boolean;
+export function AlphaResearchDetail({ token, selected, pending, error, evidence }: {
+  token: Token | null; selected?: Selected; pending: boolean; error: boolean; evidence?: ReactNode;
 }) {
   const launch = token?.launch;
   const identity = token?.metadata ?? selected?.identity;
@@ -109,6 +110,8 @@ export function AlphaResearchDetail({ token, selected, pending, error }: {
   const network = token?.chain ?? selected?.network;
   const fdv = token?.market?.estimatedFdv;
   const coverage = token?.coverage;
+  const flow = token?.flow;
+  const countedSwaps = flow && hasPoolFlow(flow) ? flow.buys + flow.sells : null;
   return <article className="alpha-sheet" aria-labelledby="alpha-token-title">
     <header className="alpha-sheet-header">
       {contract && <TokenGlyph identity={identity} contract={contract}/>}
@@ -118,20 +121,21 @@ export function AlphaResearchDetail({ token, selected, pending, error }: {
       </div>
       {launch && <a className="alpha-explorer-link" href={launch.sourceUrl} target="_blank" rel="noreferrer">Launch receipt ↗</a>}
     </header>
-    {error && <p className="alpha-empty" role="status">Couldn’t refresh token research.</p>}
+    {evidence}
+    {error && <p className="alpha-empty" role="status">Couldn’t refresh token research.{token ? " Showing retained evidence." : ""}</p>}
     {!error && pending && <p className="alpha-empty" role="status">Loading token evidence…</p>}
     {!error && token && !launch && <p className="alpha-empty" role="status">
       {token.reason === "token_not_in_retained_catalog" ? "This token is outside the retained launch catalog." : "Token research is unavailable."}</p>}
     {token && launch && <>
-      <dl className="alpha-statline">
-        <div><dt>Net pool flow</dt><dd><FlowValue flow={token.flow}/></dd></div>
+      <dl className="alpha-statline" data-signal={evidence ? "true" : undefined}>
+        {!evidence && <div><dt>Latest net flow</dt><dd><FlowValue flow={token.flow}/></dd></div>}
         <div><dt>Estimated FDV</dt><dd>{fdv ? compact.format(fdv.value) + " ETH" : "—"}</dd></div>
-        <div><dt>Market cap</dt><dd title="Circulating supply unverified">—</dd></div>
-        <div><dt>Launch</dt><dd><time dateTime={new Date(launch.launchedAt).toISOString()}>{stamp.format(launch.launchedAt)}</time></dd></div>
+        {!evidence && <div><dt>Latest counted swaps</dt><dd>{countedSwaps ?? "—"}</dd></div>}
+        <div><dt>Launch age</dt><dd><time dateTime={new Date(launch.launchedAt).toISOString()} title={stamp.format(launch.launchedAt)}>{age(launch.launchedAt, Date.now())} ago</time></dd></div>
       </dl>
       {token.market && <AlphaPrice market={token.market}/>}
       <section className="alpha-sheet-section" aria-label="Pool flow and receipts">
-        <div className="alpha-section-head"><h3>Pool flow</h3><span>ETH-side swap deltas</span></div>
+        <div className="alpha-section-head"><h3>Latest retained pool flow</h3><span>ETH-side swap deltas</span></div>
         <FlowSummary flow={token.flow}/>
         {token.swaps.length > 0 && <>
           <h4>Recent retained receipts</h4>

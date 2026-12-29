@@ -3,6 +3,7 @@ import { alphaRpc, blockRequest, blockTag, decodeLaunch, parseBlock, ponsV3, qua
 import { collectPoolActivity, emptyPoolActivity, nativeEth, summarizePoolActivity } from "../onchain/robinhood-activity.js";
 import { collectTokenMetadata, emptyAlphaToken, launchContext, metadataMaxAge, tokenMarket } from "../onchain/robinhood-research.js";
 import { collectCuratedMarket, curatedMarketDirectory, curatedMarkets, emptyCuratedMarket, marketMaxFinalityLagMs } from "../onchain/curated-markets.js";
+import { alphaCandidateHistoryMs, alphaCandidates, defaultAlphaCandidateLimit } from "../onchain/alpha-candidates.js";
 
 const maxWindow = 2000;
 const maxLogs = 80;
@@ -377,6 +378,20 @@ export class AlphaCollector {
       rows: rows.map(item => ({ ...item, rank: null, unrankedReason: "stale_window" })) };
   }
 
+  candidates({ limit = defaultAlphaCandidateLimit } = {}) {
+    const now = Date.now();
+    const current = this.activity();
+    const retained = current.status === "observed" && current.complete ? this.rows(
+      "SELECT payload FROM alpha_activity_windows WHERE observed_at >= ? ORDER BY observed_at DESC LIMIT 64",
+      now - alphaCandidateHistoryMs,
+    ).map(row => JSON.parse(row.payload)) : [];
+    return alphaCandidates(current, retained, item => {
+      const match = this.rows(`SELECT payload FROM alpha_launches WHERE orphaned_cursor IS NULL
+        AND json_extract(payload, '$.id') = ? AND json_extract(payload, '$.pool.id') = ? ORDER BY cursor DESC LIMIT 1`, item.token, item.poolId)[0];
+      return match ? this.identity(item.token, JSON.parse(match.payload).evidenceId) : null;
+    }, now, limit);
+  }
+
   launchCoverage(status) {
     return { protocols: [ponsV3.version], fromBlock: status.fromBlock, throughBlock: status.head?.number ?? null,
       fromAt: status.fromAt === null ? null : Math.max(status.fromAt, Date.now() - retention), throughAt: status.head?.at ?? null,
@@ -479,6 +494,7 @@ export class AlphaCollector {
     if (pathname === "/launches") return Response.json(this.launches(await request.json()));
     if (pathname === "/events") return Response.json(this.events(await request.json()));
     if (pathname === "/activity") return Response.json(this.activity());
+    if (pathname === "/candidates") return Response.json(this.candidates(await request.json()));
     if (pathname === "/token") return Response.json(this.token(await request.json()));
     return new Response(null, { status: 404 });
   }

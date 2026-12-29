@@ -13,7 +13,8 @@ The client calls Terminal. Provider adapters run in the Worker collectors, which
 | Movers | Ranked only within the same comparison basis, unit, start and end timestamps |
 | News | Markets by default. Request World or Tech separately. Supported company queries include SEC 8-K and 8-K/A filings and optional Fiscal.ai and Benzinga headlines through the configured Alpaca News feed. Date-only releases carry `publishedOn` and keep `publishedAt` empty |
 | Robinhood Chain activity | Tendies pool quote, estimated pool value and rolling 24-hour volume, a history link, and explicit coverage gaps |
-| Robinhood Chain launches | Explicit coverage gap until launch events are ingested |
+| Robinhood Chain launches | Retained Pons v3 launch receipts, pool mappings and replay cursors |
+| Alpha candidates | Shortlist derived from covered Robinhood Chain pool activity, with a qualifying signal and receipt evidence for each token |
 | Covered Alpha pools | Finalized identities, native pool marks and bounded swap samples for selected Ethereum, Solana and Robinhood Chain pools |
 
 The Tendies snapshot uses the on-chain Uniswap adapter in MCP. Pool value estimates value both token balances in USD. Volume sums the absolute WETH amount once per swap over 24 hours and converts the total at the snapshot's ETH/USD reference. The comparison field states whether the price change uses USD estimates or the TENDIES/WETH pair. Approved news records preserve publisher attribution and applicable license details. Both interfaces use the same stable instrument identifiers. Watchlist order is local to the browser. Pass `trackedIds` to query a different list.
@@ -40,6 +41,8 @@ One scheduled Worker invocation polls SEC submissions for the nine tracked issue
 The pilot uses [SEC EDGAR submissions](https://www.sec.gov/search-filings/edgar-application-programming-interfaces), [Cloudflare Cron Triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/) and [SQLite-backed Durable Objects](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/).
 
 ## Alpha launch pilot
+
+Call `get_alpha_candidates` or `GET /api/alpha/candidates` for the same board shown in Alpha. The optional `limit` defaults to 15 and accepts 1–30. The response includes the method version, pools reviewed, qualifying count, latest window and coverage status. Each candidate carries its signal basis, comparison window when available, native ETH amounts and swap receipt references. Coverage is limited to observed launch pools. Reads use retained snapshots and make no RPC calls. [Candidate criteria](ALPHA.md#candidate-board)
 
 `get_token_launches` accepts an optional `limit` up to 100, launch-time bounds `since` and `until` in Unix milliseconds, and the opaque `page` from `nextPage`. Time bounds refer to the launch block's timestamp. The old no-argument call still works. The returned catalog is partial because the collector scans the current Pons v3 factory only. It provides the finalized block and transaction, launch submitter, token and quote addresses, and the v4 pool and hook when verified against the launch receipt. Ethereum's native currency sentinel is the all-zero quote address. A launch submitter does not establish creator or fee-recipient identity.
 
