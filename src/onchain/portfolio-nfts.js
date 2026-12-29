@@ -4,8 +4,10 @@ import { alphaRpc, blockRequest, parseBlock } from "./robinhood-launches.js";
 
 const ethereum = accountNetworks["eip155:1"];
 const explorer = ethereum.explorer;
-const nftRpcUrl = "https://ethereum-rpc.publicnode.com";
-const ownershipSource = "PublicNode Ethereum RPC";
+const ethereumProviders = [
+  { endpoint: "https://ethereum-rpc.publicnode.com", source: "PublicNode Ethereum RPC", batchSize: 10 },
+  { endpoint: "https://eth.drpc.org/", source: "dRPC Ethereum RPC", batchSize: 3 },
+];
 const indexSource = "https://routescan.io/";
 const indexOrigin = "https://api.routescan.io";
 const pageSize = 30;
@@ -181,22 +183,40 @@ async function collectionPreviews(fetcher, rpc, call, items) {
   }
 }
 
+async function readOwnershipAnchor(now, fetcher, injectedRpc) {
+  const providers = injectedRpc ? ethereumProviders.slice(0, 1) : ethereumProviders;
+  for (const { endpoint, source, batchSize } of providers) {
+    const rpc = injectedRpc ?? (async requests => {
+      const results = [];
+      for (let offset = 0; offset < requests.length; offset += batchSize) {
+        results.push(...await alphaRpc(requests.slice(offset, offset + batchSize), fetcher, endpoint));
+      }
+      return results;
+    });
+    try {
+      const [chain, value] = await rpc([{ method: "eth_chainId", params: [] }, blockRequest("finalized")]);
+      const anchor = parseBlock(value);
+      if (chain === "0x1" && anchor.at <= now() + 60_000) return { anchor, source, rpc };
+    } catch {
+      // Retry once with an independent Ethereum provider before publishing a coverage gap.
+    }
+  }
+  return null;
+}
+
 export async function queryNftHoldings(account, network, page = {}, {
-  now = Date.now, nftFetch = fetch, nftRpc = requests => alphaRpc(requests, fetch, nftRpcUrl),
+  now = Date.now, nftFetch = fetch, nftRpcFetch = fetch, nftRpc,
 } = {}) {
   const scope = { account, network, chain: "eip155:1", indexSource, retrievedAt: now(), observation: null };
   if (network !== "ethereum") return { ...scope, status: "unsupported", items: [], pages: [] };
   const requestedStandards = page.standard ? [page.standard] : standards;
-  const [anchorResult, ...indexResults] = await Promise.allSettled([
-    nftRpc([{ method: "eth_chainId", params: [] }, blockRequest("finalized")]).then(([chain, value]) => {
-      const anchor = parseBlock(value);
-      if (chain !== "0x1" || anchor.at > now() + 60_000) throw new Error("unverified_anchor");
-      return anchor;
-    }),
-    ...requestedStandards.map(standard => indexedPage(nftFetch, account, standard, page.cursor)),
+  const [ownership, indexResults] = await Promise.all([
+    readOwnershipAnchor(now, nftRpcFetch, nftRpc),
+    Promise.allSettled(requestedStandards.map(standard => indexedPage(nftFetch, account, standard, page.cursor))),
   ]);
-  if (anchorResult.status === "rejected") return { ...scope, status: "unavailable", items: [], pages: [] };
-  const anchor = anchorResult.value;
+  if (!ownership) return { ...scope, status: "unavailable", items: [],
+    pages: requestedStandards.map(standard => ({ standard, status: "unavailable", cursor: null, reason: "chain_verification_unavailable" })) };
+  const { anchor, source, rpc } = ownership;
   const pinned = { blockHash: anchor.hash, requireCanonical: true };
   const call = (to, data) => ({ method: "eth_call", params: [{ to, data }, pinned], allowFailure: true });
   const results = await Promise.all(requestedStandards.map(async (standard, index) => {
@@ -205,21 +225,21 @@ export async function queryNftHoldings(account, network, page = {}, {
       reason: indexed.reason?.message === "rate_limited" ? "rate_limited" : "index_unavailable" };
     try {
       const { candidates, cursor } = indexed.value;
-      const { items, incomplete } = await verifiedPage(nftRpc, account, candidates, call, standard);
+      const { items, incomplete } = await verifiedPage(rpc, account, candidates, call, standard);
       return { standard, items, cursor, reason: incomplete ? "chain_verification_partial" : null, status: incomplete ? "partial" : "observed" };
     } catch {
       return { standard, status: "unavailable", reason: "chain_verification_unavailable", cursor: null, items: [] };
     }
   }));
   const owned = results.flatMap(pageResult => pageResult.items);
-  const previews = await collectionPreviews(nftFetch, nftRpc, call, owned);
+  const previews = await collectionPreviews(nftFetch, rpc, call, owned);
   const items = owned.map(item => ({ ...item, preview: previews.get(`${item.standard}:${item.contract}:${item.tokenId}`) ?? null }));
   const observed = results.filter(result => result.status === "observed").length;
   const available = results.some(result => result.status !== "unavailable");
   return {
     ...scope, retrievedAt: now(), items,
     status: !available ? "unavailable" : observed === results.length ? "observed" : "partial",
-    observation: available ? { position: anchor.number, observedAt: anchor.at, source: ownershipSource,
+    observation: available ? { position: anchor.number, observedAt: anchor.at, source,
       sourceUrl: `${explorer}/block/${anchor.number}` } : null,
     pages: results.map(({ standard, status, cursor, reason }) => ({ standard, status, cursor, reason })),
   };

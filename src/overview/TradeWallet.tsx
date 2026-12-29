@@ -131,7 +131,10 @@ export function TradeWallet() {
   const [now, setNow] = useState(Date.now);
   const generation = useRef(0);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
-  const route = config?.routes.find(item => item.id === routeId) ?? config?.routes.find(item => !item.testnet) ?? config?.routes[0];
+  const amountField = useRef<HTMLInputElement>(null);
+  const focusAfterRecovery = useRef(false);
+  const defaultRoute = config?.routes.find(item => !item.testnet) ?? config?.routes[0];
+  const route = routeId ? config?.routes.find(item => item.id === routeId) : defaultRoute;
   const reverse = route && config?.routes.find(candidate => candidate.id !== route.id && candidate.chain === route.chain &&
     sameAsset(candidate.input, route.output) && sameAsset(candidate.output, route.input));
   const network = networkFor(route?.chain);
@@ -172,6 +175,12 @@ export function TradeWallet() {
   useLayoutEffect(() => {
     if ((quote || prepared) && document.activeElement === document.body) reviewHeading.current?.focus();
   }, [quote, prepared]);
+
+  useLayoutEffect(() => {
+    if (!focusAfterRecovery.current || !route) return;
+    focusAfterRecovery.current = false;
+    amountField.current?.focus();
+  }, [route]);
 
   const wallet = currentConnection?.wallet;
   const walletRevision = currentConnection?.revision;
@@ -312,7 +321,13 @@ export function TradeWallet() {
       </header>}
       {configError ? <p className="trade-empty" role="status">Trade routes unavailable. <button className="trade-glass-control" type="button" onClick={() => {
         setConfigError(false); setLoadAttempt(attempt => attempt + 1);
-      }}>Retry</button></p> : !route && <p className="trade-empty" role="status">{config ? "No swap routes are configured." : "Loading trade routes…"}</p>}
+      }}>Retry</button></p> : !route && defaultRoute ? <div className="trade-unavailable trade-surface">
+        <h2>This swap route is unavailable.</h2>
+        <button className="trade-action trade-primary" type="button" onClick={() => {
+          focusAfterRecovery.current = true;
+          selectRoute(defaultRoute.id);
+        }}>Open {defaultRoute.input.symbol} → {defaultRoute.output.symbol}{defaultRoute.testnet && " test swap"}</button>
+      </div> : !route && <p className="trade-empty" role="status">{config ? "No swap routes are configured." : "Loading trade routes…"}</p>}
       {route && config && <form onSubmit={event => { event.preventDefault(); if (!quote || expired) void requestQuote(); }}>
         <div className="trade-amounts">
           <div className="trade-amount-panel trade-sell">
@@ -323,7 +338,7 @@ export function TradeWallet() {
               </span>}
             </div>
             <div className="trade-input">
-              <input id="trade-swap-amount" inputMode="decimal" autoComplete="off" value={amount} placeholder="0"
+              <input ref={amountField} id="trade-swap-amount" inputMode="decimal" autoComplete="off" value={amount} placeholder="0"
                 aria-describedby={exceedsMaximum ? "trade-limit-error" : maximum ? "trade-onchain-cap" : undefined}
                 aria-invalid={exceedsMaximum} disabled={Boolean(busy)}
                 onChange={event => { setAmount(event.currentTarget.value); setNotice(null); invalidate(); }}/>

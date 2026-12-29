@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { z } from "zod";
 import type { curatedMarketSchema, poolTapeSchema } from "../mcp/contracts.js";
 import { stamp } from "./AlphaActivity.js";
+import { AlphaPriceHistory } from "./AlphaPriceHistory.js";
 import { TokenArtwork } from "./TokenArtwork.js";
 
 export type CuratedMarket = z.infer<typeof curatedMarketSchema>;
@@ -37,8 +38,6 @@ export function CuratedMarketDetail({ market, tape, reference, dark, paused, del
   const swapRoute = market.id === "neet-solana" || market.id === "fartcoin-solana" ? "solana-" + symbol.toLowerCase() + "-sol" : null;
   const observations = tape?.swaps ?? [];
   const chartNetwork = solana ? "solana" : market.chain === "eip155:1" ? "eth" : "robinhood";
-  const chartUrl = `https://www.geckoterminal.com/${chartNetwork}/pools/${market.pool}`;
-  const chartFrame = chartUrl + "?embed=1&info=0&swaps=1&chart_type=price&resolution=15m&light_chart=" + (dark ? "0" : "1");
   const usd = reference && price && market.state === "observed" &&
     Math.abs(price.at - reference.observedAt) <= maximumReferenceAge ? reference : undefined;
   const balanceLabel = market.balanceBasis === "pool_vaults" ? "vault" : market.balanceBasis === "pool_balances" ? "balance" : "reserve";
@@ -88,12 +87,7 @@ export function CuratedMarketDetail({ market, tape, reference, dark, paused, del
             <span>Quote {balanceLabel}</span><strong>{amount(market.quoteRaw, quoteDecimals, quoteUnit)}</strong>
           </div>}
         </header>
-        <div className="alpha-history-head">
-          <h3>Price history</h3>
-          <a href={chartUrl} target="_blank" rel="noreferrer">GeckoTerminal ↗</a>
-        </div>
-        <iframe className="alpha-history-frame" title={symbol + " live chart and transactions from GeckoTerminal"}
-          src={chartFrame} referrerPolicy="no-referrer" allowFullScreen/>
+        <AlphaPriceHistory network={chartNetwork} pool={market.pool} symbol={symbol} dark={dark}/>
       </section>
       <section className="alpha-sheet-section alpha-pool-trades" aria-label="Finalized transactions">
         <div className="alpha-section-head">

@@ -181,3 +181,38 @@ test("NFT holdings verify indexed Ethereum ownership by token standard and isola
   assert.equal((await unsupported.json()).status, "unsupported");
   assert.equal((await handlePortfolio(new Request(base + "&standard=erc721&cursor=https://x.invalid"), { nftFetch, nftRpc, now })).status, 400);
 });
+
+test("NFT holdings fall back to an independent canonical Ethereum provider", async () => {
+  const { handlePortfolio } = await import("../src/onchain/portfolio.js");
+  const hash = "0x" + "aa".repeat(32);
+  const anchor = { number: "0x1a", hash, parentHash: "0x" + "ab".repeat(32), timestamp: "0x" + (now() / 1000 - 600).toString(16) };
+  const contract = "0x" + "10".repeat(20);
+  const nftFetch = async input => Response.json({ items: new URL(input).pathname.endsWith("erc721-holdings") ?
+    Array.from({ length: 4 }, (_, index) => ({ chainId: "1", tokenAddress: contract, tokenId: `${index + 1}` })) : [], link: {} });
+  const providers = [];
+  const nftRpcFetch = async (input, options) => {
+    const host = new URL(input).hostname;
+    const requests = JSON.parse(options.body);
+    providers.push([host, requests.length]);
+    if (host === "ethereum-rpc.publicnode.com") return new Response(null, { status: 503 });
+    assert.equal(host, "eth.drpc.org");
+    assert.ok(requests.length <= 3);
+    return Response.json(requests.map(({ id, method, params }) => {
+      if (method === "eth_chainId") return { id, result: "0x1" };
+      if (method === "eth_getBlockByNumber") return { id, result: anchor };
+      assert.deepEqual(params[1], { blockHash: hash, requireCanonical: true });
+      if (params[0].data.startsWith("0xc87b56dd")) return { id, error: { code: 3 } };
+      assert.ok(params[0].data.startsWith("0x6352211e"));
+      return { id, result: "0x" + evmAccount.slice(2).padStart(64, "0") };
+    }));
+  };
+  const request = new Request(`https://terminal.example/api/portfolio?network=ethereum&account=${evmAccount}&scope=nfts`);
+  const response = await handlePortfolio(request, { nftFetch, nftRpcFetch, now });
+  const snapshot = await response.json();
+  assert.deepEqual(providers, [["ethereum-rpc.publicnode.com", 2], ["eth.drpc.org", 2],
+    ["eth.drpc.org", 3], ["eth.drpc.org", 1], ["eth.drpc.org", 1]]);
+  assert.equal(snapshot.status, "observed");
+  assert.equal(snapshot.observation.source, "dRPC Ethereum RPC");
+  assert.equal(snapshot.observation.position, 26);
+  assert.deepEqual(snapshot.items.map(item => item.tokenId), ["1", "2", "3", "4"]);
+});

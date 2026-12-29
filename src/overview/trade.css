@@ -384,6 +384,9 @@
 .trade-workspace .trade-action.trade-glass-control { min-height: 36px; }
 .trade-empty { padding: 12px var(--trade-gutter); color: var(--muted); }
 .trade-empty button { margin-inline-start: 6px; }
+.trade-unavailable { padding: var(--trade-gutter); }
+.trade-unavailable h2 { margin: 0 0 12px; font-size: 16px; font-weight: 620; }
+.trade-unavailable .trade-action { margin: 0; }
 .trade-onchain .trade-wallet-panel { display: grid; gap: 8px; padding: 12px var(--trade-gutter); min-width: 0; }
 .trade-wallet-panel code, .trade-onchain .trade-facts code { overflow-wrap: anywhere; }
 .trade-wallet-panel a { color: var(--accent); justify-self: start; }

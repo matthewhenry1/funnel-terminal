@@ -136,6 +136,12 @@ const screenColumns = [
   ["price", "Price"], ["day", "24h"], ["week", "7d"], ["volume", "24h volume"], ["fdv", "Est. FDV"],
 ] as const;
 type ScreenColumn = (typeof screenColumns)[number][0];
+const compactSorts = [
+  ["", "Default order"], ["price", "Highest price"], ["day", "24h gainers"], ["day:asc", "24h losers"],
+  ["week", "7d gainers"], ["week:asc", "7d losers"], ["volume", "Highest 24h volume"], ["fdv", "Highest estimated FDV"],
+] as const;
+type CompactSort = (typeof compactSorts)[number][0];
+
 
 function PoolTable({ markets, selected, inspect, references, navigation }: {
   markets: CuratedMarket[]; selected: string | null;
@@ -147,6 +153,7 @@ function PoolTable({ markets, selected, inspect, references, navigation }: {
   const [minVolume, setMinVolume] = useState("");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [sorting, setSorting] = useState<{ key: ScreenColumn; ascending: boolean } | null>(null);
+  const sortValue = sorting ? sorting.key + (sorting.ascending ? ":asc" : "") : "";
   if (!markets.length) return null;
   const search = searchText.trim().toLowerCase();
   const allNetworks = [...new Set(markets.map(market => market.network))];
@@ -206,6 +213,17 @@ function PoolTable({ markets, selected, inspect, references, navigation }: {
         <option value="1000">$1K+</option>
         <option value="10000">$10K+</option>
       </select>
+      <select className="glass-control alpha-compact-sort" aria-label="Sort pools" value={sortValue}
+        onChange={event => {
+          const value = event.currentTarget.value as CompactSort;
+          if (!value) return setSorting(null);
+          const [key, direction] = value.split(":") as [ScreenColumn, string?];
+          setSorting({ key, ascending: direction === "asc" });
+        }}>
+        {compactSorts.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        {sortValue && !compactSorts.some(([value]) => value === sortValue) &&
+          <option value={sortValue}>Lowest {screenColumns.find(([key]) => key === sorting?.key)?.[1]}</option>}
+      </select>
       </div>
     </div>
     <table className="alpha-pools">
@@ -228,11 +246,21 @@ function PoolTable({ markets, selected, inspect, references, navigation }: {
           <span className="alpha-covered-identity"><strong>{market.symbol} / {market.quoteUnit}</strong>
             <small>{market.network} · {market.venue}</small></span>
         </a></th>
-        <td data-col="price" title={market.anchor ? stamp.format(market.anchor.at) : undefined}>
+        <td data-col="price" data-preview={sorting?.key} title={market.anchor ? stamp.format(market.anchor.at) : undefined}>
           <strong>{values.price !== null ? screenerUsd.format(values.price) :
             market.price ? marketPrice(market.price.value, market.quoteUnit) : "—"}</strong>
-          {market.state === "stale" ? <small>Last known</small> : market.changes?.day &&
-            <small className="alpha-price-mobile-change" aria-label="24-hour change">{renderChange(market.changes.day)} <span>24h</span></small>}
+          {market.state === "stale" ? <small>Last known</small> : market.changes?.day && <small className="alpha-price-mobile-change" aria-label="24-hour change">
+            {renderChange(market.changes?.day)} <span>24h</span>
+          </small>}
+          <small className="alpha-price-compact-stat" aria-label="7-day change" data-compact-stat="week">
+            {renderChange(market.changes?.week)} <span>7d</span>
+          </small>
+          <small className="alpha-price-compact-stat" data-compact-stat="volume">
+            {values.volume !== null ? screenerCompactUsd.format(values.volume) : volume !== null ? precision.format(volume) + " " + market.quoteUnit : "—"} <span>24h vol</span>
+          </small>
+          <small className="alpha-price-compact-stat" data-compact-stat="fdv">
+            {values.fdv !== null ? screenerCompactUsd.format(values.fdv) : "—"} <span>est. FDV</span>
+          </small>
         </td>
         <td data-col="day">{renderChange(market.changes?.day)}</td>
         <td data-col="week">{renderChange(market.changes?.week)}</td>
@@ -255,10 +283,10 @@ function CandidateBoard({ board, error, tokenId, poolId, inspect, children }: {
   const now = Date.now();
   const status = board ? statusCopy[board.status] : statusCopy.unavailable;
   const [sort, setSort] = useState("signal");
-  const [view, setView] = useState(tokenId ? "signals" : "watchlist");
+  const [view, setView] = useState(tokenId ? "signals" : "pools");
   useEffect(() => {
     if (tokenId) setView("signals");
-    if (poolId) setView("watchlist");
+    if (poolId) setView("pools");
   }, [tokenId, poolId]);
   const rows = board?.candidates ?? [];
   const sorted = sort === "signal" ? rows : rows.toSorted((a, b) => {
@@ -271,14 +299,14 @@ function CandidateBoard({ board, error, tokenId, poolId, inspect, children }: {
   const waiting = !board && !error;
   const countLabel = board?.status === "observed" ? `${counts.format(board.poolsReviewed)} ${board.poolsReviewed === 1 ? "pool" : "pools"} reviewed` : null;
   const navigation = <nav className="alpha-views" aria-label="Alpha views">
-    <button type="button" aria-pressed={view === "watchlist"} onClick={() => setView("watchlist")}>Watchlist</button>
+    <button type="button" aria-pressed={view === "pools"} onClick={() => setView("pools")}>Pools</button>
     <button type="button" aria-pressed={view === "signals"} onClick={() => setView("signals")}>Signals
       {rows.length > 0 && <small>{rows.length}</small>}
     </button>
   </nav>;
   return <div className="alpha-scan" id="alpha-scan">
     <h1 id="alpha-board-title" className="visually-hidden" tabIndex={-1}>Alpha</h1>
-    {view === "watchlist" && <div className="alpha-signal-strip" aria-label="Latest Robinhood Chain signals">
+    {view === "pools" && <div className="alpha-signal-strip" aria-label="Latest Robinhood Chain signals">
       <button type="button" onClick={() => setView("signals")} className="alpha-strip-label" aria-label="Open Robinhood signals">
         <span aria-hidden="true" data-active={rows.length > 0 || undefined}/> Robinhood <span aria-hidden="true">›</span>
       </button>
@@ -291,7 +319,7 @@ function CandidateBoard({ board, error, tokenId, poolId, inspect, children }: {
       </li>)}</ul> : <span role="status">{waiting ? "Checking Robinhood Chain…" : error ? "Scan unavailable" :
         board?.status === "observed" ? "No qualifying signals" : status}</span>}
     </div>}
-    <div hidden={view !== "watchlist"}>{children(navigation)}</div>
+    <div hidden={view !== "pools"}>{children(navigation)}</div>
     {view === "signals" && <div className="alpha-toolbar alpha-signal-toolbar">{navigation}</div>}
     {view === "signals" && <section className="panel alpha-board" data-compact={rows.length === 0 || undefined} aria-label="Alpha signals">
       <header className="section-head alpha-board-head">
@@ -440,7 +468,7 @@ function AlphaWorkspace({ active, dark, tokenId, onSelectToken, references }: Al
             reference={references?.find(item => item.symbol === (market.quoteUnit === "SOL" ? "SOL" : market.chain === "eip155:1" ? "ETH" : null))}
             paused={Boolean(frozen)} onToggle={() => setPausedPool(frozen ? null : { id: market.id, snapshot: poolTape.data })}/> : <p className="alpha-empty" role="status">
             {pool.error ? "Pool research is unavailable." : pool.data ? "This pool is outside the retained catalog." : "Loading pool evidence…"}</p>}
-        </> : <AlphaResearchDetail key={tokenId} token={detail.data} candidate={candidate ?? undefined}
+        </> : <AlphaResearchDetail key={tokenId} token={detail.data} candidate={candidate ?? undefined} dark={dark}
             tape={displayedTape.data} tapeError={displayedTape.error} tapePaused={Boolean(paused)}
             toggleTape={() => setPausedTape(!paused && tokenId ? { id: tokenId, ...tape } : null)}
             back={<a className="alpha-back" href="/alpha" onClick={closeDetail} aria-label="Back to signals" title="Back to signals">←</a>}

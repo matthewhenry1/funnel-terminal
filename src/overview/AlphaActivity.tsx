@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import type { z } from "zod";
 import type { alphaCandidatesOutput, alphaTape, alphaToken } from "../mcp/contracts.js";
+import { AlphaPriceHistory } from "./AlphaPriceHistory.js";
 import { ActivityPanel } from "./ActivityPanel.js";
 import { ChartPanel } from "./MarketCard.js";
 import { HistoryPlot } from "./HistoryPlot.js";
@@ -194,9 +195,9 @@ function NearHeadTape({ tape, error, market, decimals, symbol, paused, toggle }:
   </ActivityPanel></div>;
 }
 
-export function AlphaResearchDetail({ token, candidate, pending, error, back, signal, evidence, tape, tapeError, tapePaused, toggleTape }: {
+export function AlphaResearchDetail({ token, candidate, pending, error, back, signal, evidence, dark, tape, tapeError, tapePaused, toggleTape }: {
   token: Token | null; candidate?: Candidate; pending: boolean; error: boolean; back: ReactNode; signal?: ReactNode; evidence?: ReactNode;
-  tape: Tape | null; tapeError: boolean; tapePaused: boolean; toggleTape: () => void;
+  dark: boolean; tape: Tape | null; tapeError: boolean; tapePaused: boolean; toggleTape: () => void;
 }) {
   const launch = token?.launch;
   const identity = token?.metadata ?? candidate?.identity;
@@ -215,6 +216,7 @@ export function AlphaResearchDetail({ token, candidate, pending, error, back, si
   const { scale, unit } = priceUnits(market);
   const swaps = token?.swaps.length ? token.swaps : candidate?.swaps ?? [];
   const poolId = launch?.pool?.id ?? candidate?.poolId;
+  const retainedPrice = market ? <AlphaPrice market={market}/> : null;
   return <article className="alpha-sheet alpha-token-sheet" aria-labelledby="alpha-token-title">
     <header className="alpha-sheet-header">
       {back}
@@ -243,7 +245,10 @@ export function AlphaResearchDetail({ token, candidate, pending, error, back, si
       <div><dt>{candidate ? "Signal gross flow" : "Gross pool flow"}</dt><dd>{gross ? eth(gross) : "—"}</dd></div>
       <div><dt>Estimated FDV</dt><dd>{fdv ? compact.format(fdv.value) + " ETH" : "—"}</dd></div>
     </dl>}
-    {market && <AlphaPrice market={market}/>}
+    {poolId && contract ? <section className="alpha-price alpha-signal-history" aria-label="Pool price chart">
+      <AlphaPriceHistory network="robinhood" pool={poolId} symbol={identity?.symbol ?? title} dark={dark}
+        verifyToken={contract} retained={retainedPrice}/>
+    </section> : retainedPrice}
     {poolId && <NearHeadTape tape={tape} error={tapeError} market={market} decimals={token?.metadata?.decimals}
       symbol={identity?.symbol} paused={tapePaused} toggle={toggleTape}/>}
     {(candidate || launch) && <section className="alpha-sheet-section alpha-swap-section" aria-label="Finalized swaps">

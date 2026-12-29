@@ -184,9 +184,9 @@ function ConnectedPortfolio({ network, account, wallet, references }: {
         </div>
       </div>
       {estimates.length > 0 && <div className="portfolio-subtotal">
-        <small>Estimated USD subtotal</small>
+        <small>Estimated token subtotal</small>
         <strong>{shortDollars(subtotal)}</strong>
-        <small>{estimates.length} of {nonzero.length} nonzero holdings priced</small>
+        <small>{estimates.length} of {nonzero.length} token balances priced in USD</small>
       </div>}
     </header>
     <section className="portfolio-balances" aria-labelledby="portfolio-balance-title">
@@ -258,7 +258,7 @@ export function Portfolio({ references = [] }: { references?: PortfolioReference
             <div>
               <h1 id="portfolio-start-title">Wallet balances</h1>
               {connection?.account ? <p role="status">Wallet address unavailable.</p> :
-                <p>Connect a wallet to see your token balances.</p>}
+                <p>Connect a wallet to view tokens and Ethereum NFTs.</p>}
             </div>
             <div className="portfolio-start-action">
               <button className="glass-control portfolio-connect" type="button"

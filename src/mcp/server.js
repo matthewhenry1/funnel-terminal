@@ -120,7 +120,7 @@ function buildServer(services, era) {
       schemas.poolTapeInput, schemas.poolTapeSchema, services.alphaPoolTape);
   }
   if (services.alphaEvents) {
-    register("get_alpha_events", "Replay retained Robinhood Chain launch events and corrections after a cursor.",
+    register("get_alpha_events", "Replay retained Robinhood Chain launches and corrections after a cursor. Opt in to immutable signal publications and their corrections.",
       schemas.alphaEventsInput, schemas.alphaEvents, services.alphaEvents);
   }
   register("get_token_activity", "Verified Robinhood Chain Tendies pool snapshot and history link, with explicit unavailable metrics.",

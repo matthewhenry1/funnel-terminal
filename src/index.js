@@ -600,8 +600,11 @@ function serve(request, env = {}, context) {
     for (const key of ["after", "limit", "since", "until"]) {
       if (/^\d{1,16}$/.test(query[key] ?? "")) query[key] = Number(query[key]);
     }
+    if (path === "events" && ["true", "false"].includes(query.includeSignals)) query.includeSignals = query.includeSignals === "true";
     const parsed = (path === "events" ? alphaEventsInput : launchInput).safeParse(query);
-    if (!parsed.success) return Response.json({ error: "Invalid Alpha query" }, { status: 400 });
+    if (!parsed.success || searchParams.getAll("includeSignals").length > 1) {
+      return Response.json({ error: "Invalid Alpha query" }, { status: 400 });
+    }
     return alphaRead(env, path, parsed.data).then(data => Response.json(data, { headers: { "Cache-Control": "no-store" } }));
   }
   const marketRoute = /^\/markets(?:\/([\w-]{1,40}))?\/?$/.exec(pathname);

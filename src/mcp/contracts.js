@@ -160,7 +160,7 @@ export const launches = z.strictObject({
   revision: count.optional(), nextPage: z.string().nullable().optional(),
   coverage: alphaCoverage.optional(),
 });
-export const alphaEventsInput = z.strictObject({ after: count.optional(), limit: alphaLimit });
+export const alphaEventsInput = z.strictObject({ after: count.optional(), limit: alphaLimit, includeSignals: z.boolean().optional() });
 const alphaFlowStatus = z.enum(["observed", "unavailable", "stale"]);
 const alphaFlowValues = {
   rank: count.nullable(), unrankedReason: z.string().nullable(), buys: count, sells: count, excluded: count,
@@ -170,7 +170,8 @@ const alphaSwap = z.strictObject({
   tokenId: alphaId, evidenceId: z.string(), direction: z.enum(["buy", "sell"]), at: epoch, block: count,
   transaction: hash, quoteWei: z.string().regex(/^\d+$/), tokenDeltaRaw: z.string().regex(/^-?\d+$/), sourceUrl: z.url(),
 });
-const alphaRpcSource = z.enum(["Robinhood Chain RPC", "Pinax Robinhood Chain RPC"]);
+const alphaRpcSource = z.enum(["Robinhood Chain RPC", "Pinax Robinhood Chain RPC",
+  "Robinhood Chain RPC + Pinax Robinhood Chain RPC", "Pinax Robinhood Chain RPC + Robinhood Chain RPC"]);
 export const alphaActivity = z.strictObject({
   chain: z.literal("Robinhood Chain"),
   basis: z.literal("pons_v3_native_eth_pool_flow_v1"),
@@ -188,19 +189,20 @@ const candidateWindow = z.strictObject({ fromAt: epoch, throughAt: epoch, observ
   rpcSource: alphaRpcSource, complete: z.boolean() });
 const candidateLimit = z.number().int().min(1).max(maxAlphaCandidateLimit);
 export const alphaCandidatesInput = z.strictObject({ limit: candidateLimit.optional() });
+const alphaCandidate = z.strictObject({
+  id: alphaId, contract: address, poolId: hash, identity: alphaIdentity, launchedAt: epoch,
+  signal: z.enum(["accelerating_buy_flow", "new_buy_flow", "early_buy_flow", "net_buying"]), window: candidateWindow,
+  comparison: z.strictObject({ window: candidateWindow, grossWei: z.string().regex(/^\d+$/) }).nullable(),
+  grossWei: z.string().regex(/^\d+$/), buyWei: z.string().regex(/^\d+$/), sellWei: z.string().regex(/^\d+$/),
+  netWei: z.string().regex(/^[1-9]\d*$/), buys: count, sells: count, excluded: count, swaps: z.array(alphaSwap),
+});
 export const alphaCandidatesOutput = z.strictObject({
   schemaVersion: z.literal(1), method: z.literal("pons_native_eth_buy_flow_v1"), chain: z.literal("Robinhood Chain"), quoteUnit: z.literal("ETH"),
   status: z.enum(["observed", "partial", "unavailable", "stale"]), reason: z.string().nullable(), limit: candidateLimit,
   criteria: z.strictObject({ windowMs: count, minCountedBuys: count, minNetWei: z.string().regex(/^[1-9]\d*$/),
     minGrossGrowthBps: count, maxComparisonGapMs: count }),
   lookbackMs: count, poolsReviewed: count, eligibleCount: count, currentWindow: candidateWindow.nullable(),
-  candidates: z.array(z.strictObject({
-    id: alphaId, contract: address, poolId: hash, identity: alphaIdentity, launchedAt: epoch,
-    signal: z.enum(["accelerating_buy_flow", "new_buy_flow", "early_buy_flow", "net_buying"]), window: candidateWindow,
-    comparison: z.strictObject({ window: candidateWindow, grossWei: z.string().regex(/^\d+$/) }).nullable(),
-    grossWei: z.string().regex(/^\d+$/), buyWei: z.string().regex(/^\d+$/), sellWei: z.string().regex(/^\d+$/),
-    netWei: z.string().regex(/^[1-9]\d*$/), buys: count, sells: count, excluded: count, swaps: z.array(alphaSwap),
-  })).max(maxAlphaCandidateLimit),
+  candidates: z.array(alphaCandidate).max(maxAlphaCandidateLimit),
 });
 export const alphaTokenInput = z.strictObject({ id: alphaId });
 export const alphaTape = z.strictObject({
@@ -282,6 +284,14 @@ export const alphaEvents = z.strictObject({
     z.strictObject({ cursor: count, kind: z.literal("token.launched"), block: count, receivedAt: epoch, evidence: launch }),
     z.strictObject({ cursor: count, kind: z.literal("signal.corrected"), block: count, receivedAt: epoch,
       evidence: z.strictObject({ id: z.string(), evidenceId: z.string(), originalCursor: count, reason: z.literal("block_reorganized") }) }),
+    z.strictObject({ cursor: count, kind: z.literal("signal.published"), block: count, receivedAt: epoch,
+      evidence: z.strictObject({ schemaVersion: z.literal(1), method: z.literal("pons_native_eth_buy_flow_v1"),
+        firstRecordedAt: epoch, quoteUnit: z.literal("ETH"), candidate: alphaCandidate,
+        quoteMark: z.strictObject({ basis: z.literal("observed_pool_swap"), evidenceId: z.string(), at: epoch, block: count,
+          quoteWei: rawAmount, tokenDeltaRaw: z.string().regex(/^-?\d+$/), tokenDecimals: count.nullable(), sourceUrl: z.url() }).nullable(),
+      }) }),
+    z.strictObject({ cursor: count, kind: z.literal("signal.publication_corrected"), block: count, receivedAt: epoch,
+      evidence: z.strictObject({ id: alphaId, poolId: hash, originalCursor: count, reason: z.literal("block_reorganized") }) }),
   ])),
 });
 export const tokenActivity = z.strictObject({

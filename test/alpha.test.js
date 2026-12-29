@@ -81,13 +81,13 @@ const sampleWei = value => (BigInt(value) * 10n ** 13n).toString();
 
 function signalRow(index, launchedAt, amounts = {}) {
   const contract = "0x" + index.toString(16).padStart(40, "0");
-  return { token: `4663:${contract}`, contract, poolId: "0x" + index.toString(16).padStart(64, "0"), launchedAt,
+  return { token: `4663:${contract}`, contract, poolId: "0x" + index.toString(16).padStart(64, "0"), launchedAt, rank: null,
     buys: 2, sells: 1, excluded: 0, buyWei: sampleWei(360), sellWei: sampleWei(60), netWei: sampleWei(300), unrankedReason: null,
     swaps: [], ...amounts };
 }
 
 function signalWindow(throughAt, throughBlock, rows, overrides = {}) {
-  return { status: "observed", basis: activityMethod, complete: true, reason: null, fromAt: throughAt - activityWindowMs,
+  return { status: "observed", chain: "Robinhood Chain", quoteUnit: "ETH", basis: activityMethod, complete: true, reason: null, fromAt: throughAt - activityWindowMs,
     throughAt, observedAt: throughAt + 500, fromBlock: throughBlock - 100, throughBlock, rpcSource: "Robinhood Chain RPC", rows, ...overrides };
 }
 
@@ -141,7 +141,8 @@ test("Alpha candidates expose the same retained evidence through HTTP and MCP wi
   const collector = new AlphaCollector(durableState(db));
   const launch = decodeLaunch(log, { number: launchBlock, hash: log.blockHash, at }, receiptLogs);
   const pool = signalRow(1, at, { token: launch.id, contract: launch.contract, poolId: launch.pool.id });
-  const window = signalWindow(now - 1500, launchBlock + 50, [pool]);
+  const source = "Pinax Robinhood Chain RPC + Robinhood Chain RPC";
+  const window = signalWindow(now - 1500, launchBlock + 50, [pool], { rpcSource: source });
   collector.save({ head: { number: window.throughBlock, at: window.throughAt }, reason: null });
   db.prepare("INSERT INTO alpha_launches VALUES (?, ?, ?, ?, ?, NULL)").run(1, launchBlock, at, "{}", JSON.stringify(launch));
   db.prepare("INSERT INTO alpha_token_metadata VALUES (?, ?, ?, ?, ?)").run(launch.id, launch.evidenceId, launchBlock, at, JSON.stringify(signalIdentity(pool)));
@@ -162,6 +163,126 @@ test("Alpha candidates expose the same retained evidence through HTTP and MCP wi
   const result = await client.callTool({ name: "get_alpha_candidates", arguments: { limit: 2 } });
   assert.equal(result.isError, undefined, JSON.stringify(result.content));
   assert.deepEqual(result.structuredContent, browser);
+  assert.equal(result.structuredContent.currentWindow.rpcSource, source);
+  const activity = await client.callTool({ name: "get_alpha_activity" });
+  assert.equal(activity.isError, undefined, JSON.stringify(activity.content));
+  assert.equal(activity.structuredContent.rpcSource, source);
+});
+
+test("signal publications replay their original verified evidence across restart, outage, and reorg", async t => {
+  let now = at + 30 * 60_000;
+  t.mock.method(Date, "now", () => now);
+  t.mock.method(globalThis, "fetch", () => { throw new Error("The retained signal journal must not read a provider"); });
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  const state = durableState(db);
+  let collector = new AlphaCollector(state);
+  const launch = decodeLaunch(log, { number: launchBlock, hash: log.blockHash, at }, receiptLogs);
+  const hash = index => "0x" + index.toString(16).padStart(64, "0");
+  const source = "Pinax Robinhood Chain RPC + Robinhood Chain RPC";
+  const pool = signalRow(1, at, { token: launch.id, contract: launch.contract, poolId: launch.pool.id });
+  const quiet = { ...pool, buys: 0, sells: 0, buyWei: "0", sellWei: "0", netWei: "0", unrankedReason: "fewer_than_two_buys" };
+  db.prepare("INSERT INTO alpha_launches VALUES (?, ?, ?, ?, ?, NULL)").run(1, launchBlock, at, "{}", JSON.stringify(launch));
+  db.prepare("INSERT INTO alpha_token_metadata VALUES (?, ?, ?, ?, ?)").run(launch.id, launch.evidenceId, launchBlock, at,
+    JSON.stringify({ ...signalIdentity(pool), decimals: 18 }));
+  let anchor;
+  function store(number, row, options) {
+    now += 120_000;
+    const throughAt = now - 60_000;
+    anchor = { number, at: throughAt, hash: hash(number), parentHash: hash(number - 1) };
+    const swaps = row.buys ? [{ tokenId: launch.id, evidenceId: "receipt:" + number,
+      direction: "buy", at: throughAt - 1000, block: number - 1, transaction: hash(number + 1),
+      quoteWei: "2000000000000000000", tokenDeltaRaw: "-4000000000000000000",
+      sourceUrl: "https://robinhoodchain.blockscout.com/tx/" + hash(number + 1),
+    }] : [];
+    const window = signalWindow(throughAt, number, [{ ...row, swaps }], { rpcSource: source, ...options });
+    collector.save({ head: anchor, reason: null, floor: 0 });
+    db.prepare("INSERT INTO alpha_activity_windows VALUES (?, ?, ?)").run(window.observedAt, number, JSON.stringify(window));
+    return window;
+  }
+  const ordinal = launchBlock + 50;
+  store(ordinal, pool);
+  collector.recordSignalPublications();
+  assert.deepEqual(collector.events({ includeSignals: true }).events, []);
+  store(ordinal + 1, quiet);
+  collector.recordSignalPublications();
+  const window = store(ordinal + 2, pool);
+  const publishedAt = now;
+  collector.recordSignalPublications();
+  const first = collector.events({ includeSignals: true }).events[0];
+  assert.equal(first.kind, "signal.published");
+  assert.equal(first.receivedAt, publishedAt);
+  assert.equal(first.evidence.firstRecordedAt, publishedAt);
+  assert.equal(first.block, window.throughBlock);
+  assert.equal(first.evidence.candidate.poolId, launch.pool.id);
+  assert.equal(first.evidence.candidate.window.throughAt, window.throughAt);
+  assert.equal(first.evidence.candidate.window.observedAt, window.observedAt);
+  assert.equal(first.evidence.candidate.window.rpcSource, source);
+  assert.equal(first.evidence.quoteUnit, "ETH");
+  assert.equal(first.evidence.quoteMark.block, window.throughBlock - 1);
+  assert.equal(first.evidence.quoteMark.at, window.throughAt - 1000);
+  assert.equal(first.evidence.quoteMark.tokenDecimals, 18);
+  assert.equal(first.evidence.quoteMark.basis, "observed_pool_swap");
+  assert.deepEqual(collector.events({}).events, []);
+
+  collector = new AlphaCollector(state);
+  collector.recordSignalPublications();
+  collector.saveActivityStatus({ checkedAt: now, reason: "rpc_rate_limited" });
+  collector.recordSignalPublications();
+  collector.saveActivityStatus({ checkedAt: now, reason: null });
+  store(ordinal + 3, quiet, { complete: false });
+  collector.recordSignalPublications();
+  const advanced = store(ordinal + 4, pool);
+  collector.recordSignalPublications();
+  assert.deepEqual(collector.events({ includeSignals: true }).events, [first]);
+
+  const origin = "https://terminal.example";
+  const env = { ALPHA_COLLECTOR: { getByName: () => ({ fetch: (input, init) => collector.fetch(new Request(input, init)) }) } };
+  const read = query => worker.fetch(new Request(origin + "/api/alpha/events" + query), env);
+  assert.equal((await read("?includeSignals=malformed")).status, 400);
+  const client = new Client({ name: "alpha-signal-journal-test", version: "1.0.0" });
+  await client.connect(new StreamableHTTPClientTransport(new URL(origin + "/mcp"), {
+    fetch: (input, init) => worker.fetch(new Request(input, init), env),
+  }));
+  t.after(() => client.close());
+  const call = async after => {
+    const result = await client.callTool({ name: "get_alpha_events", arguments: { after, includeSignals: true } });
+    assert.equal(result.isError, undefined, JSON.stringify(result.content));
+    const browser = await (await read("?includeSignals=true&after=" + after)).json();
+    assert.deepEqual(result.structuredContent, browser);
+    return browser;
+  };
+  assert.deepEqual((await call(0)).events, [first]);
+
+  store(ordinal + 5, quiet);
+  collector.recordSignalPublications();
+  store(ordinal + 6, pool);
+  collector.recordSignalPublications();
+  const second = (await call(first.cursor)).events[0];
+  assert.equal(second.kind, "signal.published");
+  assert.equal(second.block, ordinal + 6);
+  const rewind = (number, at) => {
+    const boundary = { number, at, hash: hash(number), parentHash: hash(number - 1) };
+    return collector.rollback([boundary], collector.status(), now, async () => [{
+      number: blockTag(boundary.number), timestamp: blockTag(boundary.at / 1000),
+      hash: boundary.hash, parentHash: boundary.parentHash,
+    }]);
+  };
+  await rewind(ordinal + 4, advanced.throughAt);
+  const secondCorrection = (await call(second.cursor)).events[0];
+  assert.equal(secondCorrection.evidence.originalCursor, second.cursor);
+  collector.save({ ...collector.status(), reason: null });
+  collector.saveActivityStatus({ checkedAt: now, reason: null });
+  collector.recordSignalPublications();
+  assert.deepEqual((await call(secondCorrection.cursor)).events, []);
+
+  await rewind(ordinal + 1, advanced.throughAt - 360_000);
+  const amended = await call(secondCorrection.cursor);
+  assert.equal(amended.events.length, 1);
+  assert.deepEqual(amended.events[0].evidence, { id: launch.id, poolId: launch.pool.id, originalCursor: first.cursor, reason: "block_reorganized" });
+  assert.equal(amended.events[0].kind, "signal.publication_corrected");
+  assert.deepEqual((await (await read("?after=0")).json()).events, []);
+  assert.deepEqual((await call(amended.nextCursor)).events, []);
 });
 
 test("covered pools share finalized snapshots through HTTP and MCP across RPC failover and outage", async t => {

@@ -4,7 +4,7 @@ import { alphaRpc, blockRequest, blockTag, decodeLaunch, parseBlock, ponsV3, qua
 import { collectPoolActivity, emptyPoolActivity, nativeEth, summarizePoolActivity } from "../onchain/robinhood-activity.js";
 import { collectTokenMetadata, emptyAlphaToken, launchContext, metadataMaxAge, tokenMarket } from "../onchain/robinhood-research.js";
 import { collectCuratedMarket, curatedMarketDirectory, curatedMarkets, emptyCuratedMarket, marketMaxFinalityLagMs } from "../onchain/curated-markets.js";
-import { alphaCandidateHistoryMs, alphaCandidates, defaultAlphaCandidateLimit } from "../onchain/alpha-candidates.js";
+import { alphaCandidateHistoryMs, alphaCandidates, defaultAlphaCandidateLimit, maxAlphaCandidateLimit } from "../onchain/alpha-candidates.js";
 import { advancePoolTape, emptyPoolTape, poolTapeDisplayLimit } from "../onchain/alpha-pool-tape.js";
 import { emptyAlphaTape, RobinhoodTape } from "../onchain/robinhood-tape.js";
 
@@ -69,6 +69,14 @@ export class AlphaCollector {
       evidence_id TEXT PRIMARY KEY, block INTEGER NOT NULL, observed_at INTEGER NOT NULL, payload TEXT NOT NULL
     )`);
     this.sql.exec("CREATE INDEX IF NOT EXISTS alpha_activity_pool ON alpha_activity_evidence(json_extract(payload, '$.raw.log.topics[1]'), block DESC)");
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS alpha_signal_episodes (
+      episode INTEGER PRIMARY KEY, token_id TEXT NOT NULL, pool_id TEXT NOT NULL, signal TEXT NOT NULL,
+      opened_block INTEGER NOT NULL, closed_block INTEGER, last_qualified_at INTEGER NOT NULL, event_cursor INTEGER
+    )`);
+    this.sql.exec(`CREATE UNIQUE INDEX IF NOT EXISTS alpha_open_signal ON alpha_signal_episodes(token_id, pool_id, signal)
+      WHERE closed_block IS NULL`);
+    this.sql.exec(`CREATE INDEX IF NOT EXISTS alpha_closed_signal ON alpha_signal_episodes(token_id, pool_id, signal, closed_block)
+      WHERE closed_block IS NOT NULL`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS alpha_token_metadata (
       token_id TEXT PRIMARY KEY, launch_evidence_id TEXT NOT NULL, block INTEGER NOT NULL,
       observed_at INTEGER NOT NULL, payload TEXT NOT NULL
@@ -117,6 +125,7 @@ export class AlphaCollector {
     this.pending ??= this.scan().then(async () => {
       await this.collectActivity();
       await this.collectMetadata();
+      this.recordSignalPublications();
     }).finally(() => { this.pending = null; });
     return this.pending;
   }
@@ -249,6 +258,7 @@ export class AlphaCollector {
           originalCursor: row.cursor, reason: "block_reorganized" });
         this.sql.exec("UPDATE alpha_launches SET orphaned_cursor = ? WHERE cursor = ?", cursor, row.cursor);
       }
+      this.reconcileSignalPublications(common.number, now);
       this.sql.exec("DELETE FROM alpha_checkpoints WHERE block > ?", common.number);
       this.sql.exec("DELETE FROM alpha_activity_evidence WHERE block > ?", common.number);
       this.sql.exec("DELETE FROM alpha_activity_windows WHERE through_block > ?", common.number);
@@ -388,6 +398,7 @@ export class AlphaCollector {
         this.sql.exec("DELETE FROM alpha_checkpoints WHERE block < (SELECT MIN(block) FROM (SELECT block FROM alpha_checkpoints ORDER BY block DESC LIMIT 64))");
       }
       const cutoff = now - retention;
+      this.sql.exec("DELETE FROM alpha_signal_episodes WHERE last_qualified_at < ?", cutoff);
       const pruned = this.rows("SELECT MAX(cursor) AS cursor FROM alpha_events WHERE received_at < ?", cutoff)[0].cursor;
       const floor = Math.max(prior.floor, pruned ?? 0);
       if (floor > prior.floor) {
@@ -535,9 +546,8 @@ export class AlphaCollector {
       rows: rows.map(item => ({ ...item, rank: null, unrankedReason: "stale_window" })) };
   }
 
-  candidates({ limit = defaultAlphaCandidateLimit } = {}) {
+  candidates({ limit = defaultAlphaCandidateLimit } = {}, current = this.activity()) {
     const now = Date.now();
-    const current = this.activity();
     const retained = current.status === "observed" && current.complete ? this.rows(
       "SELECT payload FROM alpha_activity_windows WHERE observed_at >= ? ORDER BY observed_at DESC LIMIT 64",
       now - alphaCandidateHistoryMs,
@@ -547,6 +557,83 @@ export class AlphaCollector {
         AND json_extract(payload, '$.id') = ? AND json_extract(payload, '$.pool.id') = ? ORDER BY cursor DESC LIMIT 1`, item.token, item.poolId)[0];
       return match ? this.identity(item.token, JSON.parse(match.payload).evidenceId) : null;
     }, now, limit);
+  }
+
+  recordSignalPublications() {
+    const current = this.activity();
+    const board = this.candidates({ limit: maxAlphaCandidateLimit }, current);
+    if (board.status !== "observed" || !board.currentWindow?.complete) return;
+    const now = Date.now();
+    const initialized = this.rows("SELECT key FROM alpha_status WHERE key = 'signal-publications'").length > 0;
+    const open = this.rows("SELECT * FROM alpha_signal_episodes WHERE closed_block IS NULL");
+    const key = (token, pool, signal) => [token, pool, signal].join("/");
+    const active = new Map(open.map(row => [key(row.token_id, row.pool_id, row.signal), row]));
+    const qualifying = new Set(board.candidates.map(row => key(row.id, row.poolId, row.signal)));
+    const evaluated = new Map(current.rows.map(row => [row.poolId, row]));
+    const reviewedThrough = board.currentWindow.throughBlock;
+    const currentSignals = new Map(board.candidates.filter(candidate => candidate.window.throughBlock === reviewedThrough)
+      .map(candidate => [candidate.poolId, candidate.signal]));
+    const unambiguous = new Set([null, "fewer_than_two_buys", "no_positive_flow"]);
+
+    this.storage.transactionSync(() => {
+      // Seed the first complete board without attributing an earlier publication time.
+      if (!initialized) this.sql.exec("INSERT INTO alpha_status VALUES ('signal-publications', ?)", JSON.stringify(now));
+      for (const [episodeKey, episode] of active) {
+        const evidence = evaluated.get(episode.pool_id);
+        if (qualifying.has(episodeKey) || reviewedThrough <= episode.opened_block ||
+            evidence?.token !== episode.token_id || !unambiguous.has(evidence.unrankedReason)) continue;
+        const differentSignal = currentSignals.has(episode.pool_id);
+        const belowThreshold = evidence.buys < board.criteria.minCountedBuys ||
+          BigInt(evidence.netWei) < BigInt(board.criteria.minNetWei);
+        if (differentSignal || belowThreshold) {
+          this.sql.exec("UPDATE alpha_signal_episodes SET closed_block = ? WHERE episode = ?", reviewedThrough, episode.episode);
+        }
+      }
+      for (const candidate of board.candidates) {
+        const episode = active.get(key(candidate.id, candidate.poolId, candidate.signal));
+        if (episode) {
+          if (candidate.window.throughAt > episode.last_qualified_at) {
+            this.sql.exec("UPDATE alpha_signal_episodes SET last_qualified_at = ? WHERE episode = ?", candidate.window.throughAt, episode.episode);
+          }
+          continue;
+        }
+        const ended = this.rows(`SELECT 1 FROM alpha_signal_episodes WHERE token_id = ? AND pool_id = ?
+          AND signal = ? AND closed_block >= ? LIMIT 1`, candidate.id, candidate.poolId, candidate.signal, candidate.window.throughBlock)[0];
+        if (ended) continue;
+        const cursor = initialized ? this.event("signal.published", candidate.window.throughBlock, now, {
+          schemaVersion: 1, method: board.method, firstRecordedAt: now, quoteUnit: board.quoteUnit, candidate,
+          quoteMark: this.publicationQuoteMark(candidate),
+        }) : null;
+        this.sql.exec(`INSERT INTO alpha_signal_episodes(token_id, pool_id, signal, opened_block, last_qualified_at, event_cursor)
+          VALUES (?, ?, ?, ?, ?, ?)`, candidate.id, candidate.poolId, candidate.signal, candidate.window.throughBlock, candidate.window.throughAt, cursor);
+      }
+    });
+  }
+
+  publicationQuoteMark(candidate) {
+    const swap = candidate.swaps.find(item => item.block <= candidate.window.throughBlock && item.at <= candidate.window.throughAt &&
+      BigInt(item.tokenDeltaRaw) !== 0n && BigInt(item.quoteWei) > 0n);
+    if (!swap) return null;
+    const launch = this.rows(`SELECT payload FROM alpha_launches WHERE orphaned_cursor IS NULL AND
+      json_extract(payload, '$.id') = ? AND json_extract(payload, '$.pool.id') = ? ORDER BY cursor DESC LIMIT 1`,
+    candidate.id, candidate.poolId)[0];
+    const metadata = launch && this.metadata(candidate.id, JSON.parse(launch.payload).evidenceId);
+    const { evidenceId, at, block, quoteWei, tokenDeltaRaw, sourceUrl } = swap;
+    return { basis: "observed_pool_swap", evidenceId, at, block, quoteWei, tokenDeltaRaw,
+      tokenDecimals: metadata?.decimals ?? null, sourceUrl };
+  }
+
+  reconcileSignalPublications(throughBlock, now) {
+    const orphaned = this.rows(`SELECT events.cursor, events.block, events.payload FROM alpha_signal_episodes episodes
+      JOIN alpha_events events ON events.cursor = episodes.event_cursor WHERE episodes.opened_block > ? ORDER BY events.cursor`, throughBlock);
+    for (const row of orphaned) {
+      const { candidate } = JSON.parse(row.payload);
+      this.event("signal.publication_corrected", row.block, now, {
+        id: candidate.id, poolId: candidate.poolId, originalCursor: row.cursor, reason: "block_reorganized",
+      });
+    }
+    this.sql.exec("DELETE FROM alpha_signal_episodes WHERE opened_block > ?", throughBlock);
+    this.sql.exec("UPDATE alpha_signal_episodes SET closed_block = NULL WHERE closed_block > ?", throughBlock);
   }
 
   launchCoverage(status) {
@@ -625,11 +712,12 @@ export class AlphaCollector {
         metadataIsStale, activity.observedAt, activity.status, activity.reason, market.priceState].join(":") };
   }
 
-  events({ after = 0, limit = 25 }) {
+  events({ after = 0, limit = 25, includeSignals = false }) {
     const status = this.status();
     const { head, earliestCursor } = this.bounds(status);
     const state = after < earliestCursor ? "cursor_expired" : after > head ? "cursor_ahead" : "ok";
-    const rows = state === "ok" ? this.rows("SELECT * FROM alpha_events WHERE cursor > ? ORDER BY cursor LIMIT ?", after, limit + 1) : [];
+    const rows = state === "ok" ? this.rows(`SELECT * FROM alpha_events WHERE cursor > ?
+      AND (? = 1 OR kind IN ('token.launched', 'signal.corrected')) ORDER BY cursor LIMIT ?`, after, Number(includeSignals), limit + 1) : [];
     const events = rows.slice(0, limit).map(row => ({ cursor: row.cursor, kind: row.kind, block: row.block,
       receivedAt: row.received_at, evidence: JSON.parse(row.payload) }));
     const hasMore = rows.length > limit;

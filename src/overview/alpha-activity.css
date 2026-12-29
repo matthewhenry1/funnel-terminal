@@ -278,7 +278,7 @@
 .alpha-covered-identity strong { font-size: 14px; font-weight: 650; }
 .alpha-pools td strong { white-space: normal; overflow-wrap: anywhere; font-weight: 600; }
 .alpha-pools small { display: block; color: var(--muted); font-size: 10px; font-weight: 500; }
-.alpha-pools .alpha-price-mobile-change { display: none; }
+.alpha-pools :is(.alpha-price-mobile-change, .alpha-price-compact-stat), .alpha-compact-sort { display: none; }
 @media (prefers-reduced-transparency: reduce) {
   .alpha-toolbar { background: var(--glass-solid); backdrop-filter: none; }
 }
@@ -299,6 +299,9 @@
 .alpha-scan:has(.alpha-criteria[open]) { overflow: visible !important; }
 @container (max-width: 690px) {
   .alpha-pools [data-col="week"], .alpha-pools [data-col="fdv"] { display: none; }
+  .alpha-compact-sort { display: initial; }
+  .alpha-pools [data-preview="week"] [data-compact-stat="week"],
+  .alpha-pools [data-preview="fdv"] [data-compact-stat="fdv"] { display: block; }
   .alpha-pools :is(th, td):first-child { width: 36%; }
   .alpha-pools [data-col="price"] { width: 28%; }
   .alpha-pools [data-col="day"] { width: 13%; }
@@ -306,7 +309,8 @@
 }
 @container (max-width: 470px) {
   .alpha-pools [data-col="volume"], .alpha-pools [data-col="day"] { display: none; }
-  .alpha-pools .alpha-price-mobile-change { display: block; }
+  .alpha-pools [data-preview="volume"] [data-compact-stat="volume"],
+  .alpha-pools td:not([data-preview="week"], [data-preview="volume"], [data-preview="fdv"]) .alpha-price-mobile-change { display: block; }
   .alpha-pools :is(th, td):first-child { width: 59%; }
   .alpha-pools [data-col="price"] { width: 41%; padding-inline-end: 10px; }
   .alpha-filter-toggle {
@@ -345,7 +349,11 @@
 .alpha-history-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 14px; margin-bottom: 7px; }
 .alpha-history-head h3 { font-size: 13px; margin: 0; }
 .alpha-history-head a { color: var(--muted); font-size: 11px; }
-.alpha-history-frame { display: block; width: 100%; height: clamp(390px, 60dvh, 680px); border: 1px solid var(--border); border-radius: 9px; background: var(--panel); }
+.alpha-history-frame, .alpha-history-loading { height: clamp(390px, 60dvh, 680px); }
+.alpha-history-frame { display: block; width: 100%; border: 0; }
+.alpha-signal-history .alpha-history-head { margin-top: 0; }
+.alpha-signal-history .alpha-retained-price { padding-inline: 0; }
+.alpha-history-evidence { margin-top: 10px; }
 .alpha-trade-controls { justify-content: space-between; margin-block: 6px; }
 .alpha-trade-controls .chart-ranges { margin: 0; }
 .alpha-pool-tape :is(th, td) { text-align: end; font-variant-numeric: tabular-nums; }
