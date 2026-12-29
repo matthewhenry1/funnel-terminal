@@ -2,6 +2,7 @@ import { tendiesFallbackRpcUrl } from "../market/tendies.js";
 import { alphaRpc, blockRequest, blockTag, decodeLaunch, parseBlock, ponsV3, quantity, robinhoodChain, robinhoodChainId } from "../onchain/robinhood-launches.js";
 import { collectPoolActivity, emptyPoolActivity, nativeEth, summarizePoolActivity } from "../onchain/robinhood-activity.js";
 import { collectTokenMetadata, emptyAlphaToken, launchContext, metadataMaxAge, tokenMarket } from "../onchain/robinhood-research.js";
+import { collectCuratedMarket, curatedMarketDirectory, curatedMarkets, emptyCuratedMarket, marketMaxFinalityLagMs } from "../onchain/curated-markets.js";
 
 const maxWindow = 2000;
 const maxLogs = 80;
@@ -14,6 +15,7 @@ const schedule = 55_000;
 const activitySchedule = 2 * 60_000;
 const activityMaxLag = 30 * 60_000;
 const metadataSchedule = 2 * 60_000;
+const marketSchedule = 5 * 60_000;
 
 export class AlphaCollector {
   constructor(state) {
@@ -40,6 +42,9 @@ export class AlphaCollector {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS alpha_token_metadata (
       token_id TEXT PRIMARY KEY, launch_evidence_id TEXT NOT NULL, block INTEGER NOT NULL,
       observed_at INTEGER NOT NULL, payload TEXT NOT NULL
+    )`);
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS alpha_curated_markets (
+      id TEXT PRIMARY KEY, checked_at INTEGER NOT NULL, payload TEXT NOT NULL
     )`);
   }
 
@@ -72,6 +77,42 @@ export class AlphaCollector {
       await this.collectMetadata();
     }).finally(() => { this.pending = null; });
     return this.pending;
+  }
+
+  collectMarkets() {
+    this.pendingMarkets ??= Promise.all(curatedMarkets.map(market => this.collectMarket(market)))
+      .finally(() => { this.pendingMarkets = null; });
+    return this.pendingMarkets;
+  }
+
+  async collectMarket(market) {
+    const now = Date.now();
+    const row = this.rows("SELECT checked_at, payload FROM alpha_curated_markets WHERE id = ?", market.id)[0];
+    if (row && now - row.checked_at < marketSchedule) return;
+    let next;
+    try {
+      const previous = row ? JSON.parse(row.payload) : null;
+      next = await collectCuratedMarket(market);
+      if (previous?.anchor && (next.anchor.position < previous.anchor.position || next.anchor.at < previous.anchor.at)) {
+        next = { ...previous, state: "stale", reason: "rpc_head_behind" };
+      }
+    } catch (error) {
+      const reason = ["rpc_rate_limited", "unverified_market_pool", "unverified_market_anchor", "invalid_market_chain"].includes(error.message)
+        ? error.message : "market_collection_unavailable";
+      const previous = row ? JSON.parse(row.payload) : null;
+      next = previous?.anchor ? { ...previous, state: "stale", reason } : emptyCuratedMarket(market, reason);
+    }
+    this.sql.exec("INSERT OR REPLACE INTO alpha_curated_markets VALUES (?, ?, ?)", market.id, now, JSON.stringify(next));
+  }
+
+  markets({ id } = {}) {
+    return curatedMarketDirectory(id, ({ id: marketId }) => {
+      const row = this.rows("SELECT payload FROM alpha_curated_markets WHERE id = ?", marketId)[0];
+      const market = row ? { quoteAdjustmentRaw: null, ...JSON.parse(row.payload) } : null;
+      return market?.state === "observed" && (Date.now() - market.anchor.at > marketMaxFinalityLagMs ||
+        Date.now() - market.receivedAt > 3 * marketSchedule)
+        ? { ...market, state: "stale", reason: "market_snapshot_overdue" } : market;
+    });
   }
 
   async rollback(points, status, now, rpc) {
@@ -430,6 +471,11 @@ export class AlphaCollector {
       await this.collect();
       return Response.json(this.status());
     }
+    if (pathname === "/collect-markets" && request.method === "POST") {
+      await this.collectMarkets();
+      return Response.json({ ok: true });
+    }
+    if (pathname === "/markets") return Response.json(this.markets(await request.json()));
     if (pathname === "/launches") return Response.json(this.launches(await request.json()));
     if (pathname === "/events") return Response.json(this.events(await request.json()));
     if (pathname === "/activity") return Response.json(this.activity());

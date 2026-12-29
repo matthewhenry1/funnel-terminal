@@ -184,6 +184,32 @@ export const alphaActivity = z.strictObject({
   })),
 });
 export const alphaTokenInput = z.strictObject({ id: alphaId });
+const curatedMarketId = z.enum(["tendies-robinhood", "pepe-ethereum", "troll-solana"]);
+const rawAmount = z.string().regex(/^\d+$/);
+export const curatedMarketsInput = z.strictObject({ id: curatedMarketId.optional() });
+export const curatedMarketSchema = z.strictObject({
+  id: curatedMarketId, chain: z.string(), network: z.string(), venue: z.string(), token: z.string(),
+  quoteToken: z.string(), quoteUnit: z.enum(["WETH", "SOL"]), pool: z.string(), source: z.string(), poolUrl: z.url(),
+  state: alphaFlowStatus, reason: z.string().nullable(),
+  receivedAt: epoch.nullable(), quoteDecimals: count.nullable(), baseRaw: rawAmount.nullable(), quoteRaw: rawAmount.nullable(),
+  quoteAdjustmentRaw: z.string().regex(/^-?\d+$/).nullable(),
+  balanceBasis: z.enum(["pool_balances", "pool_reserves", "pool_vaults"]).nullable(),
+  identity: z.strictObject({ name: z.string().nullable(), symbol: z.string().nullable(), decimals: count,
+    totalSupplyRaw: rawAmount.nullable(), metadataUri: z.string().nullable(), basis: z.enum(["erc20", "metaplex", "spl_mint"]),
+    account: z.string(), sourceUrl: z.url() }).nullable(),
+  anchor: z.strictObject({ position: count, kind: z.enum(["block", "slot"]), hash: z.string().nullable(), at: epoch,
+    finality: z.literal("finalized") }).nullable(),
+  price: z.strictObject({ value: z.number().positive(), basis: z.enum(["pool_state", "effective_pool_reserves", "last_sampled_swap"]), at: epoch }).nullable(),
+  estimatedFdv: z.strictObject({ value: z.number().positive(), basis: z.literal("total_supply_times_pool_mark"),
+    priceAt: epoch, supplyAt: epoch }).nullable(),
+  marketCap: z.null(),
+  history: z.strictObject({ basis: z.enum(["finalized_logs", "finalized_signatures"]), reason: z.string().nullable(),
+    fromAt: epoch.nullable(), throughAt: epoch.nullable(), scanned: count.nullable(),
+    swaps: z.array(z.strictObject({ id: z.string(), transaction: z.string(), position: count, at: epoch,
+      direction: z.enum(["buy", "sell"]), sourceUrl: z.url(), baseRaw: rawAmount, quoteRaw: rawAmount, price: z.number().positive() })) }).nullable(),
+});
+export const curatedMarketDirectorySchema = z.strictObject({ schemaVersion: z.literal(1), markets: z.array(curatedMarketSchema) });
+
 const alphaPricePoint = z.strictObject({ kind: z.enum(["opening_reference", "swap_mark"]), value: z.number().positive(),
   at: epoch, block: count, evidenceId: z.string(), sourceUrl: z.url() });
 export const alphaToken = z.strictObject({

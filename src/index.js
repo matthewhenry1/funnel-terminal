@@ -13,9 +13,10 @@ import { handlePaperReplay } from "./agent/paper-replay.js";
 import { historyRanges } from "./market/history.js";
 import { instruments, liveSources, tendies } from "./market/instruments.js";
 import { handleMcpRequest } from "./mcp/server.js";
-import { alphaEventsInput, alphaTokenInput, launchInput } from "./mcp/contracts.js";
+import { alphaEventsInput, alphaTokenInput, curatedMarketsInput, launchInput } from "./mcp/contracts.js";
 import { emptyPoolActivity } from "./onchain/robinhood-activity.js";
 import { emptyAlphaToken } from "./onchain/robinhood-research.js";
+import { curatedMarketDirectory, emptyCuratedMarket } from "./onchain/curated-markets.js";
 import { queryCompanyValuationHistory, queryCompanyValuations, queryFreshCompanyValuations } from "./market/company-valuations.js";
 import { collectHistory, equityProvider, marketCollectorName, shouldRetainHistory } from "./events/market-collector.js";
 import { loadSpotCandles, spotCandleSeries, spotInterval, spotProvider } from "./market/spot-candles.js";
@@ -43,6 +44,7 @@ async function alphaRead(env, path, args = {}) {
   }
   if (path === "activity") return emptyPoolActivity("chain_activity_feed_not_connected");
   if (path === "token") return emptyAlphaToken(args.id, "chain_activity_feed_not_connected");
+  if (path === "markets") return curatedMarketDirectory(args.id, market => emptyCuratedMarket(market, "market_collector_unavailable"));
   return path === "events" ? { state: "unavailable", head: 0, earliestCursor: 0, nextCursor: args.after ?? 0, hasMore: false, events: [] } :
     { chain: tendies.chain, state: "unavailable", launches: [], reason: "chain_launch_feed_not_connected" };
 }
@@ -429,6 +431,8 @@ export default {
       discovery: env.NEWS_DISCOVERY ? articleDiscovery(env, true, true) : null,
       alpha: env.ALPHA_COLLECTOR ? env.ALPHA_COLLECTOR.getByName("robinhood:launches:v1")
         .fetch("https://alpha/collect", { method: "POST" }) : null,
+      alphaMarkets: env.ALPHA_COLLECTOR ? env.ALPHA_COLLECTOR.getByName("robinhood:launches:v1")
+        .fetch("https://alpha/collect-markets", { method: "POST" }) : null,
       ...(!env.MARKET_COLLECTOR ? {} : {
         market: collector(env, marketCollectorName(env), "market?collect=1"),
         wire: collector(env, "official-wire", "wire?collect=1"),
@@ -476,6 +480,7 @@ function serve(request, env = {}, context) {
       alphaActivity: env.ALPHA_COLLECTOR ? () => alphaRead(env, "activity") : undefined,
       alphaEvents: env.ALPHA_COLLECTOR ? args => alphaRead(env, "events", args) : undefined,
       alphaToken: env.ALPHA_COLLECTOR ? args => alphaRead(env, "token", args) : undefined,
+      alphaMarkets: env.ALPHA_COLLECTOR ? args => alphaRead(env, "markets", args) : undefined,
       filingLog: env.FILING_LOG ? args => filingLog(env, "read", args) : undefined,
       marketData: async () => {
         const response = await marketData(request, context, env, true);
@@ -538,6 +543,12 @@ function serve(request, env = {}, context) {
     const parsed = alphaTokenInput.safeParse(Object.fromEntries(searchParams));
     if (!parsed.success || searchParams.size !== 1) return Response.json({ error: "Invalid Alpha query" }, { status: 400 });
     return alphaRead(env, "token", parsed.data).then(data => Response.json(data, { headers: { "Cache-Control": "no-store" } }));
+  }
+  if (pathname === "/api/alpha/markets") {
+    if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
+    const parsed = curatedMarketsInput.safeParse(Object.fromEntries(searchParams));
+    if (!parsed.success || searchParams.size > 1) return Response.json({ error: "Invalid Alpha query" }, { status: 400 });
+    return alphaRead(env, "markets", parsed.data).then(data => Response.json(data, { headers: { "Cache-Control": "no-store" } }));
   }
   if (pathname === "/api/alpha/launches" || pathname === "/api/alpha/events") {
     if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });

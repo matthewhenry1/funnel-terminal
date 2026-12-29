@@ -2,7 +2,7 @@ import { tendiesFallbackRpcUrl } from "../market/tendies.js";
 import { nativeEth } from "./robinhood-activity.js";
 import { alphaRpc, blockRequest, explorer, parseBlock, ponsV3, quantity, robinhoodChain, robinhoodChainId } from "./robinhood-launches.js";
 
-const selectors = ["0x06fdde03", "0x95d89b41", "0x313ce567", "0x18160ddd"];
+export const erc20IdentitySelectors = ["0x06fdde03", "0x95d89b41", "0x313ce567", "0x18160ddd"];
 const rpcSource = "Robinhood Chain RPC";
 const fallbackSource = "Pinax Robinhood Chain RPC";
 const poolInitialize = "0xdd466e674ea557f56295e2d0218a125ea4b4f0f6f3307b95f85e6110838d6438";
@@ -33,6 +33,15 @@ function tokenText(value, limit) {
   }
 }
 
+export function decodeErc20Identity([nameRaw, symbolRaw, decimalsRaw, supplyRaw]) {
+  const precision = unsignedWord(decimalsRaw);
+  return {
+    name: tokenText(nameRaw, 96), symbol: tokenText(symbolRaw, 32),
+    decimals: precision != null && precision <= 36n ? Number(precision) : null,
+    totalSupplyRaw: unsignedWord(supplyRaw)?.toString() ?? null,
+  };
+}
+
 export async function readTokenMetadata(launches, observedAt, rpc = alphaRpc, source = rpcSource) {
   // Some public nodes serve the safe tag but prune numeric-block state queries.
   // Read the tag on both sides of the calls so changed anchors never acquire a citation.
@@ -41,7 +50,7 @@ export async function readTokenMetadata(launches, observedAt, rpc = alphaRpc, so
   const head = parseBlock(rawHead);
   const eligible = launches.filter(launch => launch.block <= head.number);
   if (head.at > observedAt + 30_000 || !eligible.length) return [];
-  const reads = eligible.flatMap(launch => selectors.map(data => ({
+  const reads = eligible.flatMap(launch => erc20IdentitySelectors.map(data => ({
     method: "eth_call", params: [{ to: launch.contract, data }, "safe"], allowFailure: true,
   })));
   const results = await rpc(reads);
@@ -49,12 +58,8 @@ export async function readTokenMetadata(launches, observedAt, rpc = alphaRpc, so
   const confirmation = parseBlock((await rpc([blockRequest("safe")]))[0]);
   if (confirmation.hash !== head.hash || confirmation.number !== head.number) throw new Error("metadata_block_changed");
   return eligible.flatMap((launch, index) => {
-    const [nameRaw, symbolRaw, decimalsRaw, supplyRaw] = results.slice(index * selectors.length, (index + 1) * selectors.length);
-    const name = tokenText(nameRaw, 96);
-    const symbol = tokenText(symbolRaw, 32);
-    const precision = unsignedWord(decimalsRaw);
-    const decimals = precision != null && precision <= 36n ? Number(precision) : null;
-    const totalSupplyRaw = unsignedWord(supplyRaw)?.toString() ?? null;
+    const size = erc20IdentitySelectors.length;
+    const { name, symbol, decimals, totalSupplyRaw } = decodeErc20Identity(results.slice(index * size, (index + 1) * size));
     if (name == null && symbol == null && decimals == null && totalSupplyRaw == null) return [];
     return [{ tokenId: launch.id, launchEvidenceId: launch.evidenceId, name, symbol, decimals, totalSupplyRaw, source,
       sourceUrl: explorer + "/address/" + launch.contract, block: head.number, blockHash: head.hash, blockAt: head.at,

@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import type { MouseEvent } from "react";
 import type { z } from "zod";
-import type { alphaActivity, alphaToken, launches } from "../mcp/contracts.js";
+import type { alphaActivity, alphaToken, curatedMarketDirectorySchema, launches } from "../mcp/contracts.js";
 import { AlphaResearchDetail, FlowValue, TokenGlyph, age, hasPoolFlow, short, stamp } from "./AlphaActivity.js";
+import { CuratedMarketDetail, marketPrice } from "./CuratedMarketDetail.js";
+import type { CuratedMarket } from "./CuratedMarketDetail.js";
 import { activityWindows, previewMarkets } from "./alpha-preview.js";
 import type { ActivityWindow, PreviewMarket } from "./alpha-preview.js";
 import "./alpha-activity.css";
@@ -11,10 +13,10 @@ type Catalog = z.infer<typeof launches>;
 type Activity = z.infer<typeof alphaActivity>;
 type Token = z.infer<typeof alphaToken>;
 type Flow = Activity["rows"][number];
-type Tab = "New" | "Pool activity";
+type Tab = "Markets" | "New" | "Pool activity";
 
 type View = Tab | "Preview";
-type Column = "token" | "network" | "market" | "age" | "swaps" | "flow" | "price" | "change" | "volume" | "liquidity" | "marketCap" | "fdv";
+type Column = "token" | "network" | "market" | "age" | "swaps" | "flow" | "price" | "change" | "volume" | "liquidity" | "marketCap" | "fdv" | "coverage";
 type Sort = { column: Column; direction: "ascending" | "descending" };
 type DirectoryRow = {
   id: string;
@@ -24,15 +26,18 @@ type DirectoryRow = {
   venue: string | null;
   launchedAt?: number;
   flow?: Flow;
+  curated?: CuratedMarket;
   preview?: PreviewMarket;
 };
 
-const views = [["New", "New"], ["Pool activity", "Pool activity"], ["Preview", "Cross-chain preview"]] as const;
+const views = [["Markets", "Covered pools"], ["New", "New"], ["Pool activity", "Pool activity"], ["Preview", "Cross-chain preview"]] as const;
+const curatedColumns: Column[] = ["token", "network", "market", "price", "swaps", "coverage"];
 const liveColumns: Column[] = ["token", "network", "market", "age", "swaps", "flow"];
 const previewColumns: Column[] = ["token", "network", "market", "price", "change", "swaps", "volume", "liquidity", "marketCap", "fdv"];
 const labels: Record<Column, string> = {
   token: "Token", network: "Network", market: "Market", age: "Age", swaps: "Swaps", flow: "Net flow",
   price: "Price", change: "Change", volume: "Volume", liquidity: "Liquidity", marketCap: "Market cap", fdv: "FDV",
+  coverage: "Finalized at",
 };
 const alphaMaxFinalityLagMs = 30 * 60_000;
 const dollars = new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumSignificantDigits: 5 });
@@ -93,6 +98,7 @@ function sortValue(row: DirectoryRow, column: Column, windowIndex: number) {
     case "token": return tokenLabel(row);
     case "network": return row.network;
     case "market": return row.venue;
+    case "coverage": return row.curated?.anchor?.at ?? null;
     case "age": return row.launchedAt === undefined ? null : -row.launchedAt;
     case "swaps": return preview ? preview.swaps[windowIndex] :
       hasPoolFlow(row.flow) ? row.flow.buys + row.flow.sells : null;
@@ -114,11 +120,17 @@ function compareRows(left: DirectoryRow, right: DirectoryRow, sort: Sort, window
 
 function MarketCell({ row, column, windowIndex, now }: { row: DirectoryRow; column: Column; windowIndex: number; now: number }) {
   const preview = row.preview;
+  const curated = row.curated;
+  if (curated && column === "coverage") return <>{curated.anchor ? stamp.format(curated.anchor.at) : "—"}
+    {curated.state === "stale" ? " · retained" : ""}</>;
+  if (curated && column === "price") return curated.price ? <span title={stamp.format(curated.price.at)}>
+    {marketPrice(curated.price.value, curated.quoteUnit)}</span> : "—";
+  if (curated && column === "swaps") return curated.history?.scanned != null ? counts.format(curated.history.swaps.length) : "—";
   const value = sortValue(row, column, windowIndex);
   if (column === "flow") return <FlowValue flow={row.flow}/>;
   if (value === null) return <span className="muted">—</span>;
   if (column === "network") return row.network;
-  if (column === "market") return <>{preview && <span className="alpha-pair-quote">{preview.quote}</span>}{row.venue}</>;
+  if (column === "market") return <>{(curated || preview) && <span className="alpha-pair-quote">{curated?.quoteUnit ?? preview?.quote}</span>}{row.venue}</>;
   if (column === "age" && row.launchedAt !== undefined) return <time dateTime={new Date(row.launchedAt).toISOString()}
     title={stamp.format(row.launchedAt)}>{age(row.launchedAt, now)}</time>;
   if (typeof value !== "number") return null;
@@ -137,7 +149,8 @@ function plainClick(event: MouseEvent<HTMLAnchorElement>) {
 
 export function Alpha({ tokenId, onSelectToken }: { tokenId?: string | null; onSelectToken?: (id: string | null) => void }) {
   const [tab, setTab] = useState<View>(() =>
-    !tokenId && new URLSearchParams(window.location.search).get("alphaPreview") === "1" ? "Preview" : "New");
+    tokenId ? "New" : new URLSearchParams(window.location.search).get("alphaPreview") === "1" ? "Preview" : "Markets");
+  const [poolId, setPoolId] = useState(() => new URLSearchParams(location.search).get("pool"));
   const [page, setPage] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
   const [network, setNetwork] = useState("");
@@ -147,10 +160,13 @@ export function Alpha({ tokenId, onSelectToken }: { tokenId?: string | null; onS
   const [sort, setSort] = useState<Sort | null>(null);
   const [sampleId, setSampleId] = useState<string | null>(null);
   const demo = tab === "Preview" && !tokenId;
+  const curated = tab === "Markets" && !tokenId;
+  const marketRead = useAlphaData<z.infer<typeof curatedMarketDirectorySchema>>(curated ? "/api/alpha/markets" : null);
+  const market = curated && poolId ? marketRead.data?.markets.find(item => item.id === poolId) : undefined;
   const windowIndex = activityWindows.indexOf(activityWindow);
   const pageQuery = "?" + new URLSearchParams({ limit: "100", ...(page ? { page } : {}) });
-  const catalogResult = useAlphaData<Catalog>(demo ? null : "/api/alpha/launches" + pageQuery, page ? 0 : 60_000);
-  const activityResult = useAlphaData<Activity>(demo ? null : "/api/alpha/activity");
+  const catalogResult = useAlphaData<Catalog>(demo || curated ? null : "/api/alpha/launches" + pageQuery, page ? 0 : 60_000);
+  const activityResult = useAlphaData<Activity>(demo || curated ? null : "/api/alpha/activity");
   const { data: catalog } = catalogResult;
   const { data: activity } = activityResult;
   const flowById = new Map(activity?.rows.map(row => [row.token, row]));
@@ -166,19 +182,22 @@ export function Alpha({ tokenId, onSelectToken }: { tokenId?: string | null; onS
   const samples: DirectoryRow[] = previewMarkets.map(preview => ({ id: preview.id,
     identity: { name: preview.name, symbol: preview.symbol },
     network: preview.network, venue: preview.venue, preview }));
-  const source = demo ? samples : tab === "Pool activity" ? flows : recent;
-  const networks = [...new Set(demo ? samples.map(row => row.network) :
+  const covered: DirectoryRow[] = marketRead.data?.markets.map(item => ({ id: item.id, contract: item.token,
+    identity: item.identity, network: item.network, venue: item.venue, curated: item })) ?? [];
+  const source = demo ? samples : curated ? covered : tab === "Pool activity" ? flows : recent;
+  const networks = [...new Set(demo || curated ? source.map(row => row.network) :
     [catalog?.chain, activity?.chain].filter(value => value !== undefined))].sort();
   const needle = filter.trim().toLowerCase();
   const addressFilter = /^(?:4663:)?(0x[0-9a-f]{4,40})$/.exec(needle)?.[1];
-  const lookupId = !demo && addressFilter?.length === 42 ? `4663:${addressFilter}` : null;
+  const lookupId = !demo && !curated && addressFilter?.length === 42 ? `4663:${addressFilter}` : null;
   const rows = source.filter(row => {
     if (network && row.network !== network) return false;
-    if (!demo && activeOnly && !(row.flow?.buys || row.flow?.sells)) return false;
+    if (!demo && activeOnly && !(row.curated?.history?.swaps.length || row.flow?.buys || row.flow?.sells)) return false;
     if (demo && (row.preview?.liquidity ?? 0) < minLiquidity) return false;
     if (addressFilter) return row.contract?.startsWith(addressFilter);
     const names = [row.identity?.name, row.identity?.symbol];
-    return names.some(Boolean) && [...names, row.contract].some(value => value?.toLowerCase().includes(needle));
+    return (names.some(Boolean) || (curated && needle.length >= 8 && row.contract?.toLowerCase().startsWith(needle))) &&
+      [...names, row.contract].some(value => value?.toLowerCase().includes(needle));
   });
   const activeSort: Sort | null = sort ?? (demo ? { column: "volume", direction: "descending" } :
     tab === "New" ? { column: "age", direction: "ascending" } : null);
@@ -196,17 +215,39 @@ export function Alpha({ tokenId, onSelectToken }: { tokenId?: string | null; onS
   const sampleMinutes = activity?.fromAt != null && activity.throughAt != null
     ? Math.round((activity.throughAt - activity.fromAt) / 60_000) : null;
   const retainedFlow = activity?.status === "stale" || (activity?.throughAt != null && now - activity.throughAt > alphaMaxFinalityLagMs);
-  const columns = demo ? previewColumns : liveColumns;
+  const columns = demo ? previewColumns : curated ? curatedColumns : liveColumns;
+
+  useEffect(() => {
+    function onHistory() {
+      const url = new URL(location.href);
+      const selected = url.searchParams.get("pool");
+      setPoolId(selected);
+      if (selected) setTab("Markets");
+      else if (url.searchParams.get("alphaPreview") === "1") setTab("Preview");
+    }
+    window.addEventListener("popstate", onHistory);
+    return () => window.removeEventListener("popstate", onHistory);
+  }, []);
 
   function changeView(view: View) {
     if (view === tab) return;
-    if ((view === "Preview") !== demo) setNetwork("");
+    setNetwork("");
     setTab(view);
     setSort(null);
+    setPoolId(null);
     const url = new URL(location.href);
+    url.searchParams.delete("pool");
     if (view === "Preview") url.searchParams.set("alphaPreview", "1");
     else url.searchParams.delete("alphaPreview");
     if (url.href !== location.href) history.replaceState(history.state, "", url);
+  }
+
+  function selectPool(id: string | null) {
+    setPoolId(id);
+    const path = id ? `/alpha?${new URLSearchParams({ pool: id })}` : "/alpha";
+    if (id) history.pushState(history.state, "", path);
+    else history.replaceState(history.state, "", path);
+    focusAfterUpdate(id ? "alpha-token-title" : "alpha-filter");
   }
 
   function changeSort(column: Column) {
@@ -226,9 +267,13 @@ export function Alpha({ tokenId, onSelectToken }: { tokenId?: string | null; onS
 
   return <main className="workspace alpha-workspace alpha-research" aria-label="Alpha">
     <h1 className="visually-hidden">Alpha</h1>
-    {tokenId || sample ? <div className="alpha-detail-view">
+    {tokenId || sample || (curated && poolId) ? <div className="alpha-detail-view">
       <nav className="alpha-detail-nav" aria-label="Discovery">
-        {sample ? <button type="button" onClick={() => { setSampleId(null); focusAfterUpdate("alpha-filter"); }}>← All tokens</button>
+        {curated && poolId ? <a href="/alpha" onClick={event => {
+          if (!plainClick(event)) return;
+          event.preventDefault();
+          selectPool(null);
+        }}>← Covered pools</a> : sample ? <button type="button" onClick={() => { setSampleId(null); focusAfterUpdate("alpha-filter"); }}>← All tokens</button>
           : <a href="/alpha" onClick={event => {
             if (!onSelectToken || !plainClick(event)) return;
             event.preventDefault();
@@ -237,7 +282,9 @@ export function Alpha({ tokenId, onSelectToken }: { tokenId?: string | null; onS
           }}>← All tokens</a>}
         {sample && <span>Simulated data</span>}
       </nav>
-      {sample ? <PreviewDetail market={sample} windowIndex={windowIndex}/> :
+      {curated && poolId ? market ? <CuratedMarketDetail market={market}/> : <p className="alpha-empty" role="status">
+        {marketRead.error ? "Couldn’t refresh the pool snapshot." : marketRead.data ? "This pool is outside the covered catalog." : "Loading chain evidence…"}</p>
+        : sample ? <PreviewDetail market={sample} windowIndex={windowIndex}/> :
         <AlphaResearchDetail key={tokenId} token={detail.data} selected={selectedRow} error={detail.error} pending={!detail.data}/>}
     </div> : <section className="alpha-directory" aria-label="Discover tokens">
       <header className="alpha-directory-controls">
@@ -265,13 +312,14 @@ export function Alpha({ tokenId, onSelectToken }: { tokenId?: string | null; onS
       </header>
       {demo && <p className="alpha-preview-notice"><strong>Simulated data</strong></p>}
       <div className="alpha-table-wrap">
-        {rows.length ? <table className={`alpha-directory-table ${demo ? "alpha-preview-table" : ""}`}>
+        {rows.length ? <table className={`alpha-directory-table ${demo ? "alpha-preview-table" : curated ? "alpha-curated-table" : ""}`}>
           <thead><tr>{columns.map(column => <th key={column} scope="col" className={`alpha-col-${column}`}
             aria-sort={activeSort?.column === column ? activeSort.direction : undefined}>
-            <button type="button" onClick={() => changeSort(column)}>
+            {curated && column === "price" ? "Native price" : curated && column === "swaps" ? "Sampled swaps" :
+              <button type="button" onClick={() => changeSort(column)}>
               {demo && ["change", "swaps", "volume"].includes(column) ? `${activityWindow} ${labels[column].toLowerCase()}` : labels[column]}
               {activeSort?.column === column && <span aria-hidden="true">{activeSort.direction === "ascending" ? "↑" : "↓"}</span>}
-            </button>
+            </button>}
           </th>)}</tr></thead>
           <tbody>{rows.map(row => {
             const identity = <><TokenGlyph identity={row.identity} contract={row.contract ?? row.id}/>
@@ -280,7 +328,9 @@ export function Alpha({ tokenId, onSelectToken }: { tokenId?: string | null; onS
                   row.contract && (row.identity?.name || row.identity?.symbol) ? short(row.contract) : null]
                   .filter(Boolean).join(" · ")}<span className="alpha-token-network">{row.network}</span></small></span></>;
             return <tr key={row.id}>
-              <th scope="row">{row.preview ? <button className="alpha-token-link" type="button"
+              <th scope="row">{row.curated ? <a className="alpha-token-link" href={`/alpha?${new URLSearchParams({ pool: row.id })}`}
+                onClick={event => { if (plainClick(event)) { event.preventDefault(); selectPool(row.id); } }}>{identity}</a>
+                : row.preview ? <button className="alpha-token-link" type="button"
                 onClick={() => { setSampleId(row.id); focusAfterUpdate("alpha-token-title"); }}>{identity}</button>
                 : <a className="alpha-token-link" href={`/alpha/${row.id}`} onClick={event => inspect(event, row.id)}>{identity}</a>}</th>
               {columns.slice(1).map(column => <td className={`alpha-col-${column}`} key={column}>
@@ -291,16 +341,20 @@ export function Alpha({ tokenId, onSelectToken }: { tokenId?: string | null; onS
         </table> : <p className="alpha-empty">
           {lookupId ? <a href={`/alpha/${lookupId}`} onClick={event => inspect(event, lookupId)}>Look up this contract</a>
             : needle || network || (demo ? minLiquidity > 0 : activeOnly) ? "No tokens match these filters."
+            : curated && marketRead.data ? source.every(row => row.curated?.reason === "pending_collection")
+              ? "Waiting for the first finalized pool snapshots." : "No named pools are available. Search by token address."
             : source.length ? "No named tokens in this view. Search by contract address."
+            : curated ? marketRead.error ? "Couldn’t refresh the pool snapshots." : "Loading covered pools."
             : tab === "New" && catalog?.state === "partial" ? "No launches on this page." : coverage}</p>}
       </div>
       <footer className="alpha-directory-footer">
         <div className="alpha-result-context">
           <span>{rows.length} shown{!demo && tab === "New" && (page || catalog?.nextPage) ? " on this page" : ""}</span>
-          {!demo && <span role="status">{coverage}{throughAt != null && <>
+          {curated && <span role="status">{marketRead.error ? "Pool refresh delayed" : "Public RPC · Native units · Bounded swap samples"}</span>}
+          {!demo && !curated && <span role="status">{coverage}{throughAt != null && <>
             {" · "}<time dateTime={new Date(throughAt).toISOString()} title={stamp.format(throughAt)}>
               {finalityDelayed ? age(throughAt, now) + " ago" : stamp.format(throughAt)}</time></>}</span>}
-          {!demo && sampleMinutes !== null && <span>ETH pool flow · {sampleMinutes}m sample{retainedFlow ? " · last retained" : ""}</span>}
+          {!demo && !curated && sampleMinutes !== null && <span>ETH pool flow · {sampleMinutes}m sample{retainedFlow ? " · last retained" : ""}</span>}
         </div>
         {!demo && tab === "New" && (page || catalog?.nextPage) && <div className="alpha-pages">
           {page && <button type="button" onClick={() => setPage(null)}>Latest</button>}

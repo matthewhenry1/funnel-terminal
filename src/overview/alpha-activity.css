@@ -122,12 +122,14 @@ button.alpha-token-link:hover:not(:disabled) { background: transparent; }
 }
 @media (max-width: 780px) {
   .alpha-directory-table :is(.alpha-col-market, .alpha-col-swaps, .alpha-col-liquidity) { display: none; }
+  .alpha-curated-table .alpha-col-coverage { display: none; }
   .alpha-directory-controls { padding-bottom: 8px; }
   .alpha-filters { width: 100%; flex-wrap: wrap; }
   .alpha-filters input { flex: 1 1 130px; min-width: 0; }
 }
 @media (max-width: 550px) {
   .alpha-directory-table :is(.alpha-col-network, .alpha-col-price) { display: none; }
+  .alpha-curated-table .alpha-col-price { display: table-cell; }
   .alpha-directory-table th:first-child { width: 58%; }
   .alpha-token-network { display: block; }
   .alpha-token-link strong, .alpha-token-link small { max-width: min(155px, 37vw); }

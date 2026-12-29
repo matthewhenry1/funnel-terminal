@@ -5,6 +5,8 @@ import test from "node:test";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { AlphaCollector } from "../src/events/alpha-collector.js";
 import worker from "../src/index.js";
+import { curatedMarkets } from "../src/onchain/curated-markets.js";
+import { decodePumpSwapTrades, pumpSwapVirtualQuote } from "../src/onchain/curated-solana-market.js";
 import { alphaRpc, blockTag, decodeLaunch, ponsV3 } from "../src/onchain/robinhood-launches.js";
 import { decodePoolSwap, summarizePoolActivity, v4Swap } from "../src/onchain/robinhood-activity.js";
 import { marketMaxAge, tokenMarket } from "../src/onchain/robinhood-research.js";
@@ -19,6 +21,35 @@ function textResult(value) {
   const bytes = Buffer.from(value);
   return "0x" + word(32) + word(bytes.length) + bytes.toString("hex").padEnd(Math.ceil(bytes.length / 32) * 64, "0");
 }
+
+test("PumpSwap receipts bind native trade amounts to the verified pool and invoking program", () => {
+  const market = curatedMarkets.find(entry => entry.id === "troll-solana");
+  const account = Buffer.from("3a6a41b14153f8720e8b8ef112fe2be81c3fbfe8e04e30a1cdf02289d5ed0efd", "hex");
+  const event = Buffer.alloc(152);
+  Buffer.from([103, 244, 82, 31, 44, 245, 119, 119]).copy(event);
+  account.copy(event, 120);
+  event.writeBigUInt64LE(2_000_000n, 16);
+  event.writeBigUInt64LE(50_000_000n, 64);
+  const witness = { slot: 487182951, blockTime: 1_798_494_312, signature: "s".repeat(88) };
+  const outerProgram = "11111111111111111111111111111111";
+  const record = "Program data: " + event.toString("base64");
+  const receipt = { ...witness, transaction: { signatures: [witness.signature] }, meta: { err: null, logMessages: [
+    `Program ${outerProgram} invoke [1]`, record, `Program ${market.program} invoke [2]`, record,
+    `Program ${market.program} success`, record, `Program ${outerProgram} success`,
+  ] } };
+  const [swap, extra] = decodePumpSwapTrades(receipt, witness, market, 6);
+  assert.equal(extra, undefined);
+  assert.equal(swap.direction, "buy");
+  assert.equal(swap.quoteRaw, "50000000");
+  assert.equal(swap.baseRaw, "2000000");
+  assert.equal(swap.price, 0.025);
+  assert.deepEqual(decodePumpSwapTrades(receipt, witness, { ...market, pool: market.token }, 6), []);
+  assert.deepEqual(decodePumpSwapTrades(receipt, { ...witness, slot: witness.slot + 1 }, market, 6), []);
+  const pool = Buffer.alloc(261, 0xff);
+  pool.writeBigInt64LE(-2n, 245);
+  assert.equal(pumpSwapVirtualQuote(pool), -2n);
+  assert.equal(pumpSwapVirtualQuote(pool.subarray(0, 245)), 0n);
+});
 
 function durableState(sqlite) {
   return { storage: {
@@ -41,6 +72,85 @@ function durableState(sqlite) {
     },
   } };
 }
+
+test("covered pools share finalized snapshots through HTTP and MCP and retain them on RPC failure", async t => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  const state = durableState(db);
+  let collector = new AlphaCollector(state);
+  const env = { ALPHA_COLLECTOR: { getByName: () => ({
+    fetch: (input, options) => collector.fetch(new Request(input, options)),
+  }) } };
+  const market = curatedMarkets.find(entry => entry.id === "pepe-ethereum");
+  const tip = 26_700_000;
+  const blockTime = at / 1000;
+  let now = at + 1_000;
+  let upstream = 0;
+  let rateLimited = false;
+  const hex = (...values) => "0x" + values.map(word).join("");
+  const log = { removed: false, address: market.pool, blockNumber: blockTag(tip), blockHash: hex(tip),
+    transactionHash: hex(1), logIndex: "0x0", data: hex(0, 5n * 10n ** 18n, 1000n * 10n ** 18n, 0),
+    topics: ["0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822"] };
+  const calls = { "0x0dfe1681": hex(market.token), "0xd21220a7": hex(market.quoteToken),
+    "0xc45a0155": hex(market.factory), "0x313ce567": hex(18), "0x06fdde03": textResult("Pepe"),
+    "0x95d89b41": textResult("PEPE"), "0x18160ddd": hex(1000n * 10n ** 18n),
+    "0x0902f1ac": hex(1000n * 10n ** 18n, 5n * 10n ** 18n, blockTime),
+    ["0xe6a43905" + word(market.token) + word(market.quoteToken)]: hex(market.pool) };
+  t.mock.method(Date, "now", () => now);
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    upstream++;
+    if (url !== market.endpoint || rateLimited) return new Response(null, { status: 429 });
+    return Response.json(JSON.parse(options.body).map(({ id, method, params }) => {
+      if (method === "eth_chainId") return { id, result: "0x1" };
+      if (method === "eth_getBlockByNumber") {
+        const position = params[0] === "finalized" ? tip : Number(params[0]);
+        return { id, result: { number: blockTag(position), timestamp: blockTag(blockTime - (tip - position)),
+          hash: hex(position), parentHash: hex(position - 1) } };
+      }
+      if (method === "eth_getLogs") {
+        assert.equal(Number(params[0].fromBlock), tip - market.lookback + 1);
+        assert.equal(Number(params[0].toBlock), tip);
+        return { id, result: [log] };
+      }
+      assert.equal(method, "eth_call");
+      assert.deepEqual(params[1], { blockHash: log.blockHash, requireCanonical: true });
+      assert.ok(Object.hasOwn(calls, params[0].data), params[0].data);
+      return { id, result: calls[params[0].data] };
+    }));
+  });
+  const origin = "https://terminal.example";
+  const read = async (id = market.id) => (await worker.fetch(new Request(`${origin}/api/alpha/markets?id=${id}`), env)).json();
+  assert.equal((await read()).markets[0].reason, "pending_collection");
+  assert.equal(upstream, 0);
+  await collector.collectMarkets();
+  collector = new AlphaCollector(state);
+  const snapshot = await read();
+  assert.equal(snapshot.markets[0].identity.symbol, "PEPE");
+  assert.equal(snapshot.markets[0].price.value, 0.005);
+  assert.equal(snapshot.markets[0].marketCap, null);
+  assert.equal(snapshot.markets[0].history.swaps[0].direction, "buy");
+  assert.equal(snapshot.markets[0].anchor.hash, log.blockHash);
+  const client = new Client({ name: "alpha-curated-test", version: "1.0.0" });
+  await client.connect(new StreamableHTTPClientTransport(new URL(origin + "/mcp"), {
+    fetch: (input, init) => worker.fetch(new Request(input, init), env),
+  }));
+  t.after(() => client.close());
+  const beforeReads = upstream;
+  const readMcp = async () => {
+    const result = await client.callTool({ name: "get_alpha_markets", arguments: { id: market.id } });
+    assert.equal(result.isError, undefined, JSON.stringify(result.content));
+    return result.structuredContent;
+  };
+  assert.deepEqual(await readMcp(), snapshot);
+  await collector.collectMarkets();
+  assert.equal(upstream, beforeReads);
+  now += 300_001;
+  rateLimited = true;
+  await collector.collectMarkets();
+  const retained = await read();
+  assert.deepEqual(retained.markets[0], { ...snapshot.markets[0], state: "stale", reason: "rpc_rate_limited" });
+  assert.deepEqual(await readMcp(), retained);
+});
 
 test("current and legacy launch receipts retain identities and only map a verified same-transaction pool", () => {
   const direct = decodeLaunch(log, { number: launchBlock, hash: log.blockHash, at }, receiptLogs);
