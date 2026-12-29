@@ -45,4 +45,8 @@ PAPER_EXECUTOR_ACCOUNTS='{"operator":"replace_with_a_random_url_safe_token"}'
 
 In Trade, link the paper account using the token. The browser keeps it in memory. Use the same token in the `Authorization: Bearer …` header for the Streamable HTTP endpoint `/mcp/execution`. The account's paper records persist independently of a browser session. The browser-local paper workspace remains available. An injected wallet connection is separate from this operator credential.
 
+## WalletConnect relay
+
+Injected Ethereum wallets and Solana Wallet Standard wallets connect in Trade's Onchain mode. To enable WalletConnect QR sessions, set `WALLETCONNECT_PROJECT_ID` to the app's public project ID in `.dev.vars`. Allow `https://terminal.matthewhenry.dev` in the relay dashboard for hosted use. The relay permits localhost for development. [Reown relay configuration](https://docs.reown.com/cloud/relay)
+
 Use the [durable replay proof](TRADE-PLAN.md#durable-replay-proof) with a retained NVDA filing cursor from research MCP. The authenticated runner uses deterministic fixture prices. Its `POST /api/trade/paper-runs` accepts `{"cursor": 123}` with the actual retained cursor. Poll `GET /api/trade/paper-runs?id=<returned-id>` with the same account until the run settles. Read both receipt IDs on execution MCP and compare to the linked browser ledger in fixture NVDA mode.

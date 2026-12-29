@@ -10,7 +10,7 @@ import type { ExecutionPositions, ExecutionQuoteResult, ExecutionReceipt, Execut
 import { fixtureTicker, stockTokenPair, stockTokenPairs } from "../market/venue-markets.js";
 import type { StockTokenPair } from "../market/venue-markets.js";
 import { equitySessionCloseTime } from "../market/us-equity-sessions.js";
-import { TradeWallet } from "./TradeWallet.js";
+import { PaperWallet, TradeWallet } from "./TradeWallet.js";
 import "./trade.css";
 
 type Underlying = {
@@ -120,11 +120,14 @@ async function paperCall<Result extends ExecutionPositions | ExecutionQuoteResul
 }
 
 export function Trade(props: TradeProps) {
+  const [mode, setMode] = useState<"paper" | "onchain">("paper");
+  const [openedOnchain, setOpenedOnchain] = useState(false);
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [linking, setLinking] = useState(false);
   const [linkError, setLinkError] = useState<string | null>(null);
   const [sharedBusy, setSharedBusy] = useState(false);
   const [showLink, setShowLink] = useState(false);
+  useEffect(() => setMode("paper"), [props.market.ticker, props.fixture]);
 
   async function link(token: string) {
     setLinking(true);
@@ -144,7 +147,7 @@ export function Trade(props: TradeProps) {
   }
 
   const connections = <div className="trade-connections">
-    <TradeWallet chainId={props.market.chainId}/>
+    <PaperWallet chainId={props.market.chainId}/>
     <section className="trade-connection" aria-label="Paper account">
       {accessToken ? <button type="button" disabled={sharedBusy} onClick={() => setAccessToken(null)}>Unlink paper account</button>
         : <button type="button" aria-expanded={showLink} disabled={linking || sharedBusy} onClick={() => { setShowLink(!showLink); setLinkError(null); }}>Link paper account</button>}
@@ -161,10 +164,19 @@ export function Trade(props: TradeProps) {
       {linkError && <p role="status" className="down">{linkError}</p>}
     </section>
   </div>;
-  return <main className="workspace trade-workspace" aria-labelledby="trade-heading">
-    {connections}
-    <TradeTicket key={`${props.market.ticker}:${props.fixture}:${Boolean(accessToken)}`} {...props}
-      accessToken={accessToken} linking={linking} setSharedBusy={setSharedBusy}/>
+  return <main className="workspace trade-workspace" aria-label="Trade">
+    <nav className="trade-mode" aria-label="Trade mode">
+      <div className="trade-directions">
+        <button type="button" aria-pressed={mode === "paper"} onClick={() => setMode("paper")}>Paper</button>
+        <button type="button" aria-pressed={mode === "onchain"} onClick={() => { setMode("onchain"); setOpenedOnchain(true); }}>Onchain</button>
+      </div>
+    </nav>
+    <div hidden={mode !== "paper"}>
+      {connections}
+      <TradeTicket key={`${props.market.ticker}:${props.fixture}:${Boolean(accessToken)}`} {...props}
+        accessToken={accessToken} linking={linking} setSharedBusy={setSharedBusy}/>
+    </div>
+    {openedOnchain && <div hidden={mode !== "onchain"}><TradeWallet/></div>}
   </main>;
 }
 

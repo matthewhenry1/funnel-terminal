@@ -9,6 +9,8 @@ import { perpetualRanges, queryPerpetual } from "./market/hyperliquid-perpetuals
 import { defaultTradeTicker, perpetualMarket, perpetualTickers, stockTokenPair } from "./market/venue-markets.js";
 import { loadStockTokenQuote, tradeRequest } from "./trade/robinhood-stock-token.js";
 import { handlePaperExecution } from "./trade/execution.js";
+import { handleOnchainMcp, handleOnchainTrade } from "./trade/onchain-execution.js";
+import { handleWalletAuth } from "./trade/wallet-auth.js";
 import { handlePaperReplay } from "./agent/paper-replay.js";
 import { historyRanges } from "./market/history.js";
 import { instruments, liveSources, tendies } from "./market/instruments.js";
@@ -26,6 +28,8 @@ export { NewsDiscoveryLog } from "./events/news-discovery-log.js";
 export { FilingLog } from "./events/filing-log.js";
 export { AlphaCollector } from "./events/alpha-collector.js";
 export { PaperExecutor } from "./events/paper-executor.js";
+export { OnchainTradeIntents } from "./trade/onchain-execution.js";
+export { WalletAuth } from "./trade/wallet-auth.js";
 export { PaperReplayAgent } from "./agent/paper-replay.js";
 const instrumentUnits = new Map([...instruments, tendies].map(item => [item.id, item.unit]));
 const marketCapCollector = "market-cap-inputs-v2";
@@ -464,6 +468,9 @@ export default {
 function serve(request, env = {}, context) {
   const url = new URL(request.url);
   const { pathname, searchParams } = url;
+  if (pathname === "/api/trade/onchain") return handleOnchainTrade(request, env);
+  if (pathname === "/api/trade/auth/challenge" || pathname === "/api/trade/auth/exchange") return handleWalletAuth(request, env);
+  if (pathname === "/mcp/trade") return handleOnchainMcp(request, env);
   if (pathname === "/api/trade/paper" || pathname === "/mcp/execution") return handlePaperExecution(request, env);
   if (pathname === "/api/trade/paper-runs") return handlePaperReplay(request, env);
   if (pathname === "/mcp") {

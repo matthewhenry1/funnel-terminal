@@ -1,6 +1,6 @@
 # Trade and wallet execution
 
-Trade is a shared interface to a verified protocol route. Browser users can preview and paper trade manually. An agent can use the same operation contract through authenticated MCP. Terminal records decisions and simulated fills. Wallet keys and signing stay with external wallets or signers.
+Trade is a shared interface to verified protocol routes. The Robinhood Chain workspace records simulated fills. The onchain workspace prepares unsigned Ethereum and Solana swaps and records independently verified receipts. Wallet keys and signing stay with external wallets or signers.
 
 ## Quote and paper execution
 
@@ -28,7 +28,24 @@ For a later forward shadow run, preserve the evidence and quotes actually availa
 
 ## External wallet boundary
 
-- **Manual.** Use Reown AppKit with WalletConnect and Solana Wallet Standard. Simulate the exact transaction for the connected account, invalidate it on account or network changes and prompt in the external wallet. [AppKit network support](https://docs.reown.com/appkit/networks/overview)
+- **Manual.** Trade opens in Paper mode. Select Onchain to connect an Ethereum injected wallet or a Solana Wallet Standard wallet and select a route. WalletConnect QR sessions use the Universal Provider when the deployment has a public relay project ID. The app simulates the exact transaction for the connected account, invalidates it on account or network changes, and asks the external wallet to sign. [Ethereum wallet discovery](https://eips.ethereum.org/EIPS/eip-6963) · [Solana Wallet Standard](https://github.com/anza-xyz/wallet-standard) · [WalletConnect](https://docs.reown.com/cloud/relay)
 - **Agent.** Configure the MCP URL and an existing signer. The chain-qualified wallet address is the account identity. Before connecting, the wallet-aware connector signs a single-use challenge bound to Terminal's HTTPS origin and execution endpoint. It supplies the resulting short-lived token through the MCP SDK's transport auth provider and renews it automatically with a fresh challenge. Wallet challenge handling is a feature of the connector. The app quotes and prepares the swap. The agent signs and broadcasts through its signer and returns the transaction ID for onchain verification. [Sign-In with Ethereum](https://eips.ethereum.org/EIPS/eip-4361) · [Sign-In with Solana](https://solana.com/developers/docs/frontend/messages-and-auth) · [MCP transport authentication](https://ts.sdk.modelcontextprotocol.io/v2/clients/machine-auth)
 - **Signer setup.** Wallet provisioning, key storage and owner delegation to a hosted agent are a separate product. The agent uses the resulting signer through the same connection flow.
-- **Pilot.** Prove one same-chain swap each on Ethereum and Solana using forks or testnets. Check automatic reconnection after a restart and session expiry, ambiguous broadcast recovery, and receipt finality. Verify issuer, participant and venue eligibility before a separate live pilot. [Robinhood disclosures](https://robinhood.com/us/en/support/articles/robinhood-chain-mainnet/)
+- **Routes.** Start with exact-input ETH to USDC through Uniswap v2 and SOL to USDC through Raydium AMM v4. The quoted minimum output is a floor. Prepare verifies the current chain, route, recipient and expiry and requires a successful simulation. A transaction ID is evidence of submission. A matching finalized receipt and verified output to the wallet establish settlement. Alpha discovery remains separate from the supported Trade route catalog.
+
+### Agent tools
+
+Connect to `/mcp/trade` with [`connectWalletMcpTrade`](../src/trade/wallet-mcp-client.js). Provide `serverUrl` and a signer with `chain`, `address` and `signMessage`. The connector accepts an Ethereum signature as hex or a Solana signature as bytes. It refreshes the execution session as needed. The browser uses the same service through `/api/trade/onchain`.
+
+| Tool | Purpose |
+| --- | --- |
+| `list_trade_routes` | List supported chains, input limits and asset decimals. |
+| `quote_swap` | Get an exact-input quote, minimum output and expiry. |
+| `prepare_swap` | Bind the quoted terms to the wallet and return a simulated, unsigned transaction and an intent ID. |
+| `get_swap_status` | Verify a transaction ID against that intent and report finality and output. |
+
+Amounts are integer strings in token base units. Set `slippageBps` to an integer from 1 through 100. Ethereum `value` is a hexadecimal JSON-RPC quantity. Solana returns a base64 transaction and the recent blockhash lifetime. The connector's `runWalletMcpSwap` helper takes an external `signAndBroadcast` callback and a durable `record` callback. Persist the signed transaction ID before submitting when the signer allows it. On an uncertain response, query that intent and transaction ID before signing a replacement.
+
+### Verification
+
+One exact-input swap per chain settled on a localhost mainnet fork. Anvil verified 0.001 ETH into 1.568952 USDC and Surfpool verified 0.001 SOL into 0.059799 USDC. Both used temporary wallets and the same receipt verification as the app. Browser wallet tests use mock signers. The hosted release can read and simulate both mainnet routes, with funds moving only when an external wallet submits a signed transaction.

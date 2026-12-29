@@ -10,7 +10,7 @@ Terminal helps a reader or agent answer what just moved, what was reported, how 
 | Alpha | A cross-network discovery table for token and pool research. The first live feed covers Robinhood Chain. | Prove the shared browser and MCP evidence path for a curated Ethereum and Solana set. Measure comparable coverage before ranking across networks. |
 | Trade | One protocol-facing quote and execution interface for browser users and agents | Run an independent Durable Object through a retained NVDA trigger, two paper fills and a restart. Read identical receipt IDs and balances through the browser and authenticated MCP. |
 
-The first Trade integration uses a simulated NVDA/USDG round trip on the existing Robinhood Chain route. Preserve manual use and keep the public research server read-only. The next execution milestone rehearses same-chain Ethereum and Solana swaps on forks or testnets. Humans connect an existing wallet, and agents bring a signer and use their wallet address as their identity. Wallet provisioning and granting a hosted agent signing access belong in a separate project. See the [execution plan](TRADE-PLAN.md#external-wallet-boundary).
+Trade offers a simulated NVDA/USDG round trip on the existing Robinhood Chain route and a separate externally signed onchain workflow. Initial onchain routes are ETH/USDC on Ethereum and SOL/USDC on Solana. Humans connect an existing wallet. Agents bring a signer and use their wallet address as their identity. Wallet provisioning and granting a hosted agent signing access belong in a separate project. See the [execution plan](TRADE-PLAN.md#external-wallet-boundary).
 
 ## Shared contract
 
