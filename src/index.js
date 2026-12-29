@@ -17,6 +17,7 @@ import { instruments, liveSources, tendies } from "./market/instruments.js";
 import { handleMcpRequest } from "./mcp/server.js";
 import { alphaCandidatesInput, alphaEventsInput, alphaTokenInput, curatedMarketsInput, launchInput } from "./mcp/contracts.js";
 import { emptyAlphaCandidates } from "./onchain/alpha-candidates.js";
+import { handlePortfolio } from "./onchain/portfolio.js";
 import { emptyPoolActivity } from "./onchain/robinhood-activity.js";
 import { emptyAlphaToken } from "./onchain/robinhood-research.js";
 import { curatedMarketDirectory, emptyCuratedMarket } from "./onchain/curated-markets.js";
@@ -471,6 +472,7 @@ function serve(request, env = {}, context) {
   const url = new URL(request.url);
   const { pathname, searchParams } = url;
   if (pathname === "/api/trade/onchain") return handleOnchainTrade(request, env);
+  if (pathname === "/api/portfolio") return handlePortfolio(request);
   if (pathname === "/api/trade/auth/challenge" || pathname === "/api/trade/auth/exchange") return handleWalletAuth(request, env);
   if (pathname === "/mcp/trade") return handleOnchainMcp(request, env);
   if (pathname === "/api/trade/paper" || pathname === "/mcp/execution") return handlePaperExecution(request, env);
@@ -584,7 +586,8 @@ function serve(request, env = {}, context) {
   const tradeRoute = /^\/trade(?:\/([\w-]{1,40}))?\/?$/.exec(pathname);
   const alphaRoute = /^\/alpha(?:\/(4663:0x[0-9a-f]{40}))?\/?$/.test(pathname);
   const shell = pathname === "/" || (tradeRoute && (!tradeRoute[1] || stockTokenPair(tradeRoute[1]))) ||
-    alphaRoute || (marketRoute && (!marketId || instrumentUnits.has(marketId) || privateInstrumentIds.has(marketId)));
+    alphaRoute || pathname === "/portfolio" || pathname === "/portfolio/" ||
+    (marketRoute && (!marketId || instrumentUnits.has(marketId) || privateInstrumentIds.has(marketId)));
   if (!shell && !["/health", "/api/overview", "/api/market-data", "/api/history", "/api/company-valuations", "/api/company-news", "/api/news-discovery"].includes(pathname)) {
     return new Response("Not found", { status: 404 });
   }

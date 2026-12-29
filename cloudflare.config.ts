@@ -9,7 +9,7 @@ export default defineConfig({
     compatibilityDate: "2026-12-01",
     entrypoint,
     observability: { enabled: true, logs: { enabled: true, invocationLogs: false } },
-    assets: { runWorkerFirst: ["/", "/markets/*", "/trade/*", "/alpha/*", "/markets", "/trade", "/alpha"] },
+    assets: { runWorkerFirst: ["/", "/markets/*", "/trade/*", "/alpha/*", "/portfolio/*", "/markets", "/trade", "/alpha", "/portfolio"] },
     env: {
       ASSETS: { type: "assets" },
       HYPERLIQUID_SPOT_DATA: bindings.text(process.env.HYPERLIQUID_SPOT_DATA === "0" ? "0" : "1"),

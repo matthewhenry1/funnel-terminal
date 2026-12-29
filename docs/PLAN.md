@@ -7,10 +7,13 @@ Terminal helps a reader or agent answer what just moved, what was reported, how 
 | Area | Purpose | Next proof |
 | --- | --- | --- |
 | Markets and Wire | A fast cross-market overview, instrument charts and attributable reporting | Recover one NVDA or AAPL filing after a disconnect and reconstruct the evidence known at receipt. Compute the later equity move relative to SPY separately. |
-| Alpha | A cross-network discovery table for token and pool research. The first live feed covers Robinhood Chain. | Prove the shared browser and MCP evidence path for a curated Ethereum and Solana set. Measure comparable coverage before ranking across networks. |
+| Alpha | A short list of tokens with a specific reason to investigate now. Start with Robinhood Chain and open the research dossier from the signal. | Prove that the browser and MCP return the same candidates and evidence. Measure candidate quality, usable coverage and zero-cost collection before expanding. |
 | Trade | One protocol-facing quote and execution interface for browser users and agents | Run an independent Durable Object through a retained NVDA trigger, two paper fills and a restart. Read identical receipt IDs and balances through the browser and authenticated MCP. |
+| Portfolio | Finalized ETH or SOL and canonical USDC balances for the connected mainnet wallet | Verify account isolation, wallet changes, and partial reads against public RPC. |
 
 Trade offers a simulated NVDA/USDG round trip on the existing Robinhood Chain route and a separate externally signed onchain workflow. Initial onchain routes are ETH/USDC on Ethereum and SOL/USDC on Solana. Humans connect an existing wallet. Agents bring a signer and use their wallet address as their identity. Wallet provisioning and granting a hosted agent signing access belong in a separate project. See the [execution plan](TRADE-PLAN.md#external-wallet-boundary).
+
+Tokenized equities on Solana are a follow-on Trade route for both browser users and autonomous MCP agents. Both use the same programmatic wallet eligibility check. The issuer or venue handles onboarding and identity verification. See the [equities execution flow](TRADE-PLAN.md#tokenized-equities-on-solana).
 
 ## Shared contract
 

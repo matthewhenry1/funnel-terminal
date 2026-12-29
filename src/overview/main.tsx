@@ -842,7 +842,8 @@ function Appearance({ dark, onChange }: { dark: boolean; onChange: (value: "ligh
 
 const AlphaResearch = lazy(() => import("./Alpha.js").then(module => ({ default: module.Alpha })));
 const PaperTrade = lazy(() => import("./Trade.js").then(module => ({ default: module.Trade })));
-type TerminalView = "markets" | "alpha" | "trade";
+const WalletPortfolio = lazy(() => import("./Portfolio.js").then(module => ({ default: module.Portfolio })));
+type TerminalView = "markets" | "alpha" | "trade" | "portfolio";
 type MarketMode = "perpetual" | "listed" | null;
 
 const instrumentIds = new Set([...instruments, tendies, ...privateCompanies].map(item => item.id));
@@ -850,7 +851,7 @@ const instrumentIds = new Set([...instruments, tendies, ...privateCompanies].map
 function readRoute() {
   const [, section, symbol] = location.pathname.split("/");
   const params = new URLSearchParams(location.search);
-  const view: TerminalView = section === "trade" || params.get("view") === "trade" ? "trade" :
+  const view: TerminalView = section === "portfolio" ? "portfolio" : section === "trade" || params.get("view") === "trade" ? "trade" :
     section === "alpha" || params.get("view") === "alpha" ? "alpha" : "markets";
   const id = section === "markets" ? symbol : params.get("instrument") ?? history.state?.instrument;
   const instrument = instrumentIds.has(id) ? id : "SPY";
@@ -882,6 +883,7 @@ function App() {
   function navigate(next: typeof route) {
     const path = next.view === "markets" ? "/markets/" + next.instrument + (next.marketMode ? "?market=" + next.marketMode : "") :
       next.view === "trade" ? "/trade/" + next.tradeInstrument + (next.fixture ? "?mode=fixture" : "") :
+        next.view === "portfolio" ? "/portfolio" :
         next.alphaToken ? "/alpha/" + next.alphaToken : "/alpha";
     if (path !== location.pathname + location.search) history.pushState(next, "", path);
     if (next.view === "alpha") setOpenedAlpha(true);
@@ -1120,6 +1122,8 @@ function App() {
             onClick={() => navigate({ ...route, view: "alpha" })}>Alpha</button>
           <button type="button" aria-current={view === "trade" ? "page" : undefined}
             onClick={() => instrumentTradeMarket ? openTrade(instrumentTradeMarket.ticker) : openTrade(tradeInstrument, fixture)}>Trade</button>
+          <button type="button" aria-current={view === "portfolio" ? "page" : undefined}
+            onClick={() => navigate({ ...route, view: "portfolio" })}>Portfolio</button>
         </nav>
       </div>
       <button type="button" className="search-trigger" id="open-search" aria-haspopup="dialog"
@@ -1128,8 +1132,8 @@ function App() {
       </button>
       <div className="bar-actions">
         <ReferenceMoves quotes={tracked} onSelect={focusInstrument}/>
-        <Appearance dark={dark} onChange={setTheme}/>
         <HeaderWalletButton/>
+        <Appearance dark={dark} onChange={setTheme}/>
       </div>
     </div></header>
     {searchOpen && <TickerSearch instruments={quotes.filter(item => item.state !== "unconnected" || item.disclosure || benchmarks[item.id] || externalSymbols[item.id])}
@@ -1146,6 +1150,9 @@ function App() {
           openUnderlying={() => focusInstrument(tradeInstrument)} selectPair={openTrade}/>
       </Suspense>
     </div>}
+    {view === "portfolio" && <Suspense fallback={<main className="workspace"><p role="status">Loading Portfolio…</p></main>}>
+      <WalletPortfolio/>
+    </Suspense>}
     <div className="workspace" hidden={view !== "markets"}>
       <nav id="terminal-navigation" className="navigation-rail" aria-label="Page navigation" onClick={event => {
         const link = event.target instanceof Element ? event.target.closest("a") : null;
