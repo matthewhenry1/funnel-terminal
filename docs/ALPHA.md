@@ -39,6 +39,8 @@ Use network namespace, network ID and contract or mint as the token identity. A 
 
 ## Evidence presentation
 
+Use the [strategy playbook](ALPHA-STRATEGIES.md) for separate discovery lanes, verification prerequisites and paper controls.
+
 - Lead with the signal and the token name, symbol and pool. Show observed price and activity inside the dossier. Use the chain-qualified contract as authoritative identity. Tokens with the same symbol remain separate. Contract lookup exposes address-only records in research.
 - Use the token detail as a dossier. Show an observation chart, a concise view of trading activity, market and coverage context, and a way to inspect the underlying receipts. Add descriptions or project links when there is an attributable source with suitable reuse rights. Mark creator statements as claims and keep external strings inert.
 - Report capitalization as price × verified circulating supply. With only total supply, report price × total supply as a fully diluted estimate. Keep each price, supply, quote currency and timestamp independently attributable. Amounts derived from different quote assets are incomparable without a time-aligned reference.

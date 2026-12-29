@@ -42,6 +42,30 @@ The script reads the token from `TERMINAL_PAPER_TOKEN` and prints only run, fili
 
 Open the launch list and a deep-linked token. Compare `get_alpha_token` to `/api/alpha/token` for the same chain-qualified ID and retained revision. Match profile, source block, marks, receipt evidence and explicit missing metrics. Compare the bounded activity window through browser and MCP. Confirm that launch replay preserves order and returns a correction after a reorg. Record observed head lag, gaps, rate limits and rankable pool count.
 
+### Alpha strategy data capture, 2026-12-29
+
+Run `node scripts/probe-alpha-strategy-data.mjs` for a bounded, keyless research snapshot. The 19:49–19:51 UTC capture made 18 successful read requests with no production writes or scheduled collectors. Use this sample to inspect discovery and input coverage. It contains no forward strategy returns. A repeat capture at 19:53 UTC used 17 successful requests. Recent and trending still shared zero mints, trending and most-traded shared ten, and all three exact pools again lacked a complete latest hour.
+
+| Evidence | Observation |
+| --- | --- |
+| Coin discovery | The 30 Jupiter recent mints and 30 one-hour trending mints shared zero. Trending and most-traded shared nine of 30. The 30 Jupiter recent mints shared one base mint with GeckoTerminal’s 20 new Solana pools. Terminal’s 25 recent Pons launches shared six exact pool IDs with GeckoTerminal’s 20 new Robinhood pools. These are intersections of bounded provider lists. |
+| Identity | In all 30 Jupiter recent rows, `firstPool.id` equaled the mint address. MOON appeared in both Solana sources. A finalized account read at slot 487517612 identified Jupiter’s address as a Token-2022 mint and GeckoTerminal’s separate address as a Pump-program account. The owner check verifies account roles. The verified migration and executable quote remain separate proof. [Mint](https://explorer.solana.com/address/6iPBJcr3RUgEkBQaEx7Q9F7CoJK1kkjHgc4aVG8hpump) · [Pump account](https://explorer.solana.com/address/4WcLHqiFLHMdu6YGsBJs9wyVHpygVaEvDV7AWxpRBica) |
+| Price coverage | Six hours from 13:45 to 19:45 UTC had 72 possible five-minute intervals. Exact-pool native SOL candles returned 57 on FARTCOIN Raydium, 18 on FARTCOIN PumpSwap and 68 on NEET PumpSwap. All three lacked at least one bar in the latest hour. The contiguous-hour rule withheld returns. DexPaprika independently matched both mints on the Raydium pool and both contracts on the configured TENDIES pool. [Raydium pool](https://www.geckoterminal.com/solana/pools/Bzc9NZfMqkXR6fz1DBph7BDf9BroyEf6pnzESP7v5iiw) |
+| Receipt attribution | The Terminal wallet window through 19:31:05 UTC contained 29 observed swaps. Seven were attributed, 10 unresolved and 12 excluded. One of six displayed addresses showed both directions in the covered window. Full position basis and follower returns remain unknown. |
+| Event and adoption inputs | Coinbase reported SOL-USD online with trading enabled and no listing timestamp field. DefiLlama returned separate Hyperliquid seven-day fees of $19,857,167 and holder revenue of $14,662,393 under its published scope. An activation event needs its own source; fee and holder series keep their own metric IDs. [Coinbase product schema](https://docs.cdp.coinbase.com/api-reference/exchange-api/rest-api/products/get-single-product) · [DefiLlama definitions](https://docs.llama.fi/analysts/data-definitions) |
+
+### Alpha decision controls from retained windows, 2026-12-29
+
+Run `node scripts/probe-alpha-strategy-controls.mjs ALPHA_SQLITE_EXPORT` against the retained incident copy. The command opened SQLite read-only and joined each immutable publication to its exact activity window by observation timestamp, with that time no later than publication. All 23 publications mapped to complete windows across 20 distinct signal pools. The control universe uses the verified, unambiguous native-ETH rows in that same window. This includes the signal pool when a simple policy would choose it.
+
+| Policy | Same pool as signal | Different pool |
+| --- | ---: | ---: |
+| Newest launch in the same window | 10 | 13 |
+| Highest gross ETH flow | 4 | 19 |
+| Highest net ETH flow | 11 | 12 |
+
+With argument `723` the command prices the two flow controls and the signal on the same retained finalized entry and 1h blocks, using at most ten read-only JSON-RPC methods. All three 0.01 ETH buys quoted. Every exact-size sell returned insufficient liquidity, so every return stayed null. The newest-in-window policy selected the signal itself. The earlier separate preceding-hour test matched a distinct 8MORE control, which also lacked an executable 1h exit. This demonstrates meaningful selection disagreement across the pilot and gives no matched cost-adjusted return. [Entry block](https://robinhoodchain.blockscout.com/block/149146724) · [1h block](https://robinhoodchain.blockscout.com/block/149180780) · [Gross-flow control](https://robinhoodchain.blockscout.com/tx/0xce309b50bbaca2f880dc518aade6b231c5529d65e9b448df1c70c3dae04545a8) · [Net-flow control](https://robinhoodchain.blockscout.com/tx/0x0672e842b3dae751e7b4a62f011396bda3aac29ab793eda3ebc88e2e8d5fd0df)
+
 ### Alpha discovery and paper history, 2026-12-29
 
 The hosted HTTP and MCP probe at 18:36 UTC matched the four curated pools, launch evidence, published indicators, and the retained outcome for cursor 723. The TENDIES CoinMarketCap snapshot still omitted change and FDV because the source orders the pair with WETH first. Cursor 723's finalized one-hour paper exit reported insufficient liquidity and has a null return. The retained archive replays and matched launch-recency control remain in [exact-pool exit depth](#exact-pool-exit-depth-2026-12-29).

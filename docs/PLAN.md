@@ -7,7 +7,7 @@ Terminal helps a reader or agent answer what just moved, what was reported, how 
 | Area | Purpose | Next proof |
 | --- | --- | --- |
 | Markets and Wire | A fast cross-market overview, instrument charts and attributable reporting | Recover one NVDA or AAPL filing after a disconnect and reconstruct the evidence known at receipt. Compute the later equity move relative to SPY separately. |
-| Alpha | Sortable covered pools, searchable Robinhood and Solana discovery, published sentiment, verified signals and attributable wallet flow. | Review same-pool paper outcomes by publication. Measure executable exits and compare the signal rule to launch recency at a fixed horizon before testing qualified wallet activity. |
+| Alpha | Sortable covered pools, searchable Robinhood and Solana discovery, published sentiment, verified signals and attributable wallet flow. | Research distinct discovery strategies, verify source and exact-pool coverage, and paper-test their decisions against fixed controls. Start with early demand and launch recency. |
 | Trade | One protocol-facing quote and execution interface for browser users and agents | Run an independent Durable Object through a retained NVDA trigger, two paper fills and a restart. Read identical receipt IDs and balances through the browser and authenticated MCP. |
 | Portfolio | Finalized balances for the connected wallet across supported networks and assets | Verify account isolation, wallet changes, and partial reads against public RPC. |
 
@@ -16,6 +16,8 @@ Trade opens one externally signed swap ticket. The browser routes include ETH to
 The [U.S. equities milestone](US-EQUITIES-MILESTONE.md) is open. The first release requires one venue-authorized buy and sell of a tokenized U.S. equity on Solana for an eligible U.S. investor, with the same wallet eligibility check in the browser and MCP.
 
 Portfolio shows finalized balances for a configured asset list across Ethereum, Optimism, Base and Robinhood Chain for a connected EVM address. Solana shows SOL and canonical USDC. The NFT view discovers Ethereum ERC-721 and ERC-1155 holdings and checks ownership at a finalized block. Broader indexed token coverage and sourced NFT valuations remain open. See the [interface plan](INTERFACE-PLAN.md#portfolio-coverage).
+
+The browser polish pass covers all four views. Follow the [design guide](DESIGN.md) for skeleton loading, the mobile Markets scroll, Alpha’s scanner, the swap ticket and wallet holdings.
 
 ## Shared contract
 
@@ -36,7 +38,7 @@ For parity, compare a browser snapshot and MCP at the same revision. Replay a du
 - Use the configured providers in the [source catalog](SOURCES.md). Verify actual coverage, delay, cadence, rights for browser display and MCP redistribution, and retention before activation. The [Wire registry](WIRE-SOURCES.md) covers official and discovery feeds plus direct Reuters and AP decisions. News keeps original links, publisher and source-supplied context. Discovery time does not stand in for publication.
 - Retained SEC filing replay and selected point-in-time listed bars are the foundation for the first research proof. Broader market and Wire replay, verified direct breaking-news feeds and exact benchmark coverage are separate gaps.
 - Keep Alpha on a zero incremental data-cost path. Research coverage starts with Robinhood Chain, with Ethereum mainnet and Solana as the next candidates. Add further networks through verified adapters and a shared identity and window contract. Measure calls, coverage and lag before expanding. Prefer free scheduled collection and bound storage and RPC budgets. Paid market or publisher feeds require a separate scope and rights decision. The existing budget ceiling is $20 per month for paid data and infrastructure combined.
-- Defer general screening, cross-chain wallet intelligence, prediction markets, bridging and additional trading strategies until the first research and paper workflows are reproducible.
+- Research additional Alpha strategies with bounded data. Activate a strategy only when its evidence, exact-market coverage and paper workflow are reproducible. Defer general screening, broad cross-chain wallet intelligence, prediction markets and bridging.
 
 ## Active references
 
@@ -45,6 +47,7 @@ For parity, compare a browser snapshot and MCP at the same revision. Replay a du
 | [Interface plan](INTERFACE-PLAN.md) | Shared Markets components and rollout across Alpha, Trade and Portfolio |
 | [Design](DESIGN.md) | Shared visual language, tab layouts, interaction and accessibility |
 | [Alpha](ALPHA.md) | Cross-network discovery, collection order, attribution and evaluation |
+| [Alpha strategies](ALPHA-STRATEGIES.md) | Research hypotheses, coin identification, source choices and the proposed strategy read model |
 | [Alpha review loop](ALPHA-REVIEW.md) | User intent, reference products, paper-profitability criteria and milestone release checks |
 | [Trade](TRADE-PLAN.md) | Quote, paper execution, audit and external-wallet boundaries |
 | [U.S. equities milestone](US-EQUITIES-MILESTONE.md) | Investor eligibility, venue evidence, and release criteria |
