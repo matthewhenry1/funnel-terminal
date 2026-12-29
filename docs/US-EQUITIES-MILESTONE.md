@@ -1,6 +1,6 @@
 # U.S. equities trading milestone
 
-**Status: Open.** Last updated December 28, 2026. A venue settled a real AAPL round trip on Solana. Terminal still needs a documented, venue-authorized way for an eligible U.S. investor to do the same through an investor-controlled signer.
+**Status: Open.** Last updated December 28, 2026. Our AAPL/USDC verification was a read-only review of two existing Solana mainnet transactions from a third-party wallet. A buy and sell through Terminal are still pending, as is proof of an authorized workflow for an eligible U.S. investor.
 
 ## Deliverable
 
@@ -12,7 +12,7 @@ The issuer or venue owns onboarding, product eligibility, quotes, any required a
 
 | Question | Status | Evidence or next proof |
 | --- | --- | --- |
-| Did the exact product settle on Solana mainnet? | Verified | The issuer feed identifies the canonical AAPL mint. One investor bought 0.040636 AAPL for 14 USDC and sold that amount for 13.970082 USDC. Both swap instructions had two signers. [Issuer feed](https://public-feed.securitize.io/asset-info?symbol=AAPL) · [Buy receipt](https://explorer.solana.com/tx/5EjZsCQvSCnrfUSee1NBwgBvBQg1RXx56EYXhbU3ozPywSMTpEBfdfNrVekuLTF4kK6qtFEVVfApMqLMgVqQj8Vz) · [Sell receipt](https://explorer.solana.com/tx/3LdJeT6pp3Gd2mvSTMmxqLw6m7VJeQJ2KCfFkwPYh1upSDtWdnPVaVjtJ4rTc3aEchukgT9vxymv51xjH47YTyCg) |
+| Did the exact product settle on Solana mainnet? | Observed in third-party receipts | The issuer feed identifies the canonical AAPL mint. The same wallet received 0.040636 AAPL for 14 USDC and later sold that amount for 13.970082 USDC. Both swap instructions had two signers. [Issuer feed](https://public-feed.securitize.io/asset-info?symbol=AAPL) · [Buy receipt](https://explorer.solana.com/tx/5EjZsCQvSCnrfUSee1NBwgBvBQg1RXx56EYXhbU3ozPywSMTpEBfdfNrVekuLTF4kK6qtFEVVfApMqLMgVqQj8Vz) · [Sell receipt](https://explorer.solana.com/tx/3LdJeT6pp3Gd2mvSTMmxqLw6m7VJeQJ2KCfFkwPYh1upSDtWdnPVaVjtJ4rTc3aEchukgT9vxymv51xjH47YTyCg) |
 | Which U.S. investors and wallets can buy and sell this exact mint? | Open | Obtain the venue’s applicable cohort, onboarding requirements, and a documented eligibility check for the wallet, mint, venue, and side. Verify that an ineligible or revoked wallet is denied. |
 | Can Terminal use a supported API for the Solana route? | Open | The ATS manual describes programmatic RFQ for its documented self-custody flow. Verify the exact Solana quote and preparation interfaces and that the venue permits the intended browser and MCP integration. [ATS Subscriber Manual](https://cdn.prod.website-files.com/6aedb7a67513df461ac64eff/6b1077cf2f6e515eaabd350f_securitize-markets-ats-subscriber-manual-v2.pdf#page=8) |
 | How does an unattended agent satisfy the acknowledgment and obtain the second signature? | Open | The product disclosure describes affirmative acknowledgment at order entry. Verify the permitted delegated workflow, what the venue records, and how its required co-signing is obtained. The receipts show two signers and establish settlement. [Entitlement Token Disclosure](https://cdn.prod.website-files.com/6aedb7a67513df461ac64eff/6b1077d0645b9f06f2a2ebc7_securitize-entitlement-token-disclosure.pdf#page=3) |
@@ -35,6 +35,6 @@ If the venue’s documented answer rules out unattended execution for this produ
 
 | Date | Finding | Implication |
 | --- | --- | --- |
-| 2026-12-28 | Verified the canonical AAPL mint and a same-wallet mainnet round trip. Compared the production instructions with the public devnet flow. | A real venue route exists. Product eligibility, authorized agent submission, and co-signing remain the next evidence to obtain. |
+| 2026-12-28 | Matched two existing public receipts from the same third-party wallet to the canonical AAPL mint. Compared the production instructions with the public devnet flow. | The product settled on mainnet. Terminal access, U.S. investor eligibility, authorized agent submission, and co-signing still need verification. |
 
 Add a dated entry after each substantive research pass. Update the status table and next research step when new evidence resolves a question or changes the lead venue. Store public sources and redacted evidence references here.
