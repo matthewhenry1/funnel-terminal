@@ -42,7 +42,7 @@ export async function collectAlphaDiscovery(mode, previous, { key, now = Date.no
   try {
     const response = await fetcher("https://api.jup.ag/tokens/v2/" + modes[mode], {
       headers: key?.trim() ? { "x-api-key": key.trim() } : {},
-      redirect: "error", signal: AbortSignal.timeout(6500),
+      redirect: "manual", signal: AbortSignal.timeout(6500),
     });
     if (!response.ok) return failed(response.status === 429 ? "rate_limited" : "source_unavailable");
     const rows = await response.json();

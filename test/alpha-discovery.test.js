@@ -28,6 +28,7 @@ test("recent has first-pool coverage and retains prior values through a rate lim
   const next = await collectAlphaDiscovery("recent", null, { now, key: "sample-key", fetcher: async (url, init) => {
     assert.equal(url, "https://api.jup.ag/tokens/v2/recent");
     assert.equal(init.headers["x-api-key"], "sample-key");
+    assert.equal(init.redirect, "manual");
     return Response.json([{ ...token, firstPool: null }, token]);
   } });
   const delayed = await collectAlphaDiscovery("recent", next, { now: now + 60_000,
@@ -36,4 +37,14 @@ test("recent has first-pool coverage and retains prior values through a rate lim
   assert.equal(delayed.reason, "rate_limited");
   assert.equal(delayed.retrievedAt, now);
   assert.deepEqual(delayed.tokens, next.tokens);
+});
+
+test("Jupiter credentials stay on the documented host if its endpoint redirects", async () => {
+  const result = await collectAlphaDiscovery("trending", null, { now, key: "sample-key", fetcher: async (url, init) => {
+    assert.equal(new URL(url).hostname, "api.jup.ag");
+    assert.equal(init.redirect, "manual");
+    return new Response(null, { status: 307, headers: { Location: "https://example.org/"} });
+  } });
+  assert.equal(result.state, "unavailable");
+  assert.deepEqual(result.tokens, []);
 });
