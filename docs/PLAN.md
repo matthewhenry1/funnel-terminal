@@ -51,4 +51,5 @@ For parity, compare a browser snapshot and MCP at the same revision. Replay a du
 | [MCP](MCP.md) | Public research tools, resources, subscriptions and replay |
 | [Sources](SOURCES.md) and [Wire](WIRE-SOURCES.md) | Provider mapping, rights and current coverage gaps |
 | [Verification](VERIFICATION.md) | Reproducible checks and release evidence |
+| [Storage budget](STORAGE.md) | Cloudflare incident evidence, query budgets and Durable Object/D1 design |
 | [Setup](PERSONAL-SETUP.md) | Local configuration and secrets |
