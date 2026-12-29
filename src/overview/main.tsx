@@ -227,7 +227,7 @@ function MarketMovers({ quotes, onSelect }: { quotes: Quote[]; onSelect: (id: st
     activeWindow(stocks.filter(quote => quote.comparison === sessionCloseComparison));
   const moves = stockMoves ?? activeWindow(percentageQuotes.filter(quote => quote.group === "crypto"));
   if (!moves) return null;
-  const label = stockMoves ? "Stock movers" : "Crypto movers";
+  const label = "Movers";
   const period = moves.comparison === intradayComparison ? "Intraday" :
     moves.comparison === sessionCloseComparison ? "Close · " + shortDate.format(moves.to) : moves.comparison;
   const windowLabel = [moves.comparison, dateStamp(moves.from) + " → " + dateStamp(moves.to)].join(" · ");
