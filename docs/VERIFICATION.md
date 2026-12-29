@@ -74,6 +74,8 @@ The existing pool snapshot task attempts one additional provider batch every fiv
 
 The local build passed type checking and 171 tests on Node 22. Chrome checks at 320, 390 and 1440 CSS pixels in light and dark modes verified mixed-network rows, launch market cap, keyboard sorting and focus, contract search, and exact signal evidence and paper history links.
 
+Main’s mobile Filters, sentiment strip, loading skeletons and focus behavior were exercised with the unified table at 320, 390 and 1440 CSS pixels. The browser checks covered keyboard sorting, click-to-open rows, focus on return, exact paper history, recovery after a failed discovery feed and the Markets dock’s Chart and Watchlist anchors.
+
 ## Alpha discovery and paper history, 2026-12-29
 
 The hosted HTTP and MCP probe at 18:36 UTC matched the four curated pools, launch evidence, published indicators, and the retained outcome for cursor 723. The TENDIES CoinMarketCap snapshot still omitted change and FDV because the source orders the pair with WETH first. Cursor 723's finalized one-hour paper exit reported insufficient liquidity and has a null return. The retained archive replays and matched launch-recency control remain in [exact-pool exit depth](#exact-pool-exit-depth-2026-12-29).

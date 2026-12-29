@@ -175,10 +175,8 @@ export function TickerSearch({ instruments, onSelect, onNavigate, onClose }: {
             }
           }}/>
         {query && <SearchClear onClear={() => { changeQuery(""); input.current?.focus(); }}/>}
-        <button className="search-close" type="button" onClick={onClose} aria-label="Close search">
-          <kbd>Esc</kbd>
-          <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5"
-            strokeLinecap="round" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg>
+        <button className="search-close" type="button" onClick={onClose} aria-label="Cancel search">
+          <kbd>Esc</kbd><span>Cancel</span>
         </button>
       </div>
       <ul id="ticker-results" ref={list} role="listbox" aria-label="Search results">

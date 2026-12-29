@@ -152,8 +152,12 @@
   @keyframes wallet-enter { from { opacity: 0; transform: translateY(8px) scale(.99); } }
   .wallet-option, .header-wallet { transition: background-color 130ms ease-out, border-color 130ms ease-out; }
 }
+@media (max-width: 620px) {
+  .bar .header-wallet { position: relative; padding-inline: 10px; gap: 5px; box-shadow: none; }
+  /* Keep the full 44px touch target around the compact pill. */
+  .bar .header-wallet::after { content: ""; position: absolute; inset: -5px 0; }
+}
 @media (max-width: 500px) {
-  .bar .header-wallet { min-height: 36px; padding-inline: 9px; gap: 4px; }
   .bar .header-wallet[data-connected="true"] { padding-inline: 4px 6px; font-size: 10px; }
   .header-wallet .wallet-mark { width: 19px; height: 19px; border-radius: 6px; }
   .wallet-dialog { inset: auto 0 0; width: 100%; margin: 0; max-height: calc(100dvh - 12px); border-radius: 22px 22px 0 0; }
@@ -166,8 +170,6 @@
   .bar .market-view-controls { gap: 0; }
   .bar .market-view-controls button { padding-inline: 4px; font-size: 12px; }
   .bar .bar-actions { gap: 3px; }
-  .bar .theme-control, .bar .search-trigger { width: 32px; }
-  .bar .bar-inner { gap: 5px; }
 }
 @media (max-width: 350px) {
   .bar .header-wallet > svg { display: none; }

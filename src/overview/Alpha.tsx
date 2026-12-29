@@ -10,6 +10,7 @@ import { AlphaDiscovery, type DiscoveryLabel, type DiscoveryNetwork } from "./Al
 import { AlphaPaperHistory } from "./AlphaPaperHistory.js";
 import { AlphaSentiment } from "./AlphaSentiment.js";
 import { AlphaWallets } from "./AlphaWallets.js";
+import { RowSkeleton, Skeleton } from "./Skeleton.js";
 import { CuratedMarketDetail, type CuratedMarket, type PoolTape, type UsdReference } from "./CuratedMarketDetail.js";
 import { usePanel } from "./PanelHandle.js";
 import "./alpha-activity.css";
@@ -73,7 +74,13 @@ function swapCounts(candidate: Candidate) {
 function focusAfterUpdate(id: string, otherwise = "alpha-board-title", reveal = false) {
   requestAnimationFrame(() => {
     const target = document.getElementById(id) ?? document.getElementById(otherwise);
-    target?.focus({ preventScroll: !reveal });
+    target?.focus({ preventScroll: true });
+    if (target && reveal) {
+      const box = target.getBoundingClientRect();
+      const headerBottom = document.querySelector(".bar")?.getBoundingClientRect().bottom ?? 0;
+      if (box.top < headerBottom) target.scrollIntoView({ block: "start" });
+      else if (box.bottom > innerHeight) target.scrollIntoView({ block: "nearest" });
+    }
   });
 }
 
@@ -160,7 +167,7 @@ function tickerNames(rows: Array<{ identity: Candidate["identity"]; id: string }
 
 function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect, inspectToken, inspectPool }: {
   active: boolean; board: Board | null; error: boolean; tokenId?: string | null; poolId?: string | null;
-  pools: { data: z.infer<typeof curatedMarketDirectorySchema> | null; error: boolean };
+  pools: ReturnType<typeof useAlphaData<z.infer<typeof curatedMarketDirectorySchema>>>;
   inspect: (event: MouseEvent<HTMLAnchorElement>, candidate: Candidate) => void;
   inspectToken: (event: MouseEvent<HTMLAnchorElement>, id: string) => void;
   inspectPool: (event: MouseEvent<HTMLAnchorElement>, market: CuratedMarket) => void;
@@ -216,12 +223,12 @@ function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect,
     {!inspecting && <button type="button" id="alpha-view-wallets" aria-pressed={view === "wallets"}
       onClick={() => openView("wallets")}>Wallets</button>}
   </nav>;
-  const toolbar = <div className="alpha-discovery-tools">
+  const tools = <div className="alpha-discovery-tools">
     {navigation}
-    {!inspecting && <button type="button" id="alpha-history-toggle" className="glass-control"
+    {!inspecting && view === "discover" && <button type="button" id="alpha-history-toggle" className="glass-control"
       aria-expanded={!!history} aria-controls={history ? "alpha-discovery-history" : undefined}
       onClick={() => history ? setHistory(null) : openPaper()}>Paper history</button>}
-    <Criteria criteria={board?.criteria} reason={board?.reason}/>
+    {view === "discover" && <Criteria criteria={board?.criteria} reason={board?.reason}/>}
   </div>;
   const paperHistory = history && !inspecting && <div className="alpha-discovery-history" id="alpha-discovery-history">
     <button type="button" className="glass-control alpha-history-close" onClick={() => {
@@ -234,6 +241,7 @@ function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect,
   return <div className="alpha-scan" id="alpha-scan">
     <h1 id="alpha-board-title" className="visually-hidden" tabIndex={-1}>Alpha</h1>
     {!inspecting && <AlphaSentiment data={sentiment.data} error={sentiment.error}/>}
+    {tools}
     {!inspecting && <div className="alpha-signal-strip" role="region" aria-label="Robinhood Chain signal ticker">
       <button type="button" onClick={openSignals} className="alpha-strip-label" aria-label="Filter Discover to signals">
         <span aria-hidden="true" data-active={rows.length > 0 || undefined}/> Robinhood <span aria-hidden="true">›</span>
@@ -255,20 +263,19 @@ function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect,
             </time>
           </button>
         </li>)}</ul>
-      </> : <span role="status">{waiting ? "Checking Robinhood Chain…" : error ? "Scan unavailable" :
+      </> : waiting ? <Skeleton label="Checking Robinhood Chain signals" className="alpha-signal-skeleton">
+        <div className="skeleton-lines"><span/></div>
+      </Skeleton> : <span role="status">{error ? "Scan unavailable" :
         board?.status === "observed" ? "No qualifying signals" : status}</span>}
     </div>}
     <div hidden={view !== "discover"}>
       <AlphaDiscovery key={filterReset} robinhood={launchDiscovery} recent={recent} trending={trending} pools={pools}
         network={network} label={label} onNetwork={setNetwork} onLabel={setLabel} board={board} boardError={error}
         tokenId={tokenId} poolId={poolId} inspect={inspect} inspectToken={inspectToken} inspectPool={inspectPool}
-        inspectPublication={openPaper} toolbar={view === "discover" ? toolbar : null}
+        inspectPublication={openPaper} discoverActive={discovering}
         paperHistory={view === "discover" ? paperHistory : null}/>
     </div>
-    {view === "wallets" && !inspecting && <>
-      <div className="alpha-toolbar">{navigation}</div>
-      <AlphaWallets data={wallets.data} error={wallets.error}/>
-    </>}
+    {view === "wallets" && !inspecting && <AlphaWallets data={wallets.data} error={wallets.error}/>}
   </div>;
 }
 
@@ -336,7 +343,7 @@ function AlphaWorkspace({ active, dark, tokenId, onSelectToken, references }: Al
     setPausedTape(null);
     setPoolId(null);
     onSelectToken(id);
-    focusAfterUpdate("alpha-token-title");
+    focusAfterUpdate("alpha-token-title", "alpha-detail-back", true);
   }
 
   function inspect(event: MouseEvent<HTMLAnchorElement>, item: Candidate) {
@@ -353,7 +360,7 @@ function AlphaWorkspace({ active, dark, tokenId, onSelectToken, references }: Al
     setPausedPool(null);
     history.pushState(history.state, "", event.currentTarget.href);
     setPoolId(row.id);
-    focusAfterUpdate("alpha-token-title");
+    focusAfterUpdate("alpha-token-title", "alpha-detail-back", true);
   }
 
   function closeDetail(event: MouseEvent<HTMLAnchorElement>) {
@@ -365,7 +372,7 @@ function AlphaWorkspace({ active, dark, tokenId, onSelectToken, references }: Al
       setPoolId(null);
       history.replaceState(history.state, "", "/alpha");
     } else onSelectToken?.(null);
-    focusAfterUpdate(poolId ? `pool-row-${poolId}` : `alpha-row-${tokenId}`);
+    focusAfterUpdate(poolId ? `pool-row-${poolId}` : `alpha-row-${tokenId}`, "alpha-view-discover", true);
   }
 
   return <main className="workspace alpha-workspace alpha-research" aria-label="Alpha">
@@ -376,15 +383,16 @@ function AlphaWorkspace({ active, dark, tokenId, onSelectToken, references }: Al
         pools={pool} inspect={inspect} inspectToken={inspectToken} inspectPool={inspectPool}/>
       {(tokenId || poolId) && <aside className="alpha-detail-view" aria-label="Token evidence">
         {poolId ? <>
-          <div className="alpha-detail-nav"><a href="/alpha" onClick={closeDetail}>← Alpha</a></div>
+          <div className="alpha-detail-nav"><a id="alpha-detail-back" href="/alpha" onClick={closeDetail}>← Discover</a></div>
           {market ? <CuratedMarketDetail key={market.id} market={market} dark={dark} delayed={poolTape.error} tape={frozen ? frozen.snapshot : poolTape.data}
             reference={references?.find(item => item.symbol === (market.quoteUnit === "SOL" ? "SOL" : market.chain === "eip155:1" ? "ETH" : null))}
-            paused={Boolean(frozen)} onToggle={() => setPausedPool(frozen ? null : { id: market.id, snapshot: poolTape.data })}/> : <p className="alpha-empty" role="status">
-            {pool.error ? "Pool research is unavailable." : pool.data ? "This pool is outside the retained catalog." : "Loading pool evidence…"}</p>}
+            paused={Boolean(frozen)} onToggle={() => setPausedPool(frozen ? null : { id: market.id, snapshot: poolTape.data })}/> :
+            !pool.error && !pool.data ? <RowSkeleton label="Loading pool evidence" rows={3}/> : <p className="alpha-empty" role="status">
+              {pool.error ? "Pool research is unavailable." : "This pool is outside the retained catalog."}</p>}
         </> : <AlphaResearchDetail key={tokenId} token={detail.data} candidate={candidate ?? undefined} dark={dark}
             tape={displayedTape.data} tapeError={displayedTape.error} tapePaused={Boolean(paused)}
             toggleTape={() => setPausedTape(!paused && tokenId ? { id: tokenId, ...tape } : null)}
-            back={<a className="alpha-back" href="/alpha" onClick={closeDetail} aria-label="Back to Discover" title="Back to Discover">←</a>}
+            back={<a id="alpha-detail-back" className="alpha-back" href="/alpha" onClick={closeDetail} aria-label="Back to Discover" title="Back to Discover">←</a>}
             error={detail.error} pending={!detail.data} signal={candidate ? <SignalSummary candidate={candidate}
               current={Boolean(boardCandidate && !board.error && Date.now() - candidate.window.throughAt <= (board.data?.lookbackMs ?? 0))}/> : undefined}
             evidence={candidate || (tokenId && signalPool) ? <>

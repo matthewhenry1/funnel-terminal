@@ -104,6 +104,8 @@ function Glyph({ kind }: { kind: "wallet" | "close" | "back" | "next" | "copy" |
   return <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round"><path d={paths[kind]}/></svg>;
 }
 
+export { Glyph as WalletGlyph };
+
 function WalletMark({ brand }: { brand: Brand | "relay" | null }) {
   const icon = brand === "robinhood" ? siRobinhood : brand === "relay" ? siWalletconnect : null;
   return <span className="wallet-mark" data-wallet-brand={brand ?? "generic"} aria-hidden="true">

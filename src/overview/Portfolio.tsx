@@ -3,8 +3,9 @@ import bs58 from "bs58";
 import { AssetMark, assetName } from "./AssetMark.js";
 import { TokenArtwork } from "./TokenArtwork.js";
 import { PortfolioNfts } from "./PortfolioNfts.js";
+import { RowSkeleton } from "./Skeleton.js";
 import type { queryHoldings } from "../onchain/portfolio.js";
-import { SupportedWalletMarks, useBrowserWallet } from "./WalletPicker.js";
+import { SupportedWalletMarks, useBrowserWallet, WalletGlyph } from "./WalletPicker.js";
 import type { WalletConnection } from "./WalletPicker.js";
 import "./portfolio.css";
 
@@ -78,7 +79,9 @@ function BalanceTable({ balances, marks }: { balances: Balance[]; marks: Map<str
         "<0.00000001" : currentAmount === null ? "—" : quantity.format(currentAmount);
       const detailsId = "holding-" + id;
       return <Fragment key={id}>
-        <tr data-expanded={open || undefined}>
+        <tr data-expanded={open || undefined} onClick={event => {
+          if (event.target instanceof Element && !event.target.closest("button")) setExpanded(open ? null : id);
+        }}>
           <th scope="row"><button className="portfolio-asset" type="button"
             aria-expanded={open} aria-controls={detailsId} onClick={() => setExpanded(open ? null : id)}>
             <TokenArtwork chain={balance.chain} address={balance.address} symbol={symbol}/>
@@ -162,11 +165,13 @@ function ConnectedPortfolio({ network, account, wallet, references }: {
     return value === null ? [] : [value];
   });
   const subtotal = estimates.reduce((sum, value) => sum + value, 0);
-  const status = loading ? "Reading balances…" : failed || snapshot?.status === "unavailable" ? "Unable to refresh balances" :
+  const status = failed || snapshot?.status === "unavailable" ? "Balances are temporarily unavailable." :
     snapshot?.status === "partial" ? "Some balances are unavailable" : null;
+  const retry = () => { setLoading(true); setRefresh(value => value + 1); };
   return <>
     <header className="portfolio-identity">
-      <div>
+      <div className="portfolio-account-identity">
+        <span className="portfolio-wallet-icon"><WalletGlyph kind="wallet"/></span>
         <h1>{wallet}</h1>
         <div className="portfolio-account">
           {snapshot ? <a className="portfolio-address" href={snapshot.accountUrl} target="_blank" rel="noreferrer" title={account}>
@@ -179,7 +184,7 @@ function ConnectedPortfolio({ network, account, wallet, references }: {
             } catch {
               setCopyStatus("Couldn’t copy address");
             }
-          }}>⧉</button>
+          }}><WalletGlyph kind="copy"/></button>
           <small role="status">{copyStatus}</small>
         </div>
       </div>
@@ -207,14 +212,19 @@ function ConnectedPortfolio({ network, account, wallet, references }: {
             <label className="portfolio-zero"><input type="checkbox" checked={showZero}
               onChange={event => setShowZero(event.currentTarget.checked)}/> Show zero balances</label>
           </details>
-          <button className="glass-control portfolio-refresh" type="button" onClick={() => setRefresh(value => value + 1)}
-            aria-label="Refresh balances" title="Refresh balances" disabled={loading}>↻</button>
+          <button className="glass-control portfolio-refresh" type="button" onClick={retry}
+            aria-label="Refresh balances" title="Refresh balances" disabled={loading} aria-busy={loading}>↻</button>
         </div>}
       </div>
       {view === "tokens" && <>
-      {status && <p className="portfolio-status" role="status">{status}</p>}
-      {balances && (balances.length > 0 ? <BalanceTable balances={balances} marks={marks}/> :
-        <p className="portfolio-status">No nonzero balances for the selected networks.</p>)}
+      {loading && !snapshot && <RowSkeleton label="Reading token balances"/>}
+      {loading && snapshot && <span className="visually-hidden" role="status">Refreshing balances</span>}
+      {status && (!loading || snapshot) && <div className="portfolio-status portfolio-feedback">
+        <p role="status">{status}</p>
+        <button type="button" className="glass-control" disabled={loading} onClick={retry}>Retry</button>
+      </div>}
+      {balances && (balances.length > 0 ? <BalanceTable balances={balances} marks={marks}/> : snapshot?.status !== "unavailable" &&
+        <p className="portfolio-status">{showZero ? "No balances for the selected networks." : "No nonzero balances for the selected networks."}</p>)}
       {snapshot && <footer className="portfolio-caption">
         <span>Finalized balances{estimates.length > 0 ? " · USD reference prices from Markets" : ""}</span>
         <span title={timestamp.format(snapshot.retrievedAt)}>Checked {time.format(snapshot.retrievedAt)}</span>
@@ -240,10 +250,12 @@ export function Portfolio({ references = [] }: { references?: PortfolioReference
   const [switching, setSwitching] = useState(false);
   const [switchFailed, setSwitchFailed] = useState(false);
 
-  return <main className="workspace portfolio-workspace" aria-label="Portfolio">
-    {connection?.networkReady && network && account ?
+  const connected = connection?.networkReady && network && account;
+  return <main className={connected ? "workspace portfolio-workspace" : "workspace portfolio-workspace centered-workspace"} aria-label="Portfolio">
+    {connected ?
       <ConnectedPortfolio key={`${network}:${account}`} network={network} account={account} wallet={connection.wallet.name} references={references}/> :
       <section className="portfolio-balances portfolio-empty" aria-labelledby="portfolio-start-title">
+        <span className="portfolio-wallet-icon"><WalletGlyph kind="wallet"/></span>
         {wrongNetwork ? <>
           <h1 id="portfolio-start-title">Switch networks</h1>
           <p>Switch to {networkNames[connection.network]} mainnet to see this account’s balances.</p>
@@ -267,11 +279,11 @@ export function Portfolio({ references = [] }: { references?: PortfolioReference
             </div>
           </div>
           <div className="portfolio-support">
-            <ul className="portfolio-coverage" aria-label="Supported networks">
+            <div><small>Networks</small><ul className="portfolio-coverage" aria-label="Supported networks">
               <li title="Ethereum and supported L2s"><span className="visually-hidden">Ethereum and supported L2s</span><AssetMark id="ETH"/></li>
               <li title="Solana"><span className="visually-hidden">Solana</span><AssetMark id="SOL"/></li>
-            </ul>
-            <SupportedWalletMarks/>
+            </ul></div>
+            <div><small>Wallets</small><SupportedWalletMarks/></div>
           </div>
         </>}
       </section>}

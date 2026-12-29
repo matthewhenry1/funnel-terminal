@@ -124,7 +124,7 @@ export function Trade({ paper }: { paper: TradeProps | null }) {
   const [openedSwap, setOpenedSwap] = useState(!paper);
   useEffect(() => { if (!paper) setOpenedSwap(true); }, [paper]);
 
-  return <main className="workspace trade-workspace" aria-label={paper ? "Paper trade" : "Trade"}>
+  return <main className={paper ? "workspace trade-workspace" : "workspace trade-workspace centered-workspace"} aria-label={paper ? "Paper trade" : "Trade"}>
     {(openedSwap || !paper) && <div hidden={Boolean(paper)}><TradeWallet/></div>}
     {paper && <PaperTrade {...paper}/>}
   </main>;

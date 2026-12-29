@@ -5,6 +5,7 @@ import type { alphaCandidatesOutput, curatedMarketDirectorySchema, launches } fr
 import type { alphaDiscoveryOutput } from "../onchain/alpha-discovery.js";
 import { age, short, stamp, TokenGlyph } from "./AlphaActivity.js";
 import { TokenArtwork } from "./TokenArtwork.js";
+import { RowSkeleton } from "./Skeleton.js";
 import "./alpha-discovery.css";
 
 type Discovery = z.infer<typeof alphaDiscoveryOutput>;
@@ -17,7 +18,7 @@ type Markets = z.infer<typeof curatedMarketDirectorySchema>;
 type Market = Markets["markets"][number];
 export type DiscoveryNetwork = "" | "robinhood" | "solana" | "ethereum";
 export type DiscoveryLabel = "" | "launch" | "recent" | "trending" | "tracked" | "signal" | "active" | "earlier";
-type Feed<T> = { data: T | null; error: boolean };
+type Feed<T> = { data: T | null; error: boolean; isFetching: boolean; refetch: () => Promise<unknown> };
 type Token = Discovery["tokens"][number];
 type ScopedToken = { token: Token; retrievedAt: number | null; delayed: boolean };
 type Row = {
@@ -88,14 +89,17 @@ function metric(reading: Reading, isPercent = false, reason?: string) {
   const { value, at, source, scope, stale } = reading;
   const context = [source, scope, at == null ? null : stamp.format(at), stale && value !== null ? "Delayed" : null]
     .filter(Boolean).join(" · ");
-  if (value === null) return <span className="muted" title={reason ?? (source ? "Unavailable from " + source : "Unavailable")}>—</span>;
+  if (value === null) {
+    const missing = reason ?? (source ? "Unavailable from " + source : "Unavailable");
+    return <span className="muted" title={missing} aria-label={missing}>—</span>;
+  }
   return <span title={context} className={isPercent && value !== 0 ? value > 0 ? "up" : "down" : undefined}>
     {isPercent ? percent.format(value) + "%" : usd.format(value)}
   </span>;
 }
 
 export function AlphaDiscovery({ robinhood, recent, trending, pools, board, boardError, network, label, onNetwork, onLabel,
-  tokenId, poolId, inspect, inspectToken, inspectPool, inspectPublication, toolbar, paperHistory }: {
+  tokenId, poolId, inspect, inspectToken, inspectPool, inspectPublication, discoverActive, paperHistory }: {
   robinhood: Feed<Launches>; recent: Feed<Discovery>; trending: Feed<Discovery>; pools: Feed<Markets>;
   board: Board | null; boardError: boolean; network: DiscoveryNetwork; label: DiscoveryLabel;
   onNetwork: (value: DiscoveryNetwork) => void; onLabel: (value: DiscoveryLabel) => void;
@@ -104,10 +108,11 @@ export function AlphaDiscovery({ robinhood, recent, trending, pools, board, boar
   inspectToken: (event: MouseEvent<HTMLAnchorElement>, id: string) => void;
   inspectPool: (event: MouseEvent<HTMLAnchorElement>, market: Market) => void;
   inspectPublication: (cursor: number) => void;
-  toolbar: ReactNode; paperHistory: ReactNode;
+  discoverActive: boolean; paperHistory: ReactNode;
 }) {
   const [search, setSearch] = useState("");
   const [minVolume, setMinVolume] = useState("");
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [sort, setSort] = useState<{ key: SortKey; ascending: boolean }>({ key: "marketCap", ascending: false });
   const now = Date.now();
   const rows = new Map<string, Row>();
@@ -220,15 +225,28 @@ export function AlphaDiscovery({ robinhood, recent, trending, pools, board, boar
     launchMarketCoverage?.state === "stale" ? "Delayed" : launchMarketCoverage?.state === "unavailable" ? "Unavailable" : null;
   const showRobinhood = !network || network === "robinhood";
   const showSolana = !network || network === "solana";
+  const feeds = [pools, ...(showRobinhood ? [robinhood] : []), ...(showSolana ? [recent, trending] : [])];
+  const failedFeeds = feeds.filter(feed => feed.error);
+  const loading = discoverActive && feeds.some(feed => feed.isFetching && !feed.data && !feed.error);
+  const filtersActive = Boolean(network || label || minVolume || sort.key !== "marketCap" || sort.ascending);
 
-  return <section className="alpha-discovery" aria-label="Token discovery">
-    <div className="alpha-toolbar alpha-discovery-toolbar">
-      {toolbar}
-      <div className="alpha-discovery-controls">
-        <label className="alpha-filter-search">
-          <input type="search" aria-label="Search tokens by name, symbol or address" placeholder="Find a token" spellCheck={false}
-            value={search} onChange={event => setSearch(event.currentTarget.value)}/>
-        </label>
+  return <section className="alpha-discovery alpha-table-surface" aria-label="Token discovery">
+    <div className="alpha-discovery-toolbar">
+      <label className="alpha-filter-search">
+        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6">
+          <circle cx="8.2" cy="8.2" r="4.9"/><path d="m12 12 4 4" strokeLinecap="round"/>
+        </svg>
+        <input type="search" aria-label="Search tokens by name, symbol or address" placeholder="Find a token" spellCheck={false}
+          value={search} onChange={event => setSearch(event.currentTarget.value)}/>
+      </label>
+      <button type="button" className="alpha-filter-toggle" aria-expanded={filtersOpen} aria-controls="alpha-discovery-filters"
+        data-active={filtersActive || undefined} onClick={() => setFiltersOpen(value => !value)}>
+        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5">
+          <path d="M3 5h14M6 10h8m-5 5h2" strokeLinecap="round"/>
+        </svg>
+        Filters{filtersActive && <span className="visually-hidden"> active</span>}
+      </button>
+      <div className="alpha-discovery-controls" id="alpha-discovery-filters" data-open={filtersOpen || undefined}>
         <select className="glass-control" aria-label="Network" value={network} onChange={event => onNetwork(event.currentTarget.value as DiscoveryNetwork)}>
           <option value="">All networks</option>
           {Object.entries(networks).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
@@ -270,9 +288,14 @@ export function AlphaDiscovery({ robinhood, recent, trending, pools, board, boar
       </span>}
       <span>Tracked pools{pools.error ? " · Unavailable" : !pools.data ? " · Checking…" : ""}</span>
       {showRobinhood && <span>Robinhood signals · {boardStatus}</span>}
-      <span>{visible.length} {visible.length === 1 ? "token" : "tokens"} shown</span>
+      {(visible.length > 0 || !loading) && <span>{visible.length} {visible.length === 1 ? "token" : "tokens"} shown</span>}
       {["change", "volume", "liquidity"].includes(sort.key) && <span>Sorted within pool or token scope</span>}
     </div>
+    {failedFeeds.length > 0 && <div className="alpha-discovery-error">
+      <p role="status">Some discovery feeds are temporarily unavailable.</p>
+      <button type="button" className="glass-control" disabled={failedFeeds.some(feed => feed.isFetching)}
+        onClick={() => { for (const feed of failedFeeds) void feed.refetch(); }}>Retry</button>
+    </div>}
     {paperHistory}
     {visible.length > 0 ? <table aria-label="Alpha discovery">
       <thead><tr>{columns.map(([key, caption]) => <th key={key} scope="col" data-col={key}
@@ -294,7 +317,14 @@ export function AlphaDiscovery({ robinhood, recent, trending, pools, board, boar
         const launchAt = row.launch?.launchedAt ?? row.jupiter?.token.firstPoolAt ?? row.candidate?.launchedAt;
         const changeReason = row.metrics.change.scope === "Pool" && row.market?.snapshot?.baseAssetMetrics === "provider_pair_reversed" ?
           `CoinMarketCap reports the 24-hour change for ${row.market.quoteUnit} on this pair.` : undefined;
-        return <tr key={row.key} data-selected={selected || undefined}>
+        const inspectable = Boolean(row.market) || row.network === "robinhood";
+        return <tr key={row.key} data-selected={selected || undefined} data-inspectable={inspectable || undefined} onClick={inspectable ?
+          event => {
+            if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+            if (event.target instanceof Element && !event.target.closest("a, button")) {
+              event.currentTarget.querySelector<HTMLAnchorElement>(".alpha-discovery-identity")?.click();
+            }
+          } : undefined}>
           <th scope="row" data-col="symbol">
             <a className="alpha-discovery-identity" id={row.market ? `pool-row-${row.market.id}` : `alpha-row-${row.network === "robinhood" ? robinhoodId : row.key}`}
               href={primaryLink} title={row.address} aria-current={selected || undefined}
@@ -341,6 +371,7 @@ export function AlphaDiscovery({ robinhood, recent, trending, pools, board, boar
           </> : <span className="muted">—</span>}</td>
         </tr>;
       })}</tbody>
-    </table> : <p className="alpha-empty" role="status">{rows.size ? "No tokens match these filters." : "No discovery rows available yet."}</p>}
+    </table> : loading ? <RowSkeleton label="Loading discovery tokens"/> :
+      <p className="alpha-empty" role="status">{rows.size ? "No tokens match these filters." : "No discovery rows available yet."}</p>}
   </section>;
 }

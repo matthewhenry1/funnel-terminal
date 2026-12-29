@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { siYcombinator } from "simple-icons";
 import { NewsSearchLinks } from "./NewsResearch.js";
+import { RowSkeleton } from "./Skeleton.js";
 import { channelSearches, channelTopics, matchesTopic, wireTopics } from "../market/news-research.js";
 import { compareWireItems, featuredPublishers, wireChannel, wireItemChannel } from "../market/wire-channels.js";
 
@@ -98,9 +99,10 @@ export function Wire({ official }: {
     {selectedFeatured && visiblePosts.length === 0 && <p className="wire-coverage">
       <a href={selectedFeatured.url} target="_blank" rel="noopener noreferrer">Visit {selectedFeatured.name}</a>
     </p>}
-    <Headlines key={channel + ":" + activePublisher + ":" + topic} posts={visiblePosts}
-      empty={!official ? "Loading headlines…" : unavailable ? "Headlines are temporarily unavailable." :
-        topic ? "No recent matches for this topic." : "No recent headlines."}/>
+    {!official ? <RowSkeleton label="Loading Wire headlines" marks={false}/> :
+      <Headlines key={channel + ":" + activePublisher + ":" + topic} posts={visiblePosts}
+      empty={unavailable ? "Headlines are temporarily unavailable." :
+        topic ? "No recent matches for this topic." : "No recent headlines."}/>}
   </section>;
 }
 
@@ -115,7 +117,10 @@ function Headlines({ posts, empty }: { posts: NewsItem[]; empty: string }) {
     const priorIds = new Set(prior.map(item => item.id));
     const firstKnown = posts.findIndex(item => priorIds.has(item.id));
     if (firstKnown <= 0) return;
-    const scrolled = (region.current?.scrollTop ?? 0) > 4;
+    const list = region.current;
+    const headerBottom = document.querySelector(".bar")?.getBoundingClientRect().bottom ?? 0;
+    const scrolled = list && (list.scrollTop > 4 ||
+      (matchMedia("(max-width: 800px)").matches && list.getBoundingClientRect().top < headerBottom));
     if (scrolled) setPending(ids => new Set([...ids, ...posts.slice(0, firstKnown).map(item => item.id)]));
   }, [posts]);
 
@@ -124,7 +129,8 @@ function Headlines({ posts, empty }: { posts: NewsItem[]; empty: string }) {
     setPending(new Set());
     const list = region.current!;
     list.focus({ preventScroll: true });
-    list.scrollTop = 0;
+    if (matchMedia("(max-width: 800px)").matches) list.scrollIntoView({ block: "start" });
+    else list.scrollTop = 0;
   }
 
   return <div className="wire-feed">
