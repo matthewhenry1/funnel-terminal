@@ -5,7 +5,7 @@ import { z } from "zod";
 import { onchainRoutes, prepareOnchainSwap, quoteOnchainSwap, verifyOnchainSwap } from "./onchain-swaps.js";
 import { walletTradeAccount } from "./wallet-auth.js";
 
-const routeId = z.enum(["ethereum-eth-usdc", "solana-sol-usdc"]);
+const routeId = z.enum(onchainRoutes.map(route => route.id));
 const account = z.string().min(32).max(44);
 const amount = z.string().regex(/^[1-9][0-9]{0,37}$/);
 const swapInput = {
@@ -34,7 +34,7 @@ function findRoute(id) {
 }
 
 function normalizeAccount(id, address) {
-  if (id === "ethereum-eth-usdc") return isAddress(address) ? address.toLowerCase() : null;
+  if (findRoute(id)?.chain.startsWith("eip155:")) return isAddress(address) ? address.toLowerCase() : null;
   try {
     return bs58.decode(address).length === 32 ? address : null;
   } catch {
@@ -80,8 +80,9 @@ function parseIntent(intentId) {
 }
 
 function transactionId(id, value) {
-  const pattern = id === "ethereum-eth-usdc" ? /^0x[0-9a-f]{64}$/i : /^[1-9A-HJ-NP-Za-km-z]{64,88}$/;
-  return pattern.test(value) ? (id === "ethereum-eth-usdc" ? value.toLowerCase() : value) : null;
+  const evm = findRoute(id)?.chain.startsWith("eip155:");
+  const pattern = evm ? /^0x[0-9a-f]{64}$/i : /^[1-9A-HJ-NP-Za-km-z]{64,88}$/;
+  return pattern.test(value) ? (evm ? value.toLowerCase() : value) : null;
 }
 
 async function intentKey(input) {
@@ -161,7 +162,7 @@ export class OnchainTradeIntents {
 }
 
 async function executionCall(env, operation, args, identity) {
-  if (operation === "list_trade_routes") return okay({ routes: onchainRoutes });
+  if (operation === "list_trade_routes") return okay({ routes: identity ? onchainRoutes.filter(route => !route.testnet) : onchainRoutes });
   const details = operation === "get_swap_status" ? parseIntent(args.intentId) : args;
   if (!details) return invalid();
   const route = findRoute(details.routeId);

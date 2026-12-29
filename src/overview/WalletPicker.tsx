@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { siEthereum, siRobinhood, siSolana, siWalletconnect } from "simple-icons";
 import { watchWalletChoices } from "./trade-wallets.js";
 import type { WalletChoice, WalletNetwork, WalletSession, WalletSnapshot } from "./trade-wallets.js";
+import { ethereumSepoliaChainId } from "../onchain/network-ids.js";
 import "./wallet-picker.css";
 
 type Network = WalletNetwork["chain"];
@@ -14,8 +15,8 @@ export type WalletConnection = WalletSnapshot & {
 };
 type BrowserWallet = {
   connection: WalletConnection | null;
-  openWallet: (network?: Network, opener?: HTMLElement) => void;
-  switchNetwork: () => Promise<void>;
+  openWallet: (network?: Network, opener?: HTMLElement, chainId?: number) => void;
+  switchNetwork: (chainId?: number) => Promise<void>;
 };
 
 const WalletContext = createContext<BrowserWallet | null>(null);
@@ -147,6 +148,7 @@ export function BrowserWalletProvider({ children }: { children: ReactNode }) {
   const [connection, setConnection] = useState<WalletConnection | null>(null);
   const [screen, setScreen] = useState<Screen | null>(null);
   const [preferred, setPreferred] = useState<Network | undefined>();
+  const [preferredChainId, setPreferredChainId] = useState<number | undefined>();
   const [relay, setRelay] = useState<string | null | undefined>();
   const [message, setMessage] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
@@ -209,12 +211,14 @@ export function BrowserWalletProvider({ children }: { children: ReactNode }) {
   const view = screen?.kind;
   useEffect(() => { if (view) title.current?.focus({ preventScroll: true }); }, [view]);
 
-  function openWallet(network?: Network, opener?: HTMLElement) {
+  function openWallet(network?: Network, opener?: HTMLElement, chainId?: number) {
     if (isOpen) return;
     origin.current = opener ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     setPreferred(network);
+    setPreferredChainId(chainId);
     setMessage(null);
-    setScreen(connection?.account && (!network || connection.network === network) ? { kind: "manage" } : { kind: "pick" });
+    setScreen(connection?.account && (!network || connection.network === network) &&
+      (chainId === undefined || connection.activeChainId === chainId) ? { kind: "manage" } : { kind: "pick" });
   }
 
   function cancelAttempt() {
@@ -236,6 +240,9 @@ export function BrowserWalletProvider({ children }: { children: ReactNode }) {
     else setScreen({ kind: "pick" });
   }
 
+  const joiningSepolia = preferred === "ethereum" && preferredChainId === ethereumSepoliaChainId;
+  const networkTitle = (network: Network) => joiningSepolia && network === "ethereum" ? "Sepolia testnet" : networks[network].label;
+
   async function connect(network: Network, choice?: WalletChoice, robinhood = false) {
     if (attempt.current || (!choice && !relay)) return;
     if (choice && connection?.account && connection.choiceId === choice.id) { setScreen({ kind: "manage" }); return; }
@@ -246,8 +253,10 @@ export function BrowserWalletProvider({ children }: { children: ReactNode }) {
     if (!choice) setScreen({ kind: "pair", network, uri: null, robinhood });
     let wallet: WalletSession | undefined;
     try {
-      wallet = choice ? await choice.connect(networks[network].configuration) :
-        await (await import("./trade-walletconnect.js")).connectWalletConnect(relay!, networks[network].configuration,
+      const configuration: WalletNetwork = joiningSepolia && network === "ethereum" ?
+        { chain: "ethereum", chainId: ethereumSepoliaChainId } : networks[network].configuration;
+      wallet = choice ? await choice.connect(configuration) :
+        await (await import("./trade-walletconnect.js")).connectWalletConnect(relay!, configuration,
           uri => { if (!controller.signal.aborted) setScreen({ kind: "pair", network, uri, robinhood }); },
           controller.signal, { exclude: connection?.wallet.pairingId, fresh: robinhood });
       const snapshot = await wallet.snapshot();
@@ -272,10 +281,10 @@ export function BrowserWalletProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  async function switchNetwork() {
+  async function switchNetwork(chainId?: number) {
     const wallet = connection?.wallet;
     if (!wallet?.switchNetwork) return;
-    await wallet.switchNetwork();
+    await wallet.switchNetwork(chainId);
     const snapshot = await wallet.snapshot();
     setConnection(current => current?.wallet === wallet ? { ...current, ...snapshot, revision: current.revision + 1 } : current);
   }
@@ -286,11 +295,12 @@ export function BrowserWalletProvider({ children }: { children: ReactNode }) {
     close();
   }
 
-  const matching = (brand: Brand) => brandedChoices(choices, brand);
+  const visibleChoices = joiningSepolia ? choices.filter(choice => choice.chain === "ethereum") : choices;
+  const matching = (brand: Brand) => brandedChoices(visibleChoices, brand);
   const displayedBrands = [...brandOrder].sort((a, b) => Number(matching(b).length > 0) - Number(matching(a).length > 0));
-  const unlisted = choices.filter(choice => !knownBrand(choice.name, choice.rdns));
+  const unlisted = visibleChoices.filter(choice => !knownBrand(choice.name, choice.rdns));
   const details = screen?.kind === "brand" ? brands[screen.brand] : null;
-  const walletLink = screen?.kind === "brand" ? openInWallet(screen.brand) : null;
+  const walletLink = screen?.kind === "brand" && !joiningSepolia ? openInWallet(screen.brand) : null;
   const manage = screen?.kind === "manage" && connection;
   const heading = manage ? "Wallet connected" : screen?.kind === "pair" ? "Scan with your wallet" :
     screen?.kind === "phone" ? "Connect a phone wallet" : details?.name ?? "Connect a wallet";
@@ -302,7 +312,7 @@ export function BrowserWalletProvider({ children }: { children: ReactNode }) {
     const preferredChoices = preferred ? available.filter(choice => choice.chain === preferred) : [];
     const direct = preferredChoices.length === 1 ? preferredChoices[0] : available.length === 1 ? available[0] : null;
     if (direct && (!preferred || direct.chain === preferred)) { void connect(direct.chain, direct); return; }
-    if (!available.length && brand === "robinhood" && relay && !isPhone() && preferred !== "solana") { void connect("ethereum", undefined, true); return; }
+    if (!available.length && brand === "robinhood" && relay && !isPhone() && preferred !== "solana" && !joiningSepolia) { void connect("ethereum", undefined, true); return; }
     setMessage(null);
     setScreen({ kind: "brand", brand });
   }
@@ -315,8 +325,8 @@ export function BrowserWalletProvider({ children }: { children: ReactNode }) {
         <header className="wallet-dialog-header">
           {showsBack && <button type="button" className="wallet-icon-button" aria-label={screen.kind === "pair" ? "Cancel pairing" : "Back to wallets"} onClick={previous}><Glyph kind="back"/></button>}
           <div><h2 id="wallet-dialog-title" ref={title} tabIndex={-1}>{heading}</h2>
-            {screen.kind === "pick" && <p>Ethereum and Solana</p>}
-            {screen.kind === "pair" && <p>{networks[screen.network].label} · WalletConnect</p>}
+            {screen.kind === "pick" && <p>{joiningSepolia ? "Sepolia testnet" : "Ethereum and Solana"}</p>}
+            {screen.kind === "pair" && <p>{networkTitle(screen.network)} · WalletConnect</p>}
           </div>
           <button type="button" className="wallet-icon-button wallet-close" aria-label="Close wallet dialog" onClick={close}><Glyph kind="close"/></button>
         </header>
@@ -326,7 +336,7 @@ export function BrowserWalletProvider({ children }: { children: ReactNode }) {
               {displayedBrands.map(brand => {
                 const available = matching(brand);
                 const availability = available.length ? (Object.keys(networks) as Network[]).filter(network => available.some(choice => choice.chain === network)) : [];
-                const path = availability.length ? availability.map(network => networks[network].label).join(" · ") :
+                const path = availability.length ? availability.map(networkTitle).join(" · ") :
                   brand === "robinhood" ? "Mobile wallet · Ethereum" : brand === "coinbase" ? "Formerly Base App" : "Browser extension or mobile app";
                 return <button type="button" key={brand} className="wallet-option" disabled={working} onClick={() => selectBrand(brand)}>
                   <WalletMark brand={brand}/><span className="wallet-option-label"><strong>{brands[brand].name}</strong><small>{path}</small></span>
@@ -334,7 +344,7 @@ export function BrowserWalletProvider({ children }: { children: ReactNode }) {
                 </button>;
               })}
               {unlisted.map(choice => <button type="button" className="wallet-option" key={choice.id} disabled={working} onClick={() => void connect(choice.chain, choice)}>
-                <WalletMark brand={null}/><span className="wallet-option-label"><strong>{choice.name}</strong><small>{networks[choice.chain].label}</small></span>
+                <WalletMark brand={null}/><span className="wallet-option-label"><strong>{choice.name}</strong><small>{networkTitle(choice.chain)}</small></span>
                 <span className="wallet-ready">Detected</span><Glyph kind="next"/>
               </button>)}
             </div>
@@ -348,9 +358,9 @@ export function BrowserWalletProvider({ children }: { children: ReactNode }) {
             <div className="wallet-list">
               {matching(screen.brand).map(choice => <button type="button" className="wallet-option" key={choice.id} disabled={working}
                 onClick={() => void connect(choice.chain, choice)}><NetworkMark network={choice.chain}/>
-                <span className="wallet-option-label"><strong>{networks[choice.chain].label}</strong><small>{choice.name}</small></span><Glyph kind="next"/>
+                <span className="wallet-option-label"><strong>{networkTitle(choice.chain)}</strong><small>{choice.name}</small></span><Glyph kind="next"/>
               </button>)}
-              {screen.brand === "robinhood" && relay && <button type="button" className="wallet-option" disabled={working}
+              {screen.brand === "robinhood" && relay && !joiningSepolia && <button type="button" className="wallet-option" disabled={working}
                 onClick={() => void connect("ethereum", undefined, true)}><WalletMark brand="relay"/>
                 <span className="wallet-option-label"><strong>WalletConnect QR</strong><small>{isPhone() ? "Scan from another device · Ethereum" : "Ethereum"}</small></span><Glyph kind="next"/>
               </button>}
@@ -361,9 +371,9 @@ export function BrowserWalletProvider({ children }: { children: ReactNode }) {
             <a href={details.website} className="wallet-link" target="_blank" rel="noopener noreferrer">Get {details.name}<Glyph kind="open"/></a>
           </>}
           {screen.kind === "phone" && <div className="wallet-list">
-            {([preferred === "solana" ? "solana" : "ethereum", preferred === "solana" ? "ethereum" : "solana"] as Network[]).map(network =>
+            {((joiningSepolia ? ["ethereum"] : preferred === "solana" ? ["solana", "ethereum"] : ["ethereum", "solana"]) as Network[]).map(network =>
               <button className="wallet-option" type="button" key={network} disabled={working || !relay} onClick={() => void connect(network)}>
-                <NetworkMark network={network}/><span className="wallet-option-label"><strong>{networks[network].label}</strong><small>Show pairing QR code</small></span><Glyph kind="next"/>
+                <NetworkMark network={network}/><span className="wallet-option-label"><strong>{networkTitle(network)}</strong><small>Show pairing QR code</small></span><Glyph kind="next"/>
               </button>)}
           </div>}
           {screen.kind === "pair" && <PairCode state={screen}/>}
@@ -371,7 +381,7 @@ export function BrowserWalletProvider({ children }: { children: ReactNode }) {
             <div className="wallet-account-card"><WalletMark brand={knownBrand(manage.wallet.name)}/>
               <strong>{connectionLabel ?? manage.wallet.name}</strong>
               <span className="wallet-account-network"><NetworkMark network={manage.network}/>
-                {manage.networkReady ? networks[manage.network].label : "Switch network in your wallet"}</span>
+                {manage.activeChainId === ethereumSepoliaChainId ? "Sepolia testnet" : manage.networkReady ? networks[manage.network].label : "Switch network in your wallet"}</span>
               {manage.account && <code>{manage.account}</code>}
             </div>
             <div className="wallet-account-actions">
@@ -391,9 +401,10 @@ export function BrowserWalletProvider({ children }: { children: ReactNode }) {
 export function HeaderWalletButton() {
   const { connection, openWallet } = useBrowserWallet();
   const account = connection?.account;
+  const sepolia = connection?.activeChainId === ethereumSepoliaChainId;
   return <button type="button" className="header-wallet" data-connected={account ? "true" : "false"} aria-haspopup="dialog"
-    aria-label={account ? `Wallet connected: ${connection.wallet.name}, ${displayAddress(account)}` : "Connect wallet"}
+    aria-label={account ? `Wallet connected: ${connection.wallet.name}, ${displayAddress(account)}${sepolia ? ", Sepolia testnet" : ""}` : "Connect wallet"}
     onClick={event => openWallet(undefined, event.currentTarget)}>
-    {account ? <><WalletMark brand={knownBrand(connection.wallet.name)}/><span>{displayAddress(account)}</span></> : <><Glyph kind="wallet"/><span>Connect</span></>}
+    {account ? <><WalletMark brand={knownBrand(connection.wallet.name)}/><span>{sepolia ? "Sepolia" : displayAddress(account)}</span></> : <><Glyph kind="wallet"/><span>Connect</span></>}
   </button>;
 }

@@ -9,26 +9,35 @@ const word = value => (typeof value === "string" && value.startsWith("0x") ? val
 const hex = (...values) => "0x" + values.map(word).join("");
 const quantity = value => `0x${value.toString(16)}`;
 const ethereumRoute = onchainRoutes.find(route => route.chain === "eip155:1");
+const sepoliaRoute = onchainRoutes.find(route => route.chain === "eip155:11155111");
 const solanaRoute = onchainRoutes.find(route => route.id === "solana-sol-usdc");
 
-test("Ethereum prepares an exact native swap and verifies only the finalized canonical wallet receipt and USDC transfer", async () => {
-  const { id: routeId, pool } = ethereumRoute;
+const ethereumNetworks = [
+  { route: ethereumRoute, chainId: 1, explorer: "https://etherscan.io",
+    weth: "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2", factory: "0x5c69bee701ef814a2b6a3edd4b1652cb9cc5aa6f",
+    router: "0x7a250d5630b4cf539739df2c5dacb4c659f2488d" },
+  { route: sepoliaRoute, chainId: 11155111, explorer: "https://sepolia.etherscan.io",
+    weth: "0xfff9976782d46cc05630d1f6ebab18b2324d6b14", factory: "0xf62c03e08ada871a0beb309762e260a7a6a880e6",
+    router: "0xee567fe1712faf6149d80da1e6934e354124cfe3" },
+];
+
+for (const { route, chainId, explorer, weth, factory, router } of ethereumNetworks) test(
+  `${route.id} prepares an exact native swap and verifies only the finalized canonical wallet receipt and USDC transfer`, async () => {
+  const { id: routeId, pool } = route;
   const account = "0x" + "1".repeat(40);
-  const amount = 50_000_000_000_000_000n;
+  const amount = 1_000_000_000_000_000n;
   const received = 80_000_000n;
-  const usdc = ethereumRoute.output.address;
-  const weth = "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2";
-  const factory = "0x5c69bee701ef814a2b6a3edd4b1652cb9cc5aa6f";
-  const router = "0x7a250d5630b4cf539739df2c5dacb4c659f2488d";
+  const usdc = route.output.address;
   const position = 26_700_000;
   const chainBlock = n => ({ number: quantity(n), hash: hex(n), parentHash: hex(n - 1), timestamp: quantity(at / 1000 + n - position) });
   const txId = hex(55);
   let finalized = position;
   let txn, receipt;
   let simulate = true;
+  let reportedChain = chainId;
   const evmRpc = async requests => requests.map(req => {
     const units = req.params;
-    if (req.method === "eth_chainId") return "0x1";
+    if (req.method === "eth_chainId") return quantity(reportedChain);
     if (req.method === "eth_getBlockByNumber") return chainBlock(units[0] === "latest" ? position : units[0] === "finalized" ? finalized : Number(units[0]));
     if (req.method === "eth_getTransactionByHash") return txn;
     if (req.method === "eth_getTransactionReceipt") return receipt;
@@ -57,6 +66,8 @@ test("Ethereum prepares an exact native swap and verifies only the finalized can
   const args = { routeId, amountIn: amount.toString(), slippageBps: 50 };
   const quote = await quoteOnchainSwap(args, options);
   assert.equal(quote.account, null);
+  assert.equal(quote.chain, route.chain);
+  assert.equal(quote.quoteSource.sourceUrl, `${explorer}/block/${position}`);
   assert.equal(quote.minimumOut, "79600000");
   assert.equal(quote.expiresAt, at + 60_000);
   await assert.rejects(prepareOnchainSwap({ ...args, account, minimumOut: "80000001" }, options), /minimum_out_unavailable/);
@@ -69,17 +80,28 @@ test("Ethereum prepares an exact native swap and verifies only the finalized can
   assert.equal(prepared.minimumOut, request.minimumOut);
   assert.equal(prepared.expiresAt, request.expiresAt);
   assert.equal(prepared.recipient, account);
-  assert.equal(prepared.transaction.chainId, 1);
+  assert.equal(prepared.transaction.chainId, chainId);
   assert.equal(prepared.simulation.state, "passed");
 
   const block = chainBlock(position + 1);
-  txn = { hash: txId, from: account, to: router, blockNumber: block.number, blockHash: block.hash, value: quantity(amount), input: prepared.transaction.data };
+  txn = { hash: txId, from: account, to: router, blockNumber: block.number, blockHash: block.hash,
+    chainId: quantity(chainId), value: quantity(amount), input: prepared.transaction.data };
   const log = { address: usdc, transactionHash: txId, blockHash: block.hash, removed: false,
     topics: ["0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef", hex(pool), hex(account)], data: hex(received) };
   receipt = { transactionHash: txId, from: account, to: router, blockNumber: block.number, blockHash: block.hash, status: "0x1", logs: [log] };
   assert.equal((await verifyOnchainSwap(prepared, txId, options)).reason, "awaiting_finality");
   finalized = position + 1;
-  assert.equal((await verifyOnchainSwap(prepared, txId, options)).amountOut, received.toString());
+  const verified = await verifyOnchainSwap(prepared, txId, options);
+  assert.equal(verified.amountOut, received.toString());
+  assert.equal(verified.sourceUrl, `${explorer}/tx/${txId}`);
+  const otherChain = chainId === 1 ? 11155111 : 1;
+  txn.chainId = quantity(otherChain);
+  assert.equal((await verifyOnchainSwap(prepared, txId, options)).state, "mismatch");
+  txn.chainId = quantity(chainId);
+  reportedChain = otherChain;
+  await assert.rejects(quoteOnchainSwap(args, options), /unavailable_chain_head/);
+  await assert.rejects(verifyOnchainSwap(prepared, txId, options), /unavailable_chain_head/);
+  reportedChain = chainId;
   txn.input = "0x";
   assert.equal((await verifyOnchainSwap(prepared, txId, options)).state, "mismatch");
   txn.input = prepared.transaction.data;

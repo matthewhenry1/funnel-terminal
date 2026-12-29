@@ -1,4 +1,5 @@
 import { getWallets } from "@wallet-standard/app";
+import { ethereumSepoliaChainId } from "../onchain/network-ids.js";
 
 type EvmEvent = "accountsChanged" | "chainChanged" | "disconnect";
 type EvmProvider = {
@@ -21,7 +22,7 @@ export type WalletSession = {
   onChange: (changed: () => void) => () => void;
   send: (transaction: WalletTransaction, expectedAccount: string) => Promise<string>;
   disconnect: () => Promise<void>;
-  switchNetwork?: () => Promise<void>;
+  switchNetwork?: (chainId?: number) => Promise<void>;
 };
 
 export type WalletChoice = { id: string; name: string; rdns?: string; chain: WalletNetwork["chain"]; connect: (network: WalletNetwork) => Promise<WalletSession> };
@@ -58,8 +59,7 @@ function providerOf(value: unknown) {
     typeof candidate.removeListener === "function" ? candidate as EvmProvider : null;
 }
 
-function evmSession(provider: EvmProvider, name: string, chainId: number): WalletSession {
-  const chain = "0x" + chainId.toString(16);
+function evmSession(provider: EvmProvider, name: string): WalletSession {
   const events: EvmEvent[] = ["accountsChanged", "chainChanged", "disconnect"];
   async function snapshot(): Promise<WalletSnapshot> {
     const [addresses, current] = await Promise.all([
@@ -69,7 +69,7 @@ function evmSession(provider: EvmProvider, name: string, chainId: number): Walle
     const address = Array.isArray(addresses) ? addresses[0] : null;
     const activeChainId = typeof current === "string" && /^0x[0-9a-f]+$/i.test(current) ? Number.parseInt(current, 16) : undefined;
     return { account: typeof address === "string" && hexAddress.test(address) ? address : null,
-      networkReady: activeChainId === chainId, activeChainId };
+      networkReady: activeChainId === 1, activeChainId };
   }
   return {
     name, snapshot,
@@ -77,15 +77,30 @@ function evmSession(provider: EvmProvider, name: string, chainId: number): Walle
       for (const event of events) provider.on(event, changed);
       return () => { for (const event of events) provider.removeListener(event, changed); };
     },
-    async switchNetwork() { await provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId: chain }] }); },
+    async switchNetwork(chainId = 1) {
+      if (chainId !== 1 && chainId !== ethereumSepoliaChainId) throw new Error("Unsupported Ethereum network.");
+      const chain = `0x${chainId.toString(16)}`;
+      const request = { method: "wallet_switchEthereumChain", params: [{ chainId: chain }] };
+      try {
+        await provider.request(request);
+      } catch (error) {
+        if (chainId !== ethereumSepoliaChainId || (error as { code?: number })?.code !== 4902) throw error;
+        await provider.request({ method: "wallet_addEthereumChain", params: [{ chainId: chain, chainName: "Sepolia",
+          nativeCurrency: { name: "Sepolia Ether", symbol: "ETH", decimals: 18 },
+          rpcUrls: ["https://ethereum-sepolia-rpc.publicnode.com"], blockExplorerUrls: ["https://sepolia.etherscan.io"],
+        }] });
+        await provider.request(request);
+      }
+    },
     async disconnect() {},
     async send(transaction, expectedAccount) {
       const current = await snapshot();
-      if (transaction.kind !== "evm" || transaction.chainId !== chainId || !current.account || !current.networkReady ||
-          !sameWalletAccount({ chain: "ethereum", chainId }, current.account, expectedAccount) ||
+      if (transaction.kind !== "evm" || (transaction.chainId !== 1 && transaction.chainId !== ethereumSepoliaChainId) ||
+          !current.account || current.activeChainId !== transaction.chainId ||
+          !sameWalletAccount({ chain: "ethereum", chainId: transaction.chainId }, current.account, expectedAccount) ||
           transaction.from.toLowerCase() !== expectedAccount.toLowerCase()) throw new Error("Wallet account or network changed. Refresh the quote.");
-      const { from, to, data, value } = transaction;
-      const id = await provider.request({ method: "eth_sendTransaction", params: [{ from, to, data, value }] });
+      const { from, to, data, value, chainId } = transaction;
+      const id = await provider.request({ method: "eth_sendTransaction", params: [{ from, to, data, value, chainId: `0x${chainId.toString(16)}` }] });
       if (typeof id !== "string" || !evmHash.test(id)) throw new Error("The wallet did not return a transaction ID.");
       return id.toLowerCase();
     },
@@ -155,7 +170,7 @@ export function watchWalletChoices(update: (choices: WalletChoice[]) => void) {
       async connect(network) {
         if (network.chain !== "ethereum") throw new Error("Select an Ethereum wallet.");
         await provider.request({ method: "eth_requestAccounts" });
-        return evmSession(provider, wallet.name, network.chainId);
+        return evmSession(provider, wallet.name);
       },
     }));
     const solana: WalletChoice[] = registry.get().flatMap(wallet => {

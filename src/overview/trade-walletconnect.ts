@@ -1,5 +1,5 @@
 import { UniversalProvider } from "@walletconnect/universal-provider";
-import { ethereumMainnetId, solanaMainnetId } from "../onchain/network-ids.js";
+import { ethereumMainnetId, ethereumSepoliaChainId, ethereumSepoliaId, solanaMainnetId } from "../onchain/network-ids.js";
 import { sameWalletAccount } from "./trade-wallets.js";
 import type { WalletNetwork, WalletSession } from "./trade-wallets.js";
 
@@ -30,13 +30,13 @@ function getProvider(projectId: string) {
 export async function connectWalletConnect(projectId: string, network: WalletNetwork,
   showUri: (uri: string) => void, signal: AbortSignal, options: { exclude?: string; fresh?: boolean } = {}): Promise<WalletSession> {
   if (!/^[0-9a-f]{32}$/i.test(projectId)) throw new Error("WalletConnect configuration unavailable");
-  if (network.chain === "ethereum" ? network.chainId !== 1 : network.cluster !== "solana:mainnet") {
+  if (network.chain === "ethereum" ? network.chainId !== 1 && network.chainId !== ethereumSepoliaChainId : network.cluster !== "solana:mainnet") {
     throw new Error("WalletConnect does not support this route");
   }
   const provider = await getProvider(projectId);
   const client = provider.client;
   signal.throwIfAborted();
-  const chainId = network.chain === "ethereum" ? ethereumMainnetId : solanaMainnetId;
+  const chainId = network.chain === "ethereum" ? network.chainId === ethereumSepoliaChainId ? ethereumSepoliaId : ethereumMainnetId : solanaMainnetId;
   const namespace = network.chain === "ethereum" ? "eip155" : "solana";
   const method = network.chain === "ethereum" ? evmMethod : solanaMethod;
   const prefix = chainId + ":";
@@ -80,7 +80,8 @@ export async function connectWalletConnect(projectId: string, network: WalletNet
     pairingId: topic,
     async snapshot() {
       const account = usableAccount(topic);
-      return { account, networkReady: Boolean(account), ...(network.chain === "ethereum" && account && { activeChainId: network.chainId }) };
+      return { account, networkReady: Boolean(account && chainId !== ethereumSepoliaId),
+        ...(network.chain === "ethereum" && account && { activeChainId: network.chainId }) };
     },
     onChange(changed) {
       const handle = (event: { topic: string }) => { if (event.topic === topic) changed(); };

@@ -1,9 +1,10 @@
-import { ethereumSwapRoute, loadEthereumSwap, verifyEthereumSwap } from "./onchain-ethereum.js";
+import { ethereumSwapRoute, loadEthereumSwap, sepoliaSwapRoute, verifyEthereumSwap } from "./onchain-ethereum.js";
 import { solanaSwapRoute, loadSolanaSwap, verifySolanaSwap } from "./onchain-solana.js";
 
 const adapters = new Map([
   [ethereumSwapRoute.id, { route: ethereumSwapRoute, load: loadEthereumSwap, verify: verifyEthereumSwap }],
   [solanaSwapRoute.id, { route: solanaSwapRoute, load: loadSolanaSwap, verify: verifySolanaSwap }],
+  [sepoliaSwapRoute.id, { route: sepoliaSwapRoute, load: loadEthereumSwap, verify: verifyEthereumSwap }],
 ]);
 
 export const onchainRoutes = Object.freeze([...adapters.values()].map(adapter => adapter.route));

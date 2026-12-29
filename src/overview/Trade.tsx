@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { InstrumentTitle } from "./MarketCard.js";
 import {
   advancePaperClock, createPaperStore, discardPaperQuote, formatPaperAmount,
@@ -119,15 +120,22 @@ async function paperCall<Result extends ExecutionPositions | ExecutionQuoteResul
   return response.json() as Promise<Result>;
 }
 
-export function Trade(props: TradeProps) {
-  const [mode, setMode] = useState<"paper" | "onchain">("paper");
-  const [openedOnchain, setOpenedOnchain] = useState(false);
+export function Trade({ paper }: { paper: TradeProps | null }) {
+  const [openedSwap, setOpenedSwap] = useState(!paper);
+  useEffect(() => { if (!paper) setOpenedSwap(true); }, [paper]);
+
+  return <main className="workspace trade-workspace" aria-label={paper ? "Paper trade" : "Trade"}>
+    {(openedSwap || !paper) && <div hidden={Boolean(paper)}><TradeWallet/></div>}
+    {paper && <PaperTrade {...paper}/>}
+  </main>;
+}
+
+function PaperTrade(props: TradeProps) {
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [linking, setLinking] = useState(false);
   const [linkError, setLinkError] = useState<string | null>(null);
   const [sharedBusy, setSharedBusy] = useState(false);
   const [showLink, setShowLink] = useState(false);
-  useEffect(() => setMode("paper"), [props.market.ticker, props.fixture]);
 
   async function link(token: string) {
     setLinking(true);
@@ -149,8 +157,8 @@ export function Trade(props: TradeProps) {
   const connections = <div className="trade-connections">
     <PaperWallet chainId={props.market.chainId}/>
     <section className="trade-connection" aria-label="Paper account">
-      {accessToken ? <button type="button" disabled={sharedBusy} onClick={() => setAccessToken(null)}>Unlink paper account</button>
-        : <button type="button" aria-expanded={showLink} disabled={linking || sharedBusy} onClick={() => { setShowLink(!showLink); setLinkError(null); }}>Link paper account</button>}
+      {accessToken ? <button className="trade-glass-control" type="button" disabled={sharedBusy} onClick={() => setAccessToken(null)}>Unlink paper account</button>
+        : <button className="trade-glass-control" type="button" aria-expanded={showLink} disabled={linking || sharedBusy} onClick={() => { setShowLink(!showLink); setLinkError(null); }}>Link paper account</button>}
       {!accessToken && showLink && <form className="trade-link-form" onSubmit={event => {
         event.preventDefault();
         const form = event.currentTarget;
@@ -164,24 +172,12 @@ export function Trade(props: TradeProps) {
       {linkError && <p role="status" className="down">{linkError}</p>}
     </section>
   </div>;
-  return <main className="workspace trade-workspace" aria-label="Trade">
-    <nav className="trade-mode" aria-label="Trade mode">
-      <div className="trade-directions">
-        <button type="button" aria-pressed={mode === "paper"} onClick={() => setMode("paper")}>Paper</button>
-        <button type="button" aria-pressed={mode === "onchain"} onClick={() => { setMode("onchain"); setOpenedOnchain(true); }}>Onchain</button>
-      </div>
-    </nav>
-    <div hidden={mode !== "paper"}>
-      {connections}
-      <TradeTicket key={`${props.market.ticker}:${props.fixture}:${Boolean(accessToken)}`} {...props}
-        accessToken={accessToken} linking={linking} setSharedBusy={setSharedBusy}/>
-    </div>
-    {openedOnchain && <div hidden={mode !== "onchain"}><TradeWallet/></div>}
-  </main>;
+  return <TradeTicket key={`${props.market.ticker}:${props.fixture}:${Boolean(accessToken)}`} {...props}
+    accessToken={accessToken} linking={linking} setSharedBusy={setSharedBusy} connections={connections}/>;
 }
 
-function TradeTicket({ market, fixture, underlying, openUnderlying, selectPair, accessToken, linking, setSharedBusy }: TradeProps & {
-  accessToken: string | null; linking: boolean; setSharedBusy: (busy: boolean) => void;
+function TradeTicket({ market, fixture, underlying, openUnderlying, selectPair, accessToken, linking, setSharedBusy, connections }: TradeProps & {
+  accessToken: string | null; linking: boolean; setSharedBusy: (busy: boolean) => void; connections: ReactNode;
 }) {
   const { ticker } = market;
   const onchain = !fixture;
@@ -406,8 +402,8 @@ function TradeTicket({ market, fixture, underlying, openUnderlying, selectPair, 
           <InstrumentTitle id={ticker} eyebrow="Robinhood Stock Token" title={pair.symbol} headingId="trade-heading"/>
           <span className="trade-paper-label">{accessToken ? "Shared paper simulation" : "Simulation"}</span>
         </header>
-        <p className="trade-chain muted">{pair.chain} · Chain {pair.chainId} · {pair.issuer}</p>
-        <label className="trade-pair-select">Pair <select value={fixture ? "fixture" : ticker} disabled={editingLocked}
+        <p className="trade-chain muted">{pair.chain} · Chain {pair.chainId}</p>
+        <label className="trade-pair-select">Pair <select className="trade-glass-control" value={fixture ? "fixture" : ticker} disabled={editingLocked}
           onChange={event => {
             const selected = event.currentTarget.value;
             if (selected === "fixture") selectPair(fixtureTicker, true);
@@ -429,7 +425,7 @@ function TradeTicket({ market, fixture, underlying, openUnderlying, selectPair, 
       </section>
 
       <section className="trade-ticket" aria-labelledby="trade-ticket-heading">
-        <div className="trade-section-head">
+        <div className="section-head trade-section-head">
           <h2 id="trade-ticket-heading">Swap ticket</h2>
           <div className="trade-directions" role="group" aria-label="Swap direction">
             <button type="button" aria-pressed={side === "buy"} disabled={editingLocked} onClick={() => changeSide("buy")}>Buy</button>
@@ -449,7 +445,7 @@ function TradeTicket({ market, fixture, underlying, openUnderlying, selectPair, 
           <p className="trade-input-meta muted">{ledger
             ? `Available ${show({ units: ledger.balances[inputAsset], asset: inputAsset }, onchain)}`
             : accessToken ? "Shared paper balances are unavailable." : "Paper storage is unavailable."}</p>
-          <button className="trade-action" type="submit" disabled={!ledger || editingLocked}>{quoting ? "Quoting…" : "Preview swap"}</button>
+          <button className="trade-action trade-glass-control" type="submit" disabled={!ledger || editingLocked}>{quoting ? "Quoting…" : "Preview swap"}</button>
         </form>
 
         <div className="trade-notice" aria-live="polite" aria-atomic="true">
@@ -468,7 +464,7 @@ function TradeTicket({ market, fixture, underlying, openUnderlying, selectPair, 
       </section>
 
       <section className="trade-positions" aria-labelledby="trade-positions-heading">
-        <div className="trade-section-head">
+        <div className="section-head trade-section-head">
           <h2 id="trade-positions-heading">Paper balances</h2>
           <span className="trade-position-actions">
             {accessToken && <button type="button" className="trade-text-button" disabled={pending || quoting}
@@ -486,7 +482,8 @@ function TradeTicket({ market, fixture, underlying, openUnderlying, selectPair, 
           </div>)}
           {estimatedSale && <div><dt>Estimated sale proceeds</dt><dd>{show(estimatedSale, onchain)}</dd></div>}
         </dl>}
-        <div className="trade-section-head trade-activity-head"><h2 id="trade-activity-heading">Paper activity</h2></div>
+        {connections}
+        <div className="section-head trade-section-head trade-activity-head"><h2 id="trade-activity-heading">Paper activity</h2></div>
         <div aria-labelledby="trade-activity-heading">
           {ledger?.activity.length ? <ol className="trade-activity">
             {ledger.activity.slice().reverse().map(receipt => <li key={receipt.id}><Receipt receipt={receipt}/></li>)}

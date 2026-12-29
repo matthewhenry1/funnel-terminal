@@ -11,7 +11,7 @@ Terminal helps a reader or agent answer what just moved, what was reported, how 
 | Trade | One protocol-facing quote and execution interface for browser users and agents | Run an independent Durable Object through a retained NVDA trigger, two paper fills and a restart. Read identical receipt IDs and balances through the browser and authenticated MCP. |
 | Portfolio | Finalized ETH or SOL and canonical USDC balances for the connected mainnet wallet | Verify account isolation, wallet changes, and partial reads against public RPC. |
 
-Trade offers a simulated NVDA/USDG round trip on the existing Robinhood Chain route and a separate externally signed onchain workflow. Initial onchain routes are ETH/USDC on Ethereum and SOL/USDC on Solana. Humans connect an existing wallet. Agents bring a signer and use their wallet address as their identity. Wallet provisioning and granting a hosted agent signing access belong in a separate project. See the [execution plan](TRADE-PLAN.md#external-wallet-boundary).
+Trade opens one externally signed swap ticket. The initial routes are ETH/USDC on Ethereum, SOL/USDC on Solana and a clearly labeled ETH/USDC test route on Sepolia for the browser. The simulated NVDA/USDG round trip remains available from the applicable instrument route. Humans connect an existing wallet. Agents bring a signer and use their wallet address as their identity. See the [execution plan](TRADE-PLAN.md#external-wallet-boundary).
 
 Tokenized equities on Solana are a follow-on Trade route for both browser users and autonomous MCP agents. Both use the same programmatic wallet eligibility check. The issuer or venue handles onboarding and identity verification. See the [equities execution flow](TRADE-PLAN.md#tokenized-equities-on-solana).
 

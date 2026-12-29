@@ -841,7 +841,7 @@ function Appearance({ dark, onChange }: { dark: boolean; onChange: (value: "ligh
 }
 
 const AlphaResearch = lazy(() => import("./Alpha.js").then(module => ({ default: module.Alpha })));
-const PaperTrade = lazy(() => import("./Trade.js").then(module => ({ default: module.Trade })));
+const Trade = lazy(() => import("./Trade.js").then(module => ({ default: module.Trade })));
 const WalletPortfolio = lazy(() => import("./Portfolio.js").then(module => ({ default: module.Portfolio })));
 type TerminalView = "markets" | "alpha" | "trade" | "portfolio";
 type MarketMode = "perpetual" | "listed" | null;
@@ -856,17 +856,18 @@ function readRoute() {
   const id = section === "markets" ? symbol : params.get("instrument") ?? history.state?.instrument;
   const instrument = instrumentIds.has(id) ? id : "SPY";
   const tradeInstrument = stockTokenPair(section === "trade" ? symbol : history.state?.tradeInstrument)?.ticker ?? defaultTradeTicker;
+  const paperTrade = section === "trade" ? Boolean(stockTokenPair(symbol)) : history.state?.paperTrade === true;
   const fixture = tradeInstrument === fixtureTicker && (section === "trade" ? params.get("mode") === "fixture" : history.state?.fixture === true);
   const preference = view === "markets" ? params.get("market") : history.state?.marketMode;
   const marketMode: MarketMode = preference === "listed" || preference === "perpetual" ? preference : null;
   const alphaSelection = view === "alpha" ? symbol : history.state?.alphaToken;
   const alphaToken: string | null = /^4663:0x[0-9a-f]{40}$/.test(alphaSelection ?? "") ? alphaSelection : null;
-  return { view, instrument, tradeInstrument, fixture, marketMode, alphaToken };
+  return { view, instrument, tradeInstrument, paperTrade, fixture, marketMode, alphaToken };
 }
 
 function App() {
   const [route, setRoute] = useState(readRoute);
-  const { view, instrument, tradeInstrument, fixture, marketMode, alphaToken } = route;
+  const { view, instrument, tradeInstrument, paperTrade, fixture, marketMode, alphaToken } = route;
   const [openedAlpha, setOpenedAlpha] = useState(view === "alpha");
   const [openedTrade, setOpenedTrade] = useState(view === "trade");
   useEffect(() => {
@@ -882,7 +883,7 @@ function App() {
 
   function navigate(next: typeof route) {
     const path = next.view === "markets" ? "/markets/" + next.instrument + (next.marketMode ? "?market=" + next.marketMode : "") :
-      next.view === "trade" ? "/trade/" + next.tradeInstrument + (next.fixture ? "?mode=fixture" : "") :
+      next.view === "trade" ? next.paperTrade ? "/trade/" + next.tradeInstrument + (next.fixture ? "?mode=fixture" : "") : "/trade" :
         next.view === "portfolio" ? "/portfolio" :
         next.alphaToken ? "/alpha/" + next.alphaToken : "/alpha";
     if (path !== location.pathname + location.search) history.pushState(next, "", path);
@@ -897,7 +898,7 @@ function App() {
   }
 
   function openTrade(id: string, useFixture = false) {
-    navigate({ ...route, view: "trade", tradeInstrument: id, fixture: useFixture });
+    navigate({ ...route, view: "trade", paperTrade: true, tradeInstrument: id, fixture: useFixture });
   }
 
   const [officialWire, setOfficialWire] = useState<OfficialWire | null>(null);
@@ -1121,7 +1122,7 @@ function App() {
           <button type="button" aria-current={view === "alpha" ? "page" : undefined}
             onClick={() => navigate({ ...route, view: "alpha" })}>Alpha</button>
           <button type="button" aria-current={view === "trade" ? "page" : undefined}
-            onClick={() => instrumentTradeMarket ? openTrade(instrumentTradeMarket.ticker) : openTrade(tradeInstrument, fixture)}>Trade</button>
+            onClick={() => navigate({ ...route, view: "trade", paperTrade: false, fixture: false })}>Trade</button>
           <button type="button" aria-current={view === "portfolio" ? "page" : undefined}
             onClick={() => navigate({ ...route, view: "portfolio" })}>Portfolio</button>
         </nav>
@@ -1145,9 +1146,8 @@ function App() {
     </div>}
     {openedTrade && <div style={{ display: "contents" }} hidden={view !== "trade"}>
       <Suspense fallback={<main className="workspace"><p role="status">Loading Trade…</p></main>}>
-        <PaperTrade market={currentTradeMarket} fixture={fixture}
-          underlying={quotes.find(item => item.id === tradeInstrument)}
-          openUnderlying={() => focusInstrument(tradeInstrument)} selectPair={openTrade}/>
+        <Trade paper={paperTrade ? { market: currentTradeMarket, fixture, underlying: quotes.find(item => item.id === tradeInstrument),
+          openUnderlying: () => focusInstrument(tradeInstrument), selectPair: openTrade } : null}/>
       </Suspense>
     </div>}
     {view === "portfolio" && <Suspense fallback={<main className="workspace"><p role="status">Loading Portfolio…</p></main>}>
