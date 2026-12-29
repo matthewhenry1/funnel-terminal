@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { queryNftHoldings } from "../onchain/portfolio-nfts.js";
 import { ChoiceDialog } from "./ChoiceDialog.js";
+import { Skeleton } from "./Skeleton.js";
 
 type Snapshot = Awaited<ReturnType<typeof queryNftHoldings>>;
 type Item = Snapshot["items"][number];
@@ -117,9 +118,8 @@ export function PortfolioNfts({ account, network }: { account: string; network: 
   const unsupported = network !== "ethereum" || snapshot?.status === "unsupported";
   const status = unsupported ? "NFT coverage is available for Ethereum wallets." :
     error ? snapshot?.items.length ? "Couldn’t refresh NFTs. Showing the last verified results." : "NFT holdings are temporarily unavailable." :
-      loading ? "Checking NFT ownership…" :
-        snapshot?.status === "partial" ? "Some NFT holdings couldn’t be verified." :
-          snapshot?.items.length === 0 ? "No NFTs found on Ethereum." : null;
+      !loading && (snapshot?.status === "partial" ? "Some NFT holdings couldn’t be verified." :
+        snapshot?.items.length === 0 ? "No NFTs found on Ethereum." : null);
   return <>
     {!unsupported && <div className="nft-toolbar">
       <span>{snapshot?.items.length ? `${number.format(snapshot.items.length)} items · ${number.format(collections.size)} collections` : "Ethereum"}</span>
@@ -136,6 +136,12 @@ export function PortfolioNfts({ account, network }: { account: string; network: 
       </div>
     </div>}
     {status && <p className="portfolio-status" role="status">{status}</p>}
+    {!unsupported && loading && !snapshot && <div className="nft-collections">
+      <Skeleton label="Checking NFT ownership" className="nft-skeleton">
+        <span className="skeleton-mark"/><span className="skeleton-mark"/>
+      </Skeleton>
+    </div>}
+    {loading && snapshot && <span className="visually-hidden" role="status">Checking NFT ownership</span>}
     {visible.length > 0 && <div className="nft-collections">{visible.map(items =>
       <Collection key={items[0].contract} items={items}/>)}</div>}
     {needle && visible.length === 0 && Boolean(snapshot?.items.length) && <p className="portfolio-status">No matching collections.</p>}

@@ -20,6 +20,7 @@ import type { ChartStyle, MarketReadingProps } from "./MarketCard.js";
 import { AssetMark } from "./AssetMark.js";
 import { Watchlist } from "./Watchlist.js";
 import { Wire } from "./Wire.js";
+import { Skeleton, ViewSkeleton } from "./Skeleton.js";
 import { BrowserWalletProvider, HeaderWalletButton } from "./WalletPicker.js";
 import type { MacroReleases } from "./ReleaseCalendar.js";
 import type { OfficialWire } from "./Wire.js";
@@ -227,12 +228,9 @@ function MarketMovers({ quotes, onSelect }: { quotes: Quote[]; onSelect: (id: st
     activeWindow(stocks.filter(quote => quote.comparison === sessionCloseComparison));
   const moves = stockMoves ?? activeWindow(percentageQuotes.filter(quote => quote.group === "crypto"));
   if (!moves) return null;
-  const label = stockMoves ? "Stock movers" : "Crypto movers";
-  const period = moves.comparison === intradayComparison ? "Intraday" :
-    moves.comparison === sessionCloseComparison ? "Close · " + shortDate.format(moves.to) : moves.comparison;
-  const windowLabel = [moves.comparison, dateStamp(moves.from) + " → " + dateStamp(moves.to)].join(" · ");
-  return <div className="reference-moves" role="group" aria-label={label + " · " + windowLabel}>
-    <span title={windowLabel}>{label}<small>{period}</small></span>
+  const windowLabel = `${stockMoves ? "Stocks" : "Crypto"} · ${moves.comparison} · ${dateStamp(moves.from)} → ${dateStamp(moves.to)}`;
+  return <div className="reference-moves" role="group" aria-label={"Movers · " + windowLabel}>
+    <span title={windowLabel}>Movers</span>
     {[...moves.gainers, ...moves.losers].map(quote => <button type="button" key={quote.id}
       title={quote.name + " · " + windowLabel}
       onClick={() => onSelect(quote.id, stockMoves ? "listed" : undefined)}>
@@ -606,8 +604,9 @@ function Chart({ quote, external, perpetual, liveDepth, alpaca, onUnavailable, s
       daily={showDailyDates || current?.interval === "1d" || current?.interval === "1mo"}
       unit={chartUnit === "%" ? "" : " " + chartUnit} formatPrice={formatPrice}
       formatTime={showDailyDates ? date.format : dateStamp}/> :
-      <div className={loading ? "empty chart-empty chart-loading" : "empty chart-empty"} role="status">
-        <span>{loading ? activity ?? "Loading history…" : unavailable ? "History is temporarily unavailable." :
+      loading ? <Skeleton label={`Loading ${rangeLabel} history`} className="skeleton-plot"><span/></Skeleton> :
+      <div className="empty chart-empty" role="status">
+        <span>{unavailable ? "History is temporarily unavailable." :
           range ? "No observations in this range." : quote.state === "loading" ? "Retrieving observations…" :
             "No observations available for " + quote.name + "."}</span>
       </div>}
@@ -1077,8 +1076,11 @@ function App() {
 
   const [section, setSection] = useState("instrument-name");
   useEffect(() => {
+    if (view !== "markets") return;
     function updateSection() {
-      const reached = (id: string) => (document.getElementById(id)?.getBoundingClientRect().top ?? Infinity) <= 110;
+      const headerBottom = document.querySelector(".bar")?.getBoundingClientRect().bottom ?? 0;
+      const readingLine = headerBottom + Math.min(140, (innerHeight - headerBottom) * .22);
+      const reached = (id: string) => (document.getElementById(id)?.getBoundingClientRect().top ?? Infinity) <= readingLine;
       const atEnd = scrollY + innerHeight >= document.documentElement.scrollHeight - 2;
       setSection(atEnd || reached("wire-panel") ? "wire-panel" : reached("watch-title") ? "watch-title" : "instrument-name");
     }
@@ -1089,7 +1091,7 @@ function App() {
       window.removeEventListener("scroll", updateSection);
       window.removeEventListener("resize", updateSection);
     };
-  }, []);
+  }, [view]);
 
   function focusInstrument(id: string, mode?: MarketMode) {
     setInstrument(id, mode);
@@ -1099,7 +1101,8 @@ function App() {
       heading.setAttribute("data-quiet-focus", "");
       heading.addEventListener("blur", () => heading.removeAttribute("data-quiet-focus"), { once: true });
       heading.focus({ preventScroll: true });
-      if (heading.getBoundingClientRect().top < 54 || heading.getBoundingClientRect().bottom > innerHeight) {
+      const headerBottom = document.querySelector(".bar")?.getBoundingClientRect().bottom ?? 0;
+      if (heading.getBoundingClientRect().top < headerBottom || heading.getBoundingClientRect().bottom > innerHeight) {
         heading.scrollIntoView({ block: "start" });
       }
     });
@@ -1153,20 +1156,20 @@ function App() {
     {searchOpen && <TickerSearch instruments={quotes.filter(item => item.state !== "unconnected" || item.disclosure || benchmarks[item.id] || externalSymbols[item.id])}
       onClose={closeSearch} onNavigate={openSearchDestination} onSelect={id => { setSearchOpen(false); focusInstrument(id); }}/> }
     {openedAlpha && <div style={{ display: "contents" }} hidden={view !== "alpha"}>
-      <Suspense fallback={<main className="workspace"><p role="status">Loading Alpha…</p></main>}>
+      <Suspense fallback={<ViewSkeleton view="alpha"/>}>
         <AlphaResearch active={view === "alpha"} dark={dark} tokenId={alphaToken} references={usdReferences} onSelectToken={id => navigate({ ...route, view: "alpha", alphaToken: id })}/>
       </Suspense>
     </div>}
     {openedTrade && <div style={{ display: "contents" }} hidden={view !== "trade"}>
-      <Suspense fallback={<main className="workspace"><p role="status">Loading Trade…</p></main>}>
+      <Suspense fallback={<ViewSkeleton view="trade"/>}>
         <Trade paper={paperTrade ? { market: currentTradeMarket, fixture, underlying: quotes.find(item => item.id === tradeInstrument),
           openUnderlying: () => focusInstrument(tradeInstrument), selectPair: openTrade } : null}/>
       </Suspense>
     </div>}
-    {view === "portfolio" && <Suspense fallback={<main className="workspace"><p role="status">Loading Portfolio…</p></main>}>
+    {view === "portfolio" && <Suspense fallback={<ViewSkeleton view="portfolio"/>}>
       <WalletPortfolio references={usdReferences}/>
     </Suspense>}
-    <div className="workspace" hidden={view !== "markets"}>
+    <div className="workspace markets-workspace" hidden={view !== "markets"}>
       <nav id="terminal-navigation" className="navigation-rail" aria-label="Page navigation" onClick={event => {
         const link = event.target instanceof Element ? event.target.closest("a") : null;
         const id = link?.getAttribute("href")?.slice(1);
@@ -1177,7 +1180,7 @@ function App() {
           destination.addEventListener("blur", () => destination.removeAttribute("data-quiet-focus"), { once: true });
         }
       }}>
-        <a href="#instrument-name" aria-current={section === "instrument-name" ? "location" : undefined} aria-label="Chart" title="Chart">
+        <a href="#markets-top" aria-current={section === "instrument-name" ? "location" : undefined} aria-label="Chart" title="Chart">
           <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M3 15.5h14M4 12l4-4 3 2 5-5"/></svg><span>Chart</span>
         </a>
         <a href="#watch-title" aria-current={section === "watch-title" ? "location" : undefined} aria-label="Watchlist" title="Watchlist">
@@ -1188,7 +1191,7 @@ function App() {
         </a>
       </nav>
       <main>
-        <section aria-label="Macro markets" className="macro">
+        <section id="markets-top" tabIndex={-1} aria-label="Macro markets" className="macro">
           {ribbonIds.map(id => quotes.find(item => item.id === id)!).map(item => {
             const reading = displayedChange(item);
             const observed = item.observation?.observedAt ?? reading.comparisonWindow?.to;

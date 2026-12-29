@@ -17,6 +17,8 @@ The [U.S. equities milestone](US-EQUITIES-MILESTONE.md) is open. The first relea
 
 Portfolio shows finalized balances for a configured asset list across Ethereum, Optimism, Base and Robinhood Chain for a connected EVM address. Solana shows SOL and canonical USDC. The NFT view discovers Ethereum ERC-721 and ERC-1155 holdings and checks ownership at a finalized block. Broader indexed token coverage and sourced NFT valuations remain open. See the [interface plan](INTERFACE-PLAN.md#portfolio-coverage).
 
+The browser polish pass covers all four views. Follow the [design guide](DESIGN.md) for skeleton loading, the mobile Markets scroll, Alpha’s scanner, the swap ticket and wallet holdings.
+
 ## Shared contract
 
 - Use `Instrument`, `Quote`, `Candle`, `NewsItem`, `ChainEvent` and `Watchlist` as the domain primitives. Derive rankings and dashboards from source records. One registry maps instruments to venues and feeds. Browser and MCP queries share services and return matching IDs, values, timestamps, units and coverage.

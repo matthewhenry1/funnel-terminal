@@ -3,6 +3,7 @@ import { TradeAssetPicker, swapNetworkName as chainLabel, type SwapAsset as Asse
 import { useBrowserWallet, walletDeclined } from "./WalletPicker.js";
 import { sameWalletAccount } from "./trade-wallets.js";
 import { AssetMark } from "./AssetMark.js";
+import { SwapSkeleton } from "./Skeleton.js";
 import type { WalletNetwork, WalletTransaction } from "./trade-wallets.js";
 
 import { ethereumMainnetId, ethereumSepoliaChainId, ethereumSepoliaId, solanaMainnetId } from "../onchain/network-ids.js";
@@ -300,8 +301,8 @@ export function TradeWallet() {
     ? formatAmount(receipt.amountOut, submission.route.output) : null;
   const freshPrepared = prepared != null && now < prepared.expiresAt;
   const quoteReady = amountIn != null && !exceedsMaximum && network != null;
-  return <div className="trade-onchain">
-    <section className="trade-ticket" aria-label="Swap">
+  return <div className="trade-onchain swap-workspace">
+    {!config && !configError ? <SwapSkeleton/> : <section className="trade-ticket swap-ticket-surface" aria-label="Swap">
       {route && <header className="trade-ticket-head">
         <div className="trade-route-context">
           <AssetMark id={network?.chain === "solana" ? "SOL" : "ETH"}/>
@@ -321,13 +322,13 @@ export function TradeWallet() {
       </header>}
       {configError ? <p className="trade-empty" role="status">Trade routes unavailable. <button className="trade-glass-control" type="button" onClick={() => {
         setConfigError(false); setLoadAttempt(attempt => attempt + 1);
-      }}>Retry</button></p> : !route && defaultRoute ? <div className="trade-unavailable trade-surface">
+      }}>Retry</button></p> : !route && defaultRoute ? <div className="trade-unavailable">
         <h2>This swap route is unavailable.</h2>
         <button className="trade-action trade-primary" type="button" onClick={() => {
           focusAfterRecovery.current = true;
           selectRoute(defaultRoute.id);
         }}>Open {defaultRoute.input.symbol} → {defaultRoute.output.symbol}{defaultRoute.testnet && " test swap"}</button>
-      </div> : !route && <p className="trade-empty" role="status">{config ? "No swap routes are configured." : "Loading trade routes…"}</p>}
+      </div> : !route && <p className="trade-empty" role="status">No swap routes are configured.</p>}
       {route && config && <form onSubmit={event => { event.preventDefault(); if (!quote || expired) void requestQuote(); }}>
         <div className="trade-amounts">
           <div className="trade-amount-panel trade-sell">
@@ -338,7 +339,7 @@ export function TradeWallet() {
               </span>}
             </div>
             <div className="trade-input">
-              <input ref={amountField} id="trade-swap-amount" inputMode="decimal" autoComplete="off" value={amount} placeholder="0"
+              <input ref={amountField} id="trade-swap-amount" inputMode="decimal" autoComplete="off" value={amount} placeholder="0.00"
                 aria-describedby={exceedsMaximum ? "trade-limit-error" : maximum ? "trade-onchain-cap" : undefined}
                 aria-invalid={exceedsMaximum} disabled={Boolean(busy)}
                 onChange={event => { setAmount(event.currentTarget.value); setNotice(null); invalidate(); }}/>
@@ -369,7 +370,7 @@ export function TradeWallet() {
         </div>
         {(!quote || expired) && <button className="trade-action trade-primary" type="submit"
           disabled={!quoteReady || Boolean(busy) || awaitingReceipt}>
-          {busy === "quote" ? "Getting quote…" : expired ? "Refresh quote" : "Get quote"}
+          {busy === "quote" ? "Getting quote…" : expired ? "Refresh quote" : !amountIn ? "Enter an amount" : "Get quote"}
         </button>}
       </form>}
       {notice && <p role="status" className="trade-notice">{notice}</p>}
@@ -409,7 +410,7 @@ export function TradeWallet() {
         <button className="trade-action trade-primary" type="button" onClick={() => void send()}
           disabled={!freshPrepared || prepared.simulation?.state !== "passed" || !accountIsReady || Boolean(busy) || awaitingReceipt}>Send to wallet</button>
       </div>}
-    </section>
+    </section>}
     {route?.testnet && <a className="trade-test-faucet" href="https://ethereum.org/developers/docs/networks/#sepolia" target="_blank" rel="noreferrer">Get test ETH ↗</a>}
     {(submission || busy === "wallet") &&
     <section className="trade-surface" aria-labelledby="trade-receipt-title">

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { z } from "zod";
 import type { marketSentimentSchema } from "../market/sentiment-schema.js";
 import { stamp } from "./AlphaActivity.js";
@@ -7,13 +8,15 @@ type Sentiment = z.infer<typeof marketSentimentSchema>;
 type Reading = Sentiment["bitcoin"] | Sentiment["coinMarketCap"] | Sentiment["usFinancialStress"] | Sentiment["usStockOutlook"];
 const points = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 });
 const month = new Intl.DateTimeFormat(undefined, { month: "short", year: "numeric", timeZone: "UTC" });
-const date = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
+const date = new Intl.DateTimeFormat("en-GB", { month: "short", day: "numeric", timeZone: "UTC" });
 
 function Source({ name, url }: { name: string; url: string }) {
   return <a href={url} title={name} target="_blank" rel="noreferrer">{name === "Office of Financial Research" ? "Treasury OFR" : name} ↗</a>;
 }
 
-function Indicator({ label, reading, pending, error }: { label: string; reading?: Reading; pending: boolean; error: boolean }) {
+function Indicator({ label, name, reading, pending, error, selected, onSelect }: {
+  label: string; name: string; reading?: Reading; pending: boolean; error: boolean; selected: boolean; onSelect: () => void;
+}) {
   const value = reading?.value ?? null;
   const unit = reading && "unit" in reading ? reading.unit : "score";
   const survey = unit === "percent";
@@ -22,48 +25,53 @@ function Indicator({ label, reading, pending, error }: { label: string; reading?
   const publishedAt = reading && "publishedAt" in reading ? reading.publishedAt : null;
   const tooltip = time === null ? undefined : (survey ? month.format(time) : stamp.format(time)) + (publishedAt === null ? "" : " · Published " + stamp.format(publishedAt));
   const delayed = reading?.state === "stale" || (error && value !== null);
-  const status = pending ? "Checking" : reading?.reason === "credential_unconfigured" ? "API key needed"
-    : value === null ? "Unavailable" : delayed ? "Delayed" : classification;
-  return <div className="alpha-sentiment-reading">
-    <div className="alpha-sentiment-mark">
-      <span>{label}</span>
-      <strong title={tooltip}>{value === null ? "—" : points.format(value)}
-        {value !== null && unit === "score" && <small>/100</small>}
-        {value !== null && survey && "%"}
-      </strong>
-    </div>
-    <div className="alpha-sentiment-attribution">
-      {status && <span>{status}</span>}
-      {time !== null && <time dateTime={new Date(time).toISOString()}>{(survey ? month : date).format(time)}</time>}
-      {reading && <Source {...reading.source}/>}
-    </div>
-  </div>;
+  const status = value === null ? "Unavailable" : delayed ? "Delayed" : classification;
+  return <button type="button" aria-expanded={selected} aria-controls="sentiment-source"
+    title={[name, tooltip, "View source"].filter(Boolean).join(" · ")} onClick={onSelect}>
+    <span className="macro-label muted"><span aria-hidden="true">{label}</span><span className="visually-hidden">{name}</span></span>
+    <strong>{pending ? <span className="sentiment-placeholder" aria-label="Loading"/> : value === null ? "—" : points.format(value)}
+      {value !== null && unit === "score" && <small> /100</small>}
+      {value !== null && survey && "%"}
+    </strong>
+    <span className="macro-meta muted">
+      <span className="sentiment-status">{!pending && status}</span>
+      {time !== null && <time dateTime={new Date(time).toISOString()}>
+        {(survey ? month : date).format(time)}
+      </time>}
+    </span>
+  </button>;
 }
 
+const indicators = [
+  ["bitcoin", "Bitcoin sentiment", "Bitcoin Fear & Greed", "Alternative.me covers Bitcoin."],
+  ["coinMarketCap", "Crypto sentiment", "Crypto Fear & Greed", "CoinMarketCap publishes a crypto-wide index."],
+  ["usStockOutlook", "U.S. stock outlook", "U.S. stock outlook", "The New York Fed’s monthly survey reports the average probability households assign to U.S. stocks rising over the next year."],
+  ["usFinancialStress", "U.S. financial stress", "U.S. stress contribution", "OFR reports the U.S. contribution to global financial stress in index points. A negative contribution lowers the global index."],
+] as const;
+
 export function AlphaSentiment({ data, error }: { data: Sentiment | null; error: boolean }) {
-  const pending = !data && !error;
-  return <section className="alpha-sentiment" aria-labelledby="alpha-sentiment-heading">
-    <h2 id="alpha-sentiment-heading">Sentiment</h2>
-    <Indicator label="Bitcoin Fear & Greed" reading={data?.bitcoin} pending={pending} error={error}/>
-    <Indicator label="Crypto Fear & Greed" reading={data?.coinMarketCap} pending={pending} error={error}/>
-    <Indicator label="U.S. stock outlook" reading={data?.usStockOutlook} pending={pending} error={error}/>
-    <Indicator label="U.S. stress contribution" reading={data?.usFinancialStress} pending={pending} error={error}/>
-    <details className="alpha-sentiment-details" onKeyDown={event => {
-      if (event.key === "Escape" && event.currentTarget.open) {
-        event.stopPropagation();
-        event.currentTarget.open = false;
-        event.currentTarget.querySelector("summary")?.focus();
-      }
-    }}>
-      <summary>Sources</summary>
-      {data ? <div className="alpha-sentiment-method">
-        <p>Alternative.me covers Bitcoin. CoinMarketCap publishes a separate crypto-wide index.</p>
-        <p>New York Fed’s monthly survey reports the average probability households assign to U.S. stocks rising over the next year.</p>
-        <p>OFR reports the U.S. contribution to global financial stress in index points. A negative contribution lowers the global index.</p>
-        {data.usStockOutlook.attribution && <p className="alpha-sentiment-references">{data.usStockOutlook.attribution}</p>}
-        <p className="alpha-sentiment-references">More indicators {data.references.map(reference =>
-          <Source key={reference.url} {...reference}/>)}</p>
-      </div> : <p className="alpha-sentiment-method">{error ? "Sentiment sources are unavailable." : "Checking sentiment coverage…"}</p>}
-    </details>
+  const [selected, setSelected] = useState<number | null>(null);
+  const active = selected === null ? null : indicators[selected];
+  const reading = active && data?.[active[0]];
+  return <section className="alpha-sentiment" aria-label="Market Sentiment" onKeyDown={event => {
+    if (event.key === "Escape" && active) {
+      event.currentTarget.querySelector<HTMLButtonElement>('[aria-expanded="true"]')?.focus();
+      setSelected(null);
+    }
+  }}>
+    <div className="macro">
+      {indicators.map(([key, label, name], index) => <Indicator key={key} label={label} name={name} reading={data?.[key]}
+        pending={!data && !error} error={error} selected={selected === index}
+        onSelect={() => setSelected(selected === index ? null : index)}/>)}
+    </div>
+    <div id="sentiment-source" hidden={!active} className="alpha-sentiment-method">
+      {active && <p><strong>{active[2]}</strong>
+        {reading && "classification" in reading && reading.classification && " · " + reading.classification}
+        {" — "}{active[3]} {reading?.reason === "credential_unconfigured" && "API key needed. "} {reading ? <Source {...reading.source}/> :
+        error ? "Source unavailable." : "Checking coverage…"}</p>}
+      {active?.[0] === "usStockOutlook" && data?.usStockOutlook.attribution && <p>{data.usStockOutlook.attribution}</p>}
+      {data && data.references.length > 0 && <p className="alpha-sentiment-references">More indicators {data.references.map(reference =>
+        <Source key={reference.url} {...reference}/>)}</p>}
+    </div>
   </section>;
 }

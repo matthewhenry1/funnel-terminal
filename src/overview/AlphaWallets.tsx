@@ -3,6 +3,7 @@ import type { z } from "zod";
 import { formatEther } from "viem";
 import type { alphaWalletsOutput } from "../mcp/contracts.js";
 import { formatSwapCount, short, stamp } from "./AlphaActivity.js";
+import { RowSkeleton } from "./Skeleton.js";
 import "./alpha-wallets.css";
 
 type WalletBoard = z.infer<typeof alphaWalletsOutput>;
@@ -85,7 +86,6 @@ export function AlphaWallets({ data, error }: { data: WalletBoard | null; error:
   const rows = coverage ? data?.rows ?? [] : [];
   let empty = "No address could be attributed in this window.";
   if (error && !coverage || data?.reason === "chain_activity_feed_not_connected") empty = "Wallet activity is temporarily unavailable.";
-  else if (!data) empty = "Checking wallet activity…";
   else if (!coverage) empty = "Waiting for a complete finalized scan.";
   else if (!totals?.observedSwaps) empty = "No swaps observed in this window.";
   return <section className="panel alpha-wallets" aria-labelledby="alpha-wallets-title">
@@ -104,7 +104,8 @@ export function AlphaWallets({ data, error }: { data: WalletBoard | null; error:
       <thead><tr><th scope="col">Address</th><th scope="col">Swaps</th><th scope="col" className="alpha-wallet-gross">Gross ETH</th>
         <th scope="col">Net ETH</th><th scope="col"><span className="visually-hidden">Swap evidence</span></th></tr></thead>
       <tbody>{rows.map(wallet => <AddressActivity key={wallet.address} wallet={wallet}/>)}</tbody>
-    </table> : <p className="alpha-wallets-empty" role="status">{empty}</p>}
+    </table> : !data && !error ? <RowSkeleton label="Checking wallet activity"/> :
+      <p className="alpha-wallets-empty" role="status">{empty}</p>}
     {coverage && <footer className="alpha-wallets-foot">
       {rows.length > 0 && totals && <span>{count.format(rows.length)} of {count.format(totals.addresses)} addresses · By gross pool flow</span>}
       <details className="alpha-proof">

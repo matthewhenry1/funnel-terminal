@@ -208,23 +208,17 @@
 }
 
 .alpha-workbench[data-inspecting="false"] .alpha-scan { width: min(100%, 1220px); margin-inline: auto; }
-.alpha-toolbar {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap;
-  margin-bottom: 10px; padding: 5px; border: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
-  border-radius: 18px; background: var(--glass-sheen), var(--glass);
-  box-shadow: var(--lens), 0 7px 20px #0001; backdrop-filter: blur(18px) saturate(1.16);
-}
-.alpha-signal-toolbar { width: fit-content; }
-.alpha-views { display: flex; gap: 3px; align-items: center; }
+.alpha-views { display: flex; gap: 4px; align-items: center; margin-bottom: var(--surface-gap); }
 .alpha-views button {
-  display: inline-flex; align-items: center; gap: 6px; min-height: 35px; padding: 0 12px;
-  border: 0; border-radius: 12px; background: transparent; color: var(--muted); font-size: 13px; font-weight: 600;
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 42px; padding: 0 14px;
+  border: 0; border-radius: 9px; background: transparent; color: var(--muted); font-size: 13px; font-weight: 600;
 }
 .alpha-views button:hover { color: var(--ink); background: var(--soft); }
-.alpha-views button[aria-pressed="true"] { color: var(--ink); background: var(--selected); box-shadow: var(--lens); }
+.alpha-views button[aria-pressed="true"] { color: var(--ink); background: var(--selected); box-shadow: var(--surface-shadow); }
 .alpha-views small { color: var(--accent); font-size: 11px; font-variant-numeric: tabular-nums; }
 
-.alpha-signal-strip { display: flex; gap: 10px; min-width: 0; align-items: center; min-height: 33px; margin-bottom: 7px; font-size: 12px; color: var(--muted); }
+.alpha-signal-strip { display: flex; gap: 7px; min-width: 0; align-items: center; min-height: 35px; margin-bottom: var(--surface-gap); font-size: 12px; color: var(--muted); }
+.alpha-signal-skeleton { flex: 1; }
 .alpha-strip-label {
   display: inline-flex; gap: 6px; align-items: center; padding: 3px 8px; min-height: 28px; color: var(--ink);
   background: transparent; border: 0; border-radius: 10px; white-space: nowrap; font-size: 12px; font-weight: 620;
@@ -242,14 +236,22 @@
 .alpha-signal-strip a .up { font-variant-numeric: tabular-nums; }
 
 .alpha-filter-toggle { display: none; }
+.alpha-table-surface { background: var(--panel); border-radius: var(--surface-radius); box-shadow: var(--surface-shadow); }
+.alpha-pool-toolbar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+  padding: 9px 12px; border-bottom: 1px solid var(--border);
+}
+.alpha-pool-error { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .alpha-pool-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; min-width: 0; }
 .alpha-pool-filters select {
   min-width: 0; max-width: 100%; min-height: 35px; padding-inline: 9px; font-size: 12px; border-radius: 11px;
 }
 .alpha-filter-search {
   display: flex; align-items: center; gap: 7px; width: 165px; padding-inline: 9px;
-  border-radius: 11px; color: var(--muted); background: color-mix(in srgb, var(--panel) 63%, transparent);
+  border-radius: 9px; color: var(--muted); background: var(--section); box-shadow: inset 0 0 0 1px var(--border);
 }
+.alpha-filter-search:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.alpha-filter-search input:focus-visible { outline: none; }
 .alpha-filter-search svg { flex: none; }
 .alpha-filter-search input {
   min-width: 0; width: 100%; min-height: 35px; padding: 0; border: 0; font-size: 12px; color: var(--ink); background: transparent;
@@ -270,21 +272,19 @@
 }
 .alpha-pools thead button:hover, .alpha-pools [aria-sort] { color: var(--ink); }
 .alpha-pools tbody th a {
-  display: flex; align-items: center; gap: 10px; min-height: 40px; color: var(--ink); text-decoration: none;
+  display: flex; align-items: center; gap: 10px; min-height: 44px; color: var(--ink); text-decoration: none;
 }
 .alpha-pools tbody th .token-artwork { width: 31px; height: 31px; border-radius: 10px; }
 .alpha-pools tbody th .token-artwork img { width: 100%; height: 100%; }
-.alpha-pools tbody tr:hover { background: color-mix(in srgb, var(--ink) 4%, transparent); }
+.alpha-pools tbody tr { cursor: pointer; }
+.alpha-pools tbody tr:is(:hover, :focus-within) { background: var(--section); }
 .alpha-pools tbody tr[data-selected] { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .alpha-pools tbody tr[data-selected] th { box-shadow: inset 2px 0 var(--accent); border-radius: 8px 0 0 8px; }
 .alpha-covered-identity { min-width: 0; }
-.alpha-covered-identity strong { font-size: 14px; font-weight: 650; }
+.alpha-covered-identity strong { display: block; font-size: 14px; font-weight: 650; overflow-wrap: anywhere; }
 .alpha-pools td strong { white-space: normal; overflow-wrap: anywhere; font-weight: 600; }
 .alpha-pools small { display: block; color: var(--muted); font-size: 10px; font-weight: 500; }
 .alpha-pools :is(.alpha-price-mobile-change, .alpha-price-compact-stat), .alpha-compact-sort { display: none; }
-@media (prefers-reduced-transparency: reduce) {
-  .alpha-toolbar { background: var(--glass-solid); backdrop-filter: none; }
-}
 .alpha-criteria summary {
   display: grid; place-items: center; list-style: none; width: 34px; height: 34px; border-radius: 50%; color: var(--muted); cursor: pointer;
 }
@@ -292,7 +292,8 @@
 .alpha-criteria summary:hover, .alpha-criteria[open] summary { background: var(--soft); color: var(--ink); }
 .alpha-board:has(.alpha-criteria[open]) { overflow: visible; }
 .alpha-board-head:has(.alpha-criteria[open]) { position: relative; z-index: 2; }
-.alpha-criteria dl {
+.alpha-criteria:not([open]) > dl { display: none; }
+.alpha-criteria[open] > dl {
   position: absolute; inset-inline-end: var(--gutter); top: calc(100% + 4px); z-index: 3;
   width: min(318px, calc(100% - 24px)); display: grid; gap: 8px; margin: 0; padding: 13px;
   border-radius: 10px; background: var(--glass-solid); box-shadow: var(--glass-shadow);
@@ -301,6 +302,20 @@
 .alpha-criteria dd { color: var(--ink); margin: 0; }
 .alpha-scan:has(.alpha-criteria[open]) { overflow: visible !important; }
 @container (max-width: 690px) {
+  .alpha-views { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px; }
+  .alpha-views button { min-height: 44px; padding-inline: 3px; }
+  .alpha-pool-toolbar { padding: 8px; }
+  .alpha-pool-toolbar > .alpha-filter-search { flex: 1 1 0; width: auto; }
+  .alpha-filter-toggle {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px;
+    padding-inline: 10px; border: 0; border-radius: 9px; background: var(--section); color: var(--muted); font-size: 12px;
+  }
+  .alpha-filter-toggle:hover, .alpha-filter-toggle[aria-expanded="true"] { background: var(--soft); color: var(--ink); }
+  .alpha-filter-toggle[data-active] { color: var(--accent); }
+  .alpha-pool-filters { display: none; flex: 1 1 100%; gap: 6px; }
+  .alpha-pool-filters[data-open] { display: flex; }
+  .alpha-pool-filters select { flex: 1 1 98px; }
+  .alpha-pool-toolbar :is(input, select) { min-height: 44px; }
   .alpha-pools [data-col="liquidity"], .alpha-pools [data-col="fdv"] { display: none; }
   .alpha-compact-sort { display: initial; }
   .alpha-pools [data-preview="liquidity"] [data-compact-stat="liquidity"],
@@ -311,30 +326,28 @@
   .alpha-pools [data-col="volume"] { padding-inline-end: 10px; }
 }
 @container (max-width: 470px) {
-  .alpha-pools [data-col="volume"], .alpha-pools [data-col="day"] { display: none; }
-  .alpha-pools [data-preview="volume"] [data-compact-stat="volume"],
-  .alpha-pools td:not([data-preview="liquidity"], [data-preview="volume"], [data-preview="fdv"]) .alpha-price-mobile-change { display: block; }
-  .alpha-pools :is(th, td):first-child { width: 59%; }
-  .alpha-pools [data-col="price"] { width: 41%; padding-inline-end: 10px; }
-  .alpha-filter-toggle {
-    display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 35px;
-    padding-inline: 9px; border: 0; border-radius: 11px; background: transparent; color: var(--muted); font-size: 12px;
-  }
-  .alpha-filter-toggle:hover, .alpha-filter-toggle[aria-expanded="true"] { background: var(--soft); color: var(--ink); }
-  .alpha-filter-toggle[data-active] { color: var(--accent); }
-  .alpha-pool-filters { display: none; flex: 1 1 100%; }
-  .alpha-pool-filters[data-open] { display: flex; }
-  .alpha-filter-search { flex: 1 1 100%; width: auto; }
-  .alpha-pool-filters select { flex: 1 1 100px; }
+  .alpha-pools [data-col="day"] { display: none; }
+  .alpha-pools .alpha-price-mobile-change { display: block; }
+  .alpha-pools :is(th, td) { padding-inline: 4px; }
+  .alpha-pools :is(th, td):first-child { width: 47%; padding-inline-start: 9px; }
+  .alpha-pools [data-col="price"] { width: 31%; }
+  .alpha-pools [data-col="volume"] { padding-inline-end: 8px; }
+  .alpha-pools tbody th a { gap: 6px; }
+  .alpha-pools tbody th .token-artwork { width: 26px; height: 26px; }
+  .alpha-pools td { font-size: 12px; }
+  .alpha-covered-identity strong { font-size: 12px; }
   .alpha-signal-strip a span:not(.up) { display: none; }
 }
-@container (max-width: 360px) {
-  .alpha-toolbar { column-gap: 5px; }
-  .alpha-views { gap: 1px; }
-  .alpha-views button, .alpha-filter-toggle { padding-inline: 8px; }
-}
 @container (max-width: 210px) {
-  .alpha-toolbar, .alpha-signal-strip, .alpha-pools thead, .alpha-pools td { display: none; }
+  .alpha-views, .alpha-pool-toolbar, .alpha-signal-strip, .alpha-pools thead, .alpha-pools td { display: none; }
+}
+@container (211px <= width <= 340px) {
+  .alpha-workbench[data-inspecting="true"] .alpha-views { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 620px) {
+  .alpha-scan :is(a, h1), .alpha-detail-view :is(h2, #alpha-detail-back) { scroll-margin-top: 108px; }
+  .alpha-strip-label, .alpha-signal-strip a { min-height: 44px; }
+  .alpha-detail-nav a { display: inline-flex; align-items: center; min-height: 44px; padding-inline: 8px; }
 }
 
 .alpha-board[data-compact] .alpha-board-head { min-height: 40px; padding-block: 6px; }

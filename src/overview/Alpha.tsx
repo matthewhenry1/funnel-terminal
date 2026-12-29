@@ -9,6 +9,7 @@ import type { alphaDiscoveryOutput } from "../onchain/alpha-discovery.js";
 import { AlphaDiscovery, AlphaLaunchDiscovery } from "./AlphaDiscovery.js";
 import { AlphaSentiment } from "./AlphaSentiment.js";
 import { AlphaWallets } from "./AlphaWallets.js";
+import { RowSkeleton, Skeleton } from "./Skeleton.js";
 import { TokenArtwork } from "./TokenArtwork.js";
 import { CuratedMarketDetail, type CuratedMarket, type PoolTape, type UsdReference } from "./CuratedMarketDetail.js";
 import { usePanel } from "./PanelHandle.js";
@@ -28,8 +29,8 @@ const signals: Record<Candidate["signal"], string> = {
   net_buying: "Net buying in the window",
 };
 
-function useAlphaData<T>(key: string | null, interval = 60_000, paused = false) {
-  const { data, isError } = useQuery<T>({
+function useAlphaData<T>(key: string | null, interval: number | false = 60_000, paused = false) {
+  const { data, isError, isFetching, refetch } = useQuery<T>({
     queryKey: ["alpha", key],
     enabled: key !== null && !paused,
     queryFn: key === null ? skipToken : async ({ signal }) => {
@@ -38,9 +39,9 @@ function useAlphaData<T>(key: string | null, interval = 60_000, paused = false) 
       return response.json();
     },
     refetchInterval: interval,
-    refetchOnWindowFocus: interval < 60_000,
+    refetchOnWindowFocus: interval !== false && interval < 60_000,
   });
-  return { data: data ?? null, error: isError };
+  return { data: data ?? null, error: isError, isFetching, refetch };
 }
 
 function eth(raw: string, signed = false) {
@@ -70,11 +71,19 @@ function swapCounts(candidate: Candidate) {
   return `${formatSwapCount(candidate.buys, "buy")} · ${formatSwapCount(candidate.sells, "sell")}`;
 }
 
-function focusAfterUpdate(id: string, otherwise = "alpha-board-title") {
-  requestAnimationFrame(() => (document.getElementById(id) ?? document.getElementById(otherwise))?.focus({ preventScroll: true }));
+function focusAfterUpdate(id: string, otherwise = "alpha-board-title", reveal = false) {
+  requestAnimationFrame(() => {
+    const target = document.getElementById(id) ?? document.getElementById(otherwise);
+    target?.focus({ preventScroll: true });
+    if (target && reveal && matchMedia("(max-width: 959px)").matches) {
+      const box = target.getBoundingClientRect();
+      const headerBottom = document.querySelector(".bar")?.getBoundingClientRect().bottom ?? 0;
+      if (box.top < headerBottom || box.bottom > innerHeight) target.scrollIntoView({ block: "start" });
+    }
+  });
 }
 
-function plainClick(event: MouseEvent<HTMLAnchorElement>) {
+function plainClick(event: MouseEvent<HTMLElement>) {
   return !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
 }
 
@@ -150,10 +159,9 @@ const compactSorts = [
 type CompactSort = (typeof compactSorts)[number][0];
 
 
-function PoolTable({ markets, selected, inspect, navigation }: {
+function PoolTable({ markets, selected, inspect }: {
   markets: CuratedMarket[]; selected: string | null;
   inspect: (event: MouseEvent<HTMLAnchorElement>, market: CuratedMarket) => void;
-  navigation: ReactNode;
 }) {
   const [network, setNetwork] = useState("");
   const [searchText, setSearchText] = useState("");
@@ -184,17 +192,21 @@ function PoolTable({ markets, selected, inspect, navigation }: {
     return (sorting.ascending ? 1 : -1) * (l - r);
   }) : rows;
 
-  function renderChange(value: number | null) {
-    return value === null ? <span className="muted" aria-label="24-hour change unavailable">—</span> :
+  function renderChange(value: number | null, reason: string) {
+    return value === null ? <span className="muted" title={reason} aria-label={reason}>—</span> :
       <span className={value > 0 ? "up" : value < 0 ? "down" : undefined}>{screenerChange.format(value)}%</span>;
   }
   function renderUsd(value: number | null) {
     return value === null ? <span className="muted" aria-label="Unavailable">—</span> : screenerCompactUsd.format(value);
   }
 
-  return <section className="alpha-covered" aria-label="Pool markets">
-    <div className="alpha-toolbar">
-      {navigation}
+  return <section className="alpha-covered alpha-table-surface" aria-label="Pool markets">
+    <div className="alpha-pool-toolbar">
+      <label className="alpha-filter-search">
+        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6"><circle cx="8.2" cy="8.2" r="4.9"/><path d="m12 12 4 4" strokeLinecap="round"/></svg>
+        <input type="search" aria-label="Search pools" value={searchText} placeholder="Find a pool" spellCheck={false}
+          onChange={event => setSearchText(event.currentTarget.value)}/>
+      </label>
       <button type="button" className="alpha-filter-toggle" aria-expanded={filtersOpen} aria-controls="alpha-pool-filters"
         data-active={filtersActive || undefined}
         onClick={() => setFiltersOpen(value => !value)}>
@@ -202,11 +214,6 @@ function PoolTable({ markets, selected, inspect, navigation }: {
         Filters{filtersActive && <span className="visually-hidden"> active</span>}
       </button>
       <div className="alpha-pool-filters" id="alpha-pool-filters" data-open={filtersOpen || undefined}>
-      <label className="alpha-filter-search">
-        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6"><circle cx="8.2" cy="8.2" r="4.9"/><path d="m12 12 4 4" strokeLinecap="round"/></svg>
-        <input type="search" aria-label="Search pools" value={searchText} placeholder="Find a pool" spellCheck={false}
-          onChange={event => setSearchText(event.currentTarget.value)}/>
-      </label>
       <select className="glass-control" aria-label="Filter pools by network" value={network}
         onChange={event => setNetwork(event.currentTarget.value)}>
         <option value="">All networks</option>
@@ -245,7 +252,13 @@ function PoolTable({ markets, selected, inspect, navigation }: {
           </button>
         </th>)}
       </tr></thead>
-      <tbody>{visible.map(({ market, snapshot, values }) => <tr key={market.id} data-selected={market.id === selected || undefined}>
+      <tbody>{visible.map(({ market, snapshot, values }) => {
+        const changeReason = snapshot ? `${snapshot.source} has no 24-hour change for this asset and pool.` : "24-hour snapshot unavailable.";
+        return <tr key={market.id} data-selected={market.id === selected || undefined} onClick={event => {
+          if (plainClick(event) && event.target instanceof Element && !event.target.closest("a")) {
+            event.currentTarget.querySelector("a")?.click();
+          }
+        }}>
         <th scope="row"><a id={`pool-row-${market.id}`} href={`/alpha?pool=${encodeURIComponent(market.id)}`}
           aria-label={market.symbol + " pool"} aria-current={market.id === selected || undefined} onClick={event => inspect(event, market)}>
           <TokenArtwork chain={market.chain} address={market.token} symbol={market.symbol}/>
@@ -255,18 +268,17 @@ function PoolTable({ markets, selected, inspect, navigation }: {
         <td data-col="price" data-preview={sorting?.key} title={snapshot ? snapshot.source + " · " + stamp.format(snapshot.observedAt ?? snapshot.retrievedAt) : undefined}>
           <strong>{values.price === null ? "—" : screenerUsd.format(values.price)}</strong>
           {snapshot?.state === "stale" ? <small>Delayed</small> : !snapshot ? <small>Snapshot unavailable</small> :
-            values.day !== null && <small className="alpha-price-mobile-change" aria-label="24-hour change">
-              {renderChange(values.day)} <span>24h</span>
+            <small className="alpha-price-mobile-change">
+              {renderChange(values.day, changeReason)} <span>{values.day === null ? "24h unavailable" : "24h"}</span>
             </small>}
-          <small className="alpha-price-compact-stat" data-compact-stat="volume">{renderUsd(values.volume)} <span>24h vol</span></small>
           <small className="alpha-price-compact-stat" data-compact-stat="liquidity">{renderUsd(values.liquidity)} <span>liquidity</span></small>
           <small className="alpha-price-compact-stat" data-compact-stat="fdv">{renderUsd(values.fdv)} <span>est. FDV</span></small>
         </td>
-        <td data-col="day">{renderChange(values.day)}</td>
+        <td data-col="day">{renderChange(values.day, changeReason)}{values.day === null && snapshot && <small>Unavailable</small>}</td>
         <td data-col="volume">{renderUsd(values.volume)}</td>
         <td data-col="liquidity">{renderUsd(values.liquidity)}</td>
         <td data-col="fdv">{renderUsd(values.fdv)}</td>
-      </tr>)}</tbody>
+      </tr>; })}</tbody>
     </table>
     {!visible.length && <p className="alpha-empty" role="status">No pools match these filters.</p>}
     {visible.some(({ snapshot }) => snapshot) && <footer className="alpha-pool-source">
@@ -300,7 +312,7 @@ function tickerNames(rows: Array<{ identity: Candidate["identity"]; id: string }
 
 function CandidateBoard({ board, error, tokenId, poolId, inspect, children }: {
   board: Board | null; error: boolean; tokenId?: string | null; poolId?: string | null;
-  inspect: (event: MouseEvent<HTMLAnchorElement>, candidate: Candidate) => void; children: (navigation: ReactNode) => ReactNode;
+  inspect: (event: MouseEvent<HTMLAnchorElement>, candidate: Candidate) => void; children: ReactNode;
 }) {
   const now = Date.now();
   const status = board ? statusCopy[board.status] : statusCopy.unavailable;
@@ -352,6 +364,7 @@ function CandidateBoard({ board, error, tokenId, poolId, inspect, children }: {
   return <div className="alpha-scan" id="alpha-scan">
     <h1 id="alpha-board-title" className="visually-hidden" tabIndex={-1}>Alpha</h1>
     {!tokenId && !poolId && <AlphaSentiment data={sentiment.data} error={sentiment.error}/>}
+    {navigation}
     {((!tokenId && !poolId) || view === "pools") && <div className="alpha-signal-strip" role="region" aria-label="Robinhood Chain signal ticker">
       <button type="button" onClick={() => openView("signals")} className="alpha-strip-label" aria-label="Open Robinhood signals">
         <span aria-hidden="true" data-active={rows.length > 0 || undefined}/> Robinhood <span aria-hidden="true">›</span>
@@ -373,11 +386,11 @@ function CandidateBoard({ board, error, tokenId, poolId, inspect, children }: {
             </time>
           </a>
         </li>)}</ul>
-      </> : <span role="status">{waiting ? "Checking Robinhood Chain…" : error ? "Scan unavailable" :
-        board?.status === "observed" ? "No qualifying signals" : status}</span>}
+      </> : waiting ? <Skeleton label="Checking Robinhood Chain signals" className="alpha-signal-skeleton">
+        <div className="skeleton-lines"><span/></div>
+      </Skeleton> : <span role="status">{error ? "Scan unavailable" : board?.status === "observed" ? "No qualifying signals" : status}</span>}
     </div>}
-    <div hidden={view !== "pools"}>{children(view === "pools" ? navigation : null)}</div>
-    {view !== "pools" && <div className="alpha-toolbar alpha-signal-toolbar">{navigation}</div>}
+    <div hidden={view !== "pools"}>{children}</div>
     {discovering && <>
       <div className="alpha-views alpha-discovery-networks" role="group" aria-label="Discovery network">
         {(["robinhood", "solana"] as const).map(network => <button type="button" key={network}
@@ -393,8 +406,8 @@ function CandidateBoard({ board, error, tokenId, poolId, inspect, children }: {
       <header className="section-head alpha-board-head">
         <div className="alpha-board-scope">
           <h2>Robinhood signals</h2>
-          <span role="status">{waiting ? "Checking…" : error ? "Scan unavailable" :
-            !rows.length && board?.status === "observed" ? "No qualifying signals" : status}</span>
+          {!waiting && <span role="status">{error ? "Scan unavailable" :
+            !rows.length && board?.status === "observed" ? "No qualifying signals" : status}</span>}
         </div>
         <div className="alpha-board-coverage">{countLabel && <span>{countLabel}</span>}
           {board?.currentWindow && <time dateTime={new Date(board.currentWindow.throughAt).toISOString()} title={stamp.format(board.currentWindow.throughAt)}>
@@ -437,8 +450,9 @@ function CandidateBoard({ board, error, tokenId, poolId, inspect, children }: {
       {rows.length > 0 && <footer className="alpha-board-footer"><span>{counts.format(rows.length)} {rows.length === 1 ? "token" : "tokens"} shown
         {board && board.eligibleCount > rows.length ? ` of ${counts.format(board.eligibleCount)} eligible` : ""}</span>
         <span>Pool-side swaps · Last hour of retained windows</span></footer>}
-      {!rows.length && <p className="alpha-empty" role="status">{board?.status === "observed" ?
-        "No signals met the criteria in the latest verified window." : "The latest scan is still being verified."}</p>}
+      {waiting ? <RowSkeleton label="Checking retained signals" rows={3}/> : !rows.length &&
+        <p className="alpha-empty" role="status">{error ? "Signal evidence is temporarily unavailable." : board?.status === "observed" ?
+          "No signals met the criteria in the latest verified window." : "The latest scan is still being verified."}</p>}
     </section>}
   </div>;
 }
@@ -494,7 +508,7 @@ function AlphaWorkspace({ active, dark, tokenId, onSelectToken, references }: Al
     setPausedTape(null);
     setPoolId(null);
     onSelectToken(item.id);
-    focusAfterUpdate("alpha-token-title");
+    focusAfterUpdate("alpha-token-title", "alpha-detail-back", true);
   }
 
   function inspectPool(event: MouseEvent<HTMLAnchorElement>, row: CuratedMarket) {
@@ -507,7 +521,7 @@ function AlphaWorkspace({ active, dark, tokenId, onSelectToken, references }: Al
     setPausedPool(null);
     history.pushState(history.state, "", event.currentTarget.href);
     setPoolId(row.id);
-    focusAfterUpdate("alpha-token-title");
+    focusAfterUpdate("alpha-token-title", "alpha-detail-back", true);
   }
 
   function closeDetail(event: MouseEvent<HTMLAnchorElement>) {
@@ -519,7 +533,7 @@ function AlphaWorkspace({ active, dark, tokenId, onSelectToken, references }: Al
       setPoolId(null);
       history.replaceState(history.state, "", "/alpha");
     } else onSelectToken?.(null);
-    focusAfterUpdate(poolId ? `pool-row-${poolId}` : `alpha-row-${tokenId}`);
+    focusAfterUpdate(poolId ? `pool-row-${poolId}` : `alpha-row-${tokenId}`, "alpha-view-pools", true);
   }
 
   return <main className="workspace alpha-workspace alpha-research" aria-label="Alpha">
@@ -527,20 +541,25 @@ function AlphaWorkspace({ active, dark, tokenId, onSelectToken, references }: Al
       data-list-closed={list.closed} data-list-compact={list.compact} style={list.style}>
       {(tokenId || poolId) && list.handle}
       <CandidateBoard board={board.data} error={board.error} tokenId={tokenId} poolId={poolId} inspect={inspect}>
-        {navigation => pool.data?.markets.length ? <PoolTable markets={pool.data.markets} selected={poolId} inspect={inspectPool}
-          navigation={navigation}/> : <div className="alpha-toolbar">{navigation}</div>}
+        {pool.data?.markets.length ? <PoolTable markets={pool.data.markets} selected={poolId} inspect={inspectPool}/> :
+          <div className="alpha-table-surface">{pool.error ? <div className="alpha-empty alpha-pool-error">
+            <p role="status">Pool markets are temporarily unavailable.</p>
+            <button type="button" className="glass-control" disabled={pool.isFetching} onClick={() => void pool.refetch()}>Retry</button>
+          </div> : pool.data ? <p className="alpha-empty" role="status">No tracked pools are available.</p> :
+            <RowSkeleton label="Loading pool markets"/>}</div>}
       </CandidateBoard>
       {(tokenId || poolId) && <aside className="alpha-detail-view" aria-label="Token evidence">
         {poolId ? <>
-          <div className="alpha-detail-nav"><a href="/alpha" onClick={closeDetail}>← Alpha</a></div>
+          <div className="alpha-detail-nav"><a id="alpha-detail-back" href="/alpha" onClick={closeDetail}>← Pools</a></div>
           {market ? <CuratedMarketDetail key={market.id} market={market} dark={dark} delayed={poolTape.error} tape={frozen ? frozen.snapshot : poolTape.data}
             reference={references?.find(item => item.symbol === (market.quoteUnit === "SOL" ? "SOL" : market.chain === "eip155:1" ? "ETH" : null))}
-            paused={Boolean(frozen)} onToggle={() => setPausedPool(frozen ? null : { id: market.id, snapshot: poolTape.data })}/> : <p className="alpha-empty" role="status">
-            {pool.error ? "Pool research is unavailable." : pool.data ? "This pool is outside the retained catalog." : "Loading pool evidence…"}</p>}
+            paused={Boolean(frozen)} onToggle={() => setPausedPool(frozen ? null : { id: market.id, snapshot: poolTape.data })}/> :
+            !pool.error && !pool.data ? <RowSkeleton label="Loading pool evidence" rows={3}/> : <p className="alpha-empty" role="status">
+              {pool.error ? "Pool research is unavailable." : "This pool is outside the retained catalog."}</p>}
         </> : <AlphaResearchDetail key={tokenId} token={detail.data} candidate={candidate ?? undefined} dark={dark}
             tape={displayedTape.data} tapeError={displayedTape.error} tapePaused={Boolean(paused)}
             toggleTape={() => setPausedTape(!paused && tokenId ? { id: tokenId, ...tape } : null)}
-            back={<a className="alpha-back" href="/alpha" onClick={closeDetail} aria-label="Back to signals" title="Back to signals">←</a>}
+            back={<a id="alpha-detail-back" className="alpha-back" href="/alpha" onClick={closeDetail} aria-label="Back to signals" title="Back to signals">←</a>}
             error={detail.error} pending={!detail.data} signal={candidate ? <SignalSummary candidate={candidate}
               current={Boolean(boardCandidate && !board.error && Date.now() - candidate.window.throughAt <= (board.data?.lookbackMs ?? 0))}/> : undefined}
             evidence={candidate || (tokenId && signalPool) ? <>

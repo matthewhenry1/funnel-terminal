@@ -8,8 +8,15 @@
   justify-content: space-between;
   gap: 12px;
 }
-.portfolio-identity { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: start; margin-block: 10px 16px; padding: 0 1px; }
-.portfolio-identity > div { display: grid; gap: 2px; margin-inline-end: auto; }
+.portfolio-identity { display: flex; flex-wrap: wrap; gap: 16px 24px; align-items: center; margin-block: 12px 16px; }
+.portfolio-identity > div { display: grid; gap: 4px; margin-inline-end: auto; }
+.portfolio-identity > .portfolio-account-identity { grid-template-columns: auto minmax(0, 1fr); column-gap: 12px; align-items: center; }
+.portfolio-account-identity .portfolio-wallet-icon { grid-row: span 2; }
+.portfolio-wallet-icon {
+  display: grid; place-items: center; width: 44px; height: 44px;
+  color: var(--accent); background: var(--accent-soft); border-radius: 13px; box-shadow: var(--surface-shadow);
+}
+.portfolio-wallet-icon svg { width: 24px; height: 24px; }
 .portfolio-identity > .portfolio-subtotal { margin-inline-end: 0; }
 .portfolio-address { color: var(--muted); font: 12px/1.45 ui-monospace, monospace; }
 a.portfolio-address { text-underline-offset: 3px; }
@@ -28,6 +35,8 @@ a.portfolio-address { text-underline-offset: 3px; }
 .portfolio-table thead th { color: var(--muted); font-size: 11px; font-weight: 550; }
 .portfolio-table tbody th { font-weight: 500; }
 .portfolio-table tbody tr { border-top: 1px solid var(--border); }
+.portfolio-table tbody tr:not(.portfolio-evidence) { cursor: pointer; }
+.portfolio-table tbody tr:not(.portfolio-evidence):is(:hover, :focus-within) { background: var(--section); }
 .portfolio-table tbody td small { display: block; }
 .portfolio-asset {
   display: flex; align-items: center; gap: 9px; min-width: 0;
@@ -38,24 +47,27 @@ a.portfolio-address { text-underline-offset: 3px; }
 .portfolio-amount { overflow-wrap: anywhere; font-weight: 620; }
 .portfolio-anchor { color: var(--accent); font-size: 12px; text-underline-offset: 3px; }
 .portfolio-caption { flex-wrap: wrap; border-top: 1px solid var(--border); }
-.portfolio-caption, .portfolio-status { padding: 9px var(--gutter); color: var(--muted); font-size: 11px; }
+.portfolio-caption, .portfolio-status { padding: 10px var(--gutter); color: var(--muted); font-size: 12px; }
+.portfolio-feedback { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .portfolio-empty {
   display: grid;
-  gap: 17px;
-  width: min(100%, 530px);
-  margin: clamp(16px, 5vh, 48px) auto 0;
-  padding: clamp(20px, 4vw, 34px);
+  gap: 18px;
+  width: min(100%, 560px);
+  margin-inline: auto;
+  padding: clamp(20px, 4vw, 32px);
+  border: 0;
 }
 .portfolio-empty > button { justify-self: start; }
 .portfolio-start { display: grid; gap: 17px; }
 .portfolio-start-action { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
-.portfolio-empty h1 { font-size: clamp(22px, 3vw, 28px); letter-spacing: -.035em; }
-.portfolio-empty p { color: var(--muted); margin-top: 4px; }
+.portfolio-empty h1 { font-size: clamp(23px, 4vw, 29px); line-height: 1.15; letter-spacing: -.04em; }
+.portfolio-empty p { color: var(--muted); margin-top: 6px; font-size: 14px; }
 .portfolio-support {
   display: flex; align-items: center; flex-wrap: wrap; gap: 12px;
-  justify-content: space-between; padding: 13px 0 0;
+  justify-content: space-between; padding: 14px 0 0;
   border-top: 1px solid var(--border);
 }
+.portfolio-support > div { display: grid; gap: 6px; }
 .portfolio-coverage, .portfolio-wallet-marks { display: flex; align-items: center; gap: 6px; padding: 0; margin: 0; list-style: none; }
 .portfolio-coverage .asset-mark, .portfolio-wallet-marks .wallet-mark { width: 28px; height: 28px; border-radius: 8px; }
 .portfolio-coverage .asset-mark { background: var(--section); }
@@ -81,7 +93,7 @@ a.portfolio-address { text-underline-offset: 3px; }
 .portfolio-copy, .portfolio-sort {
   border: 0; background: transparent; color: var(--muted);
 }
-.portfolio-copy { width: 34px; height: 34px; padding: 0; font-size: 16px; }
+.portfolio-copy { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; }
 .portfolio-subtotal { text-align: end; }
 .portfolio-subtotal strong { font-size: clamp(23px, 3vw, 32px); line-height: 1.1; letter-spacing: -.035em; }
 .portfolio-table tbody th { padding-block: 0; }
@@ -101,18 +113,25 @@ a.portfolio-address { text-underline-offset: 3px; }
 }
 .portfolio-refresh { width: 34px; font-size: 16px; padding: 0; }
 @media (max-width: 480px) {
-  .portfolio-empty .portfolio-connect { padding-inline: 14px; }
+  .portfolio-start-action { display: grid; justify-items: center; }
+  .portfolio-empty .portfolio-connect { width: 100%; min-height: 48px; }
   .portfolio-table :is(th, td) { padding-inline: 7px; }
   .portfolio-asset { gap: 5px; }
   .portfolio-anchor { font-size: 11px; }
-  .portfolio-panel-head { display: flex; gap: 5px; }
-  .portfolio-controls { gap: 5px; }
-  .portfolio-controls > select { max-width: 120px; }
+  .portfolio-panel-head { gap: 8px; }
+  .portfolio-panel-head > .chart-ranges { display: grid; grid-template-columns: repeat(2, 1fr); width: 100%; }
+  .portfolio-controls { gap: 6px; margin-inline-start: 0; width: 100%; }
+  .portfolio-controls > select { min-width: 0; flex: 1; }
   .portfolio-table :is(th, td):first-child { width: 46%; }
   .portfolio-table :is(th, td):nth-child(2), .portfolio-table :is(th, td):last-child { width: 27%; }
   .portfolio-asset strong { font-size: 12px; }
   .portfolio-chevron { display: none; }
-  .portfolio-amount { font-size: 11px; }
+  .portfolio-amount { font-size: 12px; }
+}
+@media (max-width: 620px) {
+  .portfolio-empty .portfolio-connect, .portfolio-panel-head :is(button, select, summary), .portfolio-copy, .portfolio-refresh { min-height: 44px; }
+  .portfolio-refresh, .portfolio-copy { width: 44px; }
+  .portfolio-display summary { display: flex; align-items: center; }
 }
 
 .nft-toolbar {
@@ -140,16 +159,17 @@ a.portfolio-address { text-underline-offset: 3px; }
 .nft-filter:focus-within { outline: 2px solid var(--accent, Highlight); outline-offset: 2px; }
 .nft-filter input:focus-visible { outline: none; }
 .nft-collections {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 235px), 1fr));
-  gap: 8px; padding: 0 var(--gutter) 12px;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 175px), 1fr));
+  gap: 10px; padding: 0 var(--gutter) 14px;
 }
 .nft-collection {
-  display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 69px;
-  padding: 7px 9px; cursor: pointer; border: 1px solid var(--border); border-radius: 10px;
-  background: transparent; text-align: start;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px;
+  width: 100%; min-width: 0; padding: 6px;
+  cursor: pointer; border: 1px solid var(--border); border-radius: 12px;
+  background: var(--panel); text-align: start;
 }
 .nft-collection:hover, .nft-collection:focus-visible { background: var(--section); border-color: var(--glass-ring); }
-.nft-collection-name { display: grid; gap: 2px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.nft-collection-name { display: grid; gap: 3px; min-width: 0; padding: 0 4px 4px; overflow-wrap: anywhere; }
 .nft-collection-name strong { font-size: 13px; line-height: 1.22; }
 .nft-collection-name small, .nft-items small { color: var(--muted); }
 .nft-preview, .nft-detail-preview {
@@ -157,6 +177,15 @@ a.portfolio-address { text-underline-offset: 3px; }
   border-radius: 7px; color: var(--muted); background: var(--section);
 }
 .nft-preview img, .nft-detail-preview img { width: 100%; height: 100%; object-fit: cover; }
+.nft-preview { grid-column: 1 / -1; width: 100%; height: auto; aspect-ratio: 1; border-radius: 8px; }
+.nft-skeleton { grid-column: 1 / -1; }
+.nft-skeleton .skeleton-content { grid-template-columns: repeat(auto-fill, minmax(min(100%, 175px), 1fr)); gap: 10px; }
+.nft-skeleton .skeleton-mark { width: 100%; height: auto; aspect-ratio: 1; }
+@media (max-width: 480px) {
+  .nft-collections, .nft-skeleton .skeleton-content { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .nft-toolbar-actions:has(.nft-filter) { grid-template-columns: minmax(0, 1fr) 44px; }
+  .nft-toolbar-actions:has(> :only-child) { grid-template-columns: 44px; }
+}
 .nft-detail { padding-inline: 5px; }
 .nft-detail-preview { width: 100%; height: min(260px, 48dvh); margin-block: 5px 9px; }
 .nft-detail-preview img { object-fit: contain; }

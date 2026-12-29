@@ -4,6 +4,7 @@ import type { z } from "zod";
 import type { alphaCandidatesOutput, alphaTape, alphaToken } from "../mcp/contracts.js";
 import { AlphaCopyAddress } from "./AlphaCopyAddress.js";
 import { AlphaPriceHistory } from "./AlphaPriceHistory.js";
+import { RowSkeleton } from "./Skeleton.js";
 import { ActivityPanel } from "./ActivityPanel.js";
 import { ChartPanel } from "./MarketCard.js";
 import { HistoryPlot } from "./HistoryPlot.js";
@@ -284,7 +285,7 @@ export function AlphaResearchDetail({ token, candidate, pending, error, back, si
         projectUrl={token?.context?.projectUrl ?? (candidate ? `https://ponsfamily.com/launchpad/${contract}` : undefined)}/>}
     </div> : null}
     {error && <p className="alpha-empty" role="status">Couldn’t refresh token research.{token ? " Showing retained evidence." : ""}</p>}
-    {!error && pending && <p className="alpha-empty" role="status">Loading token evidence…</p>}
+    {!error && pending && !candidate && <RowSkeleton label="Loading token evidence" rows={3}/>}
     {!error && token && !launch && <p className="alpha-empty" role="status">
       {token.reason === "token_not_in_retained_catalog" ? "This token is outside the retained launch catalog." : "Token research is unavailable."}</p>}
     {(candidate || launch) && <dl className="alpha-statline">
