@@ -112,8 +112,12 @@ function buildServer(services, era) {
       schemas.alphaTokenInput, schemas.alphaTape, services.alphaTape);
   }
   if (services.alphaMarkets) {
-    register("get_alpha_markets", "Read finalized public-chain observations for curated PEPE, TROLL and Tendies pools. Optionally filter by market ID. Includes native-unit prices, pool amounts, metadata pointers, evidence and bounded swap samples.",
+    register("get_alpha_markets", "Read finalized public-chain observations for curated PEPE, FARTCOIN, NEET and TENDIES pools. Optionally filter by market ID. Includes native-unit prices, pool amounts, metadata pointers, evidence and bounded swap samples.",
       schemas.curatedMarketsInput, schemas.curatedMarketDirectorySchema, services.alphaMarkets);
+  }
+  if (services.alphaPoolTape) {
+    register("get_alpha_pool_tape", "Read the latest retained finalized trades in the verified contiguous cursor window, including its coverage and the total retained trades.",
+      schemas.poolTapeInput, schemas.poolTapeSchema, services.alphaPoolTape);
   }
   if (services.alphaEvents) {
     register("get_alpha_events", "Replay retained Robinhood Chain launch events and corrections after a cursor.",
@@ -134,7 +138,8 @@ function buildServer(services, era) {
 
   for (const market of services.perpetualMarkets ?? []) {
     server.registerResource("hyperliquid-" + market.ticker.toLowerCase(), "market://hyperliquid/perpetuals/" + market.coin,
-      resourceMetadata("trade[XYZ] " + market.ticker + " perpetual with one week of hourly candles, mark, oracle, funding and best bid and ask"),
+      resourceMetadata((market.dex ? "trade[XYZ] " : "Hyperliquid ") + market.ticker +
+        " perpetual with one week of hourly candles, mark, oracle, funding and best bid and ask"),
       async uri => resource(uri, await services.perpetualHistory(market)));
   }
   server.registerResource("market-overview", resourceUris.overview, resourceMetadata("Current market and wire snapshot"),

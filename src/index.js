@@ -15,12 +15,13 @@ import { handlePaperReplay } from "./agent/paper-replay.js";
 import { historyRanges } from "./market/history.js";
 import { instruments, liveSources, tendies } from "./market/instruments.js";
 import { handleMcpRequest } from "./mcp/server.js";
-import { alphaCandidatesInput, alphaEventsInput, alphaTokenInput, curatedMarketsInput, launchInput } from "./mcp/contracts.js";
+import { alphaCandidatesInput, alphaEventsInput, alphaTokenInput, curatedMarketsInput, poolTapeInput, launchInput } from "./mcp/contracts.js";
 import { emptyAlphaCandidates } from "./onchain/alpha-candidates.js";
 import { handleTokenLookup } from "./onchain/token-lookup.js";
 import { handlePortfolio } from "./onchain/portfolio.js";
 import { emptyPoolActivity } from "./onchain/robinhood-activity.js";
 import { emptyAlphaToken } from "./onchain/robinhood-research.js";
+import { emptyPoolTape } from "./onchain/alpha-pool-tape.js";
 import { emptyAlphaTape } from "./onchain/robinhood-tape.js";
 import { curatedMarketDirectory, emptyCuratedMarket } from "./onchain/curated-markets.js";
 import { queryCompanyValuationHistory, queryCompanyValuations, queryFreshCompanyValuations } from "./market/company-valuations.js";
@@ -54,6 +55,7 @@ async function alphaRead(env, path, args = {}) {
   if (path === "candidates") return emptyAlphaCandidates("chain_activity_feed_not_connected", args.limit);
   if (path === "token") return emptyAlphaToken(args.id, "chain_activity_feed_not_connected");
   if (path === "tape" || path === "tape-cache") return emptyAlphaTape(args.id, "chain_activity_feed_not_connected");
+  if (path === "pool-tape" || path === "pool-tape-live") return emptyPoolTape(args.id, "pool_tape_not_connected");
   if (path === "markets" || path === "market-live") {
     return curatedMarketDirectory(args.id, market => emptyCuratedMarket(market, "market_collector_unavailable"));
   }
@@ -445,6 +447,8 @@ export default {
         .fetch("https://alpha/collect", { method: "POST" }) : null,
       alphaMarkets: env.ALPHA_COLLECTOR ? env.ALPHA_COLLECTOR.getByName("robinhood:launches:v1")
         .fetch("https://alpha/collect-markets", { method: "POST" }) : null,
+      alphaPoolTape: env.ALPHA_COLLECTOR ? env.ALPHA_COLLECTOR.getByName("robinhood:launches:v1")
+        .fetch("https://alpha/collect-pool-tape", { method: "POST" }) : null,
       ...(!env.MARKET_COLLECTOR ? {} : {
         market: collector(env, marketCollectorName(env), "market?collect=1"),
         wire: collector(env, "official-wire", "wire?collect=1"),
@@ -500,6 +504,7 @@ function serve(request, env = {}, context) {
       alphaToken: env.ALPHA_COLLECTOR ? args => alphaRead(env, "token", args) : undefined,
       alphaTape: env.ALPHA_COLLECTOR ? args => alphaRead(env, "tape-cache", args) : undefined,
       alphaMarkets: env.ALPHA_COLLECTOR ? args => alphaRead(env, "markets", args) : undefined,
+      alphaPoolTape: env.ALPHA_COLLECTOR ? args => alphaRead(env, "pool-tape", args) : undefined,
       filingLog: env.FILING_LOG ? args => filingLog(env, "read", args) : undefined,
       marketData: async () => {
         const response = await marketData(request, context, env, true);
@@ -570,6 +575,13 @@ function serve(request, env = {}, context) {
     const parsed = alphaTokenInput.safeParse(Object.fromEntries(searchParams));
     if (!parsed.success || searchParams.size !== 1) return Response.json({ error: "Invalid Alpha query" }, { status: 400 });
     const path = pathname.endsWith("/tape") ? "tape" : "token";
+    return alphaRead(env, path, parsed.data).then(data => Response.json(data, { headers: { "Cache-Control": "no-store" } }));
+  }
+  if (pathname === "/api/alpha/pool-tape" || pathname === "/api/alpha/pool-tape-live") {
+    if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
+    const parsed = poolTapeInput.safeParse(Object.fromEntries(searchParams));
+    if (searchParams.size !== 1 || !parsed.success) return Response.json({ error: "Invalid Alpha query" }, { status: 400 });
+    const path = pathname.endsWith("-live") ? "pool-tape-live" : "pool-tape";
     return alphaRead(env, path, parsed.data).then(data => Response.json(data, { headers: { "Cache-Control": "no-store" } }));
   }
   if (pathname === "/api/alpha/markets" || pathname === "/api/alpha/market-live") {

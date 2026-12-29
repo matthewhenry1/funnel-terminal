@@ -74,7 +74,7 @@ A watchlist row pairs the asset logo with its ticker and name, or with the compa
 
 ## Trade
 
-Use the stacked Uniswap interaction with Markets materials. Center one ticket around 460 CSS pixels wide on desktop and use the available width on phones. Keep the network and slippage setting at the top.
+Center one ticket around 516 CSS pixels wide on desktop and use the available width on phones. Keep network, venue and slippage together above two self-contained amount surfaces. Use Markets materials and keep review details with the active confirmation control. [Uniswap swap field guide](https://support.uniswap.org/hc/en-us/articles/39862756339341-Uniswap-Web-App-The-Swap-Screen) · [Apple text fields](https://developer.apple.com/design/human-interface-guidelines/text-fields)
 
 1. **Sell** pairs a large decimal input with an asset selector and available balance when known. **Buy** pairs a read-only quoted amount with the destination asset. Use a dash before a quote. A down arrow shows direction. Make it a button only when the reverse route exists.
 2. Open a picker from a changeable asset. Show supported tokens with asset marks, names, symbols and networks. Filter by network and search supported token names or symbols. Look up complete contracts and mints onchain and show whether the result has an executable route. Keep fixed assets static. Put mainnet choices first and keep the Sepolia swap in a single test row. Label test amounts throughout the ticket.

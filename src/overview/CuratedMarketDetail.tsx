@@ -1,12 +1,11 @@
 import { useState } from "react";
 import type { z } from "zod";
-import type { curatedMarketSchema } from "../mcp/contracts.js";
+import type { curatedMarketSchema, poolTapeSchema } from "../mcp/contracts.js";
 import { stamp } from "./AlphaActivity.js";
-import { HistoryPlot } from "./HistoryPlot.js";
-import { ChartPanel } from "./MarketCard.js";
 import { TokenArtwork } from "./TokenArtwork.js";
 
 export type CuratedMarket = z.infer<typeof curatedMarketSchema>;
+export type PoolTape = z.infer<typeof poolTapeSchema>;
 export type UsdReference = { symbol: string; priceUsd: number; source: string; observedAt: number };
 
 const priceFormat = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 6 });
@@ -28,35 +27,25 @@ function amount(raw: string | null, decimals: number | null, unit: string) {
   return raw !== null && decimals !== null ? `${volumeFormat.format(units(raw, decimals))} ${unit}` : "—";
 }
 
-export function CuratedMarketDetail({ market, reference, paused, delayed, onToggle }: {
-  market: CuratedMarket; reference?: UsdReference; paused: boolean; delayed: boolean; onToggle: () => void;
+export function CuratedMarketDetail({ market, tape, reference, dark, paused, delayed, onToggle }: {
+  market: CuratedMarket; tape: PoolTape | null; reference?: UsdReference; dark: boolean; paused: boolean; delayed: boolean; onToggle: () => void;
 }) {
   const [copied, setCopied] = useState("");
   const [side, setSide] = useState<"all" | "buy" | "sell">("all");
-  const { identity, anchor, price, history, quoteUnit, quoteDecimals, symbol } = market;
+  const { identity, anchor, price, quoteUnit, quoteDecimals, symbol } = market;
   const solana = quoteUnit === "SOL";
   const swapRoute = market.id === "neet-solana" || market.id === "fartcoin-solana" ? "solana-" + symbol.toLowerCase() + "-sol" : null;
-  const addressLabel = solana ? "mint" : "contract";
-  const observations = history?.swaps ?? [];
-  const newest = observations.at(-1);
-  const oldest = observations[0];
-  const scale = (newest?.price ?? 1) < 0.000001 ? 1e9 : 1;
-  const axisUnit = scale === 1e9 ? ` n${quoteUnit}` : ` ${quoteUnit}`;
-  const points = [...new Map(observations.map(swap => [swap.at, { at: swap.at, value: swap.price * scale }])).values()];
-  const priceTick = newest ? 10 ** (Math.floor(Math.log10(newest.price * scale)) - 5) : undefined;
+  const observations = tape?.swaps ?? [];
+  const chartNetwork = solana ? "solana" : market.chain === "eip155:1" ? "eth" : "robinhood";
+  const chartUrl = `https://www.geckoterminal.com/${chartNetwork}/pools/${market.pool}`;
+  const chartFrame = chartUrl + "?embed=1&info=0&swaps=1&chart_type=price&resolution=15m&light_chart=" + (dark ? "0" : "1");
   const usd = reference && price && market.state === "observed" &&
     Math.abs(price.at - reference.observedAt) <= maximumReferenceAge ? reference : undefined;
   const balanceLabel = market.balanceBasis === "pool_vaults" ? "vault" : market.balanceBasis === "pool_balances" ? "balance" : "reserve";
-  const activityDelayed = delayed || market.state === "stale" ||
-    ["history_unavailable", "history_rate_limited", "unresolved_swaps"].includes(history?.reason ?? "");
-  const activity = paused ? "Paused" : activityDelayed ? "Updates delayed" : market.receivedAt ? "Updates automatically" : "Waiting for data";
-  const filtered = (side === "all" ? observations : observations.filter(swap => swap.direction === side)).slice(-25).toReversed();
-  const flow = observations.reduce((totals, swap) => {
-    totals[swap.direction].count++;
-    totals[swap.direction].volume += quoteDecimals === null ? 0 : units(swap.quoteRaw, quoteDecimals);
-    return totals;
-  }, { buy: { count: 0, volume: 0 }, sell: { count: 0, volume: 0 } });
-
+  const activityDelayed = delayed || tape?.state === "stale";
+  const activity = paused ? "Paused" : activityDelayed ? "Updates delayed" : tape?.state === "observed" && tape.throughAt !== null ?
+    "Verified through " + time.format(tape.throughAt) + " UTC" : tape?.state === "catching_up" ? "Verifying new trades…" : "Connecting…";
+  const filtered = (side === "all" ? observations : observations.filter(swap => swap.direction === side)).slice(0, 25);
   async function copyAddress() {
     try {
       await navigator.clipboard.writeText(market.token);
@@ -75,7 +64,7 @@ export function CuratedMarketDetail({ market, reference, paused, delayed, onTogg
       </div>
       <div className="alpha-pool-actions">
         <button type="button" className="alpha-explorer-link" title={market.token} onClick={() => void copyAddress()}>
-          <span aria-hidden="true">⧉</span> {copied === "Address copied" ? "Copied" : "Copy " + addressLabel}
+          <span aria-hidden="true">⧉</span> {copied === "Address copied" ? "Copied" : "Copy CA"}
         </button>
         <a className="alpha-explorer-link" href={market.poolUrl} target="_blank" rel="noreferrer">Pool ↗</a>
         {swapRoute && <a className="alpha-explorer-link" href={"/trade?route=" + swapRoute}>Trade</a>}
@@ -87,7 +76,7 @@ export function CuratedMarketDetail({ market, reference, paused, delayed, onTogg
       <section className="alpha-price alpha-pool-price" aria-label="Pool price chart">
         <header className="alpha-pool-metrics">
           <div>
-            <span>{price?.basis === "last_sampled_swap" ? "Last sampled swap" : "Pool price"}</span>
+            <span>{price?.basis === "last_sampled_swap" ? "Last verified swap" : "Pool price"}</span>
             <strong>{price ? usd ? usdFormat.format(price.value * usd.priceUsd) : marketPrice(price.value, quoteUnit) : "—"}</strong>
             {price && usd && <small>{marketPrice(price.value, quoteUnit)} · estimated in USD</small>}
           </div>
@@ -99,21 +88,16 @@ export function CuratedMarketDetail({ market, reference, paused, delayed, onTogg
             <span>Quote {balanceLabel}</span><strong>{amount(market.quoteRaw, quoteDecimals, quoteUnit)}</strong>
           </div>}
         </header>
-        <ChartPanel compact={points.length < 2} showStyle={false}
-          status={oldest && newest ? `Finalized swap sample · ${observations.length} swaps · ${time.format(oldest.at)}–${time.format(newest.at)} UTC` : "Finalized swap sample"}
-          sourceDetails={<>
-            <div><dt>Source</dt><dd>{market.source}</dd></div>
-            <div><dt>Price basis</dt><dd>Pool-side swap prices in {quoteUnit}. Coverage is limited to retained receipts.</dd></div>
-            {usd && <div><dt>USD conversion</dt><dd>{usd.source} · {stamp.format(usd.observedAt)}</dd></div>}
-          </>}>
-          {points.length > 1 ? <HistoryPlot points={points} daily={false} preview={false} priceTick={priceTick}
-            formatPrice={value => priceFormat.format(value)} formatTime={value => stamp.format(value)} unit={axisUnit}/> :
-            <p className="alpha-empty-chart">{points.length ? "One observed trade time." : "Waiting for sampled swaps."}</p>}
-        </ChartPanel>
+        <div className="alpha-history-head">
+          <h3>Price history</h3>
+          <a href={chartUrl} target="_blank" rel="noreferrer">GeckoTerminal ↗</a>
+        </div>
+        <iframe className="alpha-history-frame" title={symbol + " live chart and transactions from GeckoTerminal"}
+          src={chartFrame} referrerPolicy="no-referrer" allowFullScreen/>
       </section>
-      <section className="alpha-sheet-section alpha-pool-trades" aria-label="Transactions">
+      <section className="alpha-sheet-section alpha-pool-trades" aria-label="Finalized transactions">
         <div className="alpha-section-head">
-          <h3>Transactions</h3>
+          <h3>Finalized receipts</h3>
           <div className="alpha-pool-actions">
             <span>{activity}</span><button className="alpha-explorer-link" type="button" onClick={onToggle}>{paused ? "Resume" : "Pause"}</button>
           </div>
@@ -123,8 +107,6 @@ export function CuratedMarketDetail({ market, reference, paused, delayed, onTogg
             {(["all", "buy", "sell"] as const).map(value => <button key={value} type="button" aria-pressed={side === value}
               onClick={() => setSide(value)}>{value === "all" ? "All" : value === "buy" ? "Buys" : "Sells"}</button>)}
           </div>
-          <small>Sample <span className="up">{flow.buy.count} buys · {volumeFormat.format(flow.buy.volume)}</span>
-            {" / "}<span className="down">{flow.sell.count} sells · {volumeFormat.format(flow.sell.volume)}</span> {quoteUnit}</small>
         </div>}
         {filtered.length > 0 ? <table className="alpha-swap-table alpha-pool-tape">
           <thead><tr><th scope="col">Time (UTC)</th><th scope="col">Side</th><th scope="col">{symbol}</th>
@@ -137,7 +119,8 @@ export function CuratedMarketDetail({ market, reference, paused, delayed, onTogg
             <td data-label={quoteUnit}>{quoteDecimals !== null && volumeFormat.format(units(swap.quoteRaw, quoteDecimals))}</td>
             <td data-label="Price">{marketPrice(swap.price, quoteUnit)}</td>
           </tr>)}</tbody>
-        </table> : <p className="alpha-empty-chart">{activityDelayed ? "Waiting for the next verified read." : "No matching swaps in this sample."}</p>}
+        </table> : <p className="alpha-empty-chart">{activityDelayed ? "Waiting for the next verified read." : tape?.state !== "observed" && !paused ?
+          "Waiting for verified trades." : "No matching verified receipts."}</p>}
       </section>
       <section className="alpha-sheet-section alpha-pool-evidence">
         <details className="alpha-proof">
@@ -146,6 +129,8 @@ export function CuratedMarketDetail({ market, reference, paused, delayed, onTogg
             <div><dt>{solana ? "Mint" : "Contract"}</dt><dd><code>{market.token}</code></dd></div>
             <div><dt>Finalized {anchor.kind}</dt><dd>{anchor.position.toLocaleString()} · {stamp.format(anchor.at)}</dd></div>
             <div><dt>Pool data</dt><dd>{market.source}</dd></div>
+            {tape?.fromAt != null && tape.throughAt != null && <div><dt>Receipt coverage</dt>
+              <dd>{stamp.format(tape.fromAt)} to {stamp.format(tape.throughAt)} · {tape.source}</dd></div>}
             {identity && <>
               <div><dt>Onchain name</dt><dd><a href={identity.sourceUrl} target="_blank" rel="noreferrer">{identity.name ?? symbol} ↗</a></dd></div>
               <div><dt>Total supply</dt><dd>{amount(identity.totalSupplyRaw, identity.decimals, symbol)}</dd></div>

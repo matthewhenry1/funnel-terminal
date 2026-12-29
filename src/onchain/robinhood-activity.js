@@ -65,7 +65,7 @@ export function decodePoolSwap(log, receipt, block, launch, { includeSignalExclu
       item.topics?.[0] === v3Swap) } };
 }
 
-export async function scanPoolActivity(head, launches, now, rpc = alphaRpc, windowMs = activityWindowMs) {
+export async function scanPoolActivity(head, launches, now, rpc = alphaRpc, windowMs = activityWindowMs, replay) {
   const fromAt = Math.max(0, head.at - windowMs);
   const pools = new Map(launches.map(launch => [launch.pool.id, launch]));
   const toBlock = head.number;
@@ -119,18 +119,28 @@ export async function scanPoolActivity(head, launches, now, rpc = alphaRpc, wind
       return [...await readLogs(start, middle), ...await readLogs(middle + 1, end)];
     }
   }
+  let nextBlock = fromBlock;
+  let retained = [];
+  if (replay && replay.fromBlock <= fromBlock && replay.head.number >= fromBlock && replay.head.number <= toBlock &&
+      launches.every(launch => replay.poolIds.has(launch.pool.id) || launch.block > replay.head.number)) {
+    const previous = await readBlock(replay.head.number);
+    if (previous.hash === replay.head.hash) {
+      nextBlock = previous.number + 1;
+      retained = replay.logs.filter(event => event.raw.block.number >= fromBlock && pools.has(event.raw.log.topics[1]));
+    }
+  }
   const rawLogs = [];
   // Bound each RPC span independently of the full window.
-  for (let start = fromBlock; start <= toBlock; start += 5000) {
+  for (let start = nextBlock; start <= toBlock; start += 5000) {
     rawLogs.push(...await readLogs(start, Math.min(toBlock, start + 4999)));
-    if (rawLogs.length >= maxLogs) throw new Error("activity_log_budget");
+    if (retained.length + rawLogs.length >= maxLogs) throw new Error("activity_log_budget");
   }
   const seen = new Set();
   const logs = [];
   for (const log of rawLogs) {
     const number = quantity(log.blockNumber);
     const index = quantity(log.logIndex);
-    if (!Number.isSafeInteger(number) || number < fromBlock || number > toBlock ||
+    if (!Number.isSafeInteger(number) || number < nextBlock || number > toBlock ||
         !Number.isSafeInteger(index) || !pools.has(log.topics?.[1])) throw new Error("pool_log_mismatch");
     const key = [log.blockHash, log.transactionHash, index].join(":");
     if (seen.has(key)) continue;
@@ -149,34 +159,39 @@ export async function scanPoolActivity(head, launches, now, rpc = alphaRpc, wind
     return decodePoolSwap(log, receipts.get(log.transactionHash), block, pools.get(log.topics[1]));
   });
   if ((await readBlock(toBlock)).hash !== head.hash) throw new Error("pool_block_changed");
-  return { fromAt, fromBlock, complete, logs: evidence, observedAt: now };
+  return { fromAt, fromBlock, complete, logs: [...retained, ...evidence], observedAt: now,
+    ...(retained.length && replay.source ? { retainedSource: replay.source } : {}) };
 }
 
-export async function collectPoolActivity(head, launches, now) {
+export async function collectPoolActivity(head, launches, now, { useFallback = false, replay } = {}) {
+  const withSource = (snapshot, source) => ({ ...snapshot,
+    rpcSource: [...new Set([...(snapshot.retainedSource?.split(" + ") ?? []), source])].join(" + ") });
   async function bounded(rpc) {
     try {
-      return await scanPoolActivity(head, launches, now, rpc);
+      return await scanPoolActivity(head, launches, now, rpc, activityWindowMs, replay);
     } catch (error) {
       if (!["activity_log_budget", "log_window_failed"].includes(error.message)) throw error;
-      const sample = await scanPoolActivity(head, launches, now, rpc, 3 * 60_000);
+      const sample = await scanPoolActivity(head, launches, now, rpc, 3 * 60_000, replay);
       return { ...sample, complete: false, reduced: true };
     }
   }
-  try {
-    const snapshot = await bounded(alphaRpc);
-    return { ...snapshot, rpcSource: "Robinhood Chain RPC" };
-  } catch (error) {
-    if (!["rpc_rate_limited", "rpc_unavailable", "rpc_incomplete"].includes(error.message) &&
-        error.name !== "TimeoutError" && !(error instanceof TypeError)) throw error;
-    const fallback = requests => alphaRpc(requests, fetch, tendiesFallbackRpcUrl);
-    const [chain, finalized, reference] = await fallback([{ method: "eth_chainId", params: [] },
-      blockRequest("finalized"), blockRequest(head.number)]);
-    const anchor = parseBlock(reference);
-    if (quantity(chain) !== robinhoodChainId || parseBlock(finalized).number < head.number ||
-        anchor.number !== head.number || anchor.hash !== head.hash) throw new Error("pool_block_mismatch");
-    const snapshot = await bounded(fallback);
-    return { ...snapshot, rpcSource: "Pinax Robinhood Chain RPC" };
+  if (!useFallback) {
+    try {
+      const snapshot = await bounded(alphaRpc);
+      return withSource(snapshot, "Robinhood Chain RPC");
+    } catch (error) {
+      if (!["rpc_rate_limited", "rpc_unavailable", "rpc_incomplete", "log_window_failed", "activity_log_budget"].includes(error.message) &&
+          error.name !== "TimeoutError" && !(error instanceof TypeError)) throw error;
+    }
   }
+  const fallback = requests => alphaRpc(requests, fetch, tendiesFallbackRpcUrl);
+  const [chain, finalized, reference] = await fallback([{ method: "eth_chainId", params: [] },
+    blockRequest("finalized"), blockRequest(head.number)]);
+  const anchor = parseBlock(reference);
+  if (quantity(chain) !== robinhoodChainId || parseBlock(finalized).number < head.number ||
+      anchor.number !== head.number || anchor.hash !== head.hash) throw new Error("pool_block_mismatch");
+  const snapshot = await bounded(fallback);
+  return withSource(snapshot, "Pinax Robinhood Chain RPC");
 }
 
 export function summarizePoolActivity(head, launches, scan) {

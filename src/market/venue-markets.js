@@ -35,8 +35,9 @@ export function stockTokenPair(ticker) {
   return Object.hasOwn(stockTokenPairs, ticker) ? stockTokenPairs[ticker] : undefined;
 }
 
-export const perpetualTickers = Object.freeze(["AAPL", "AMZN", "ANT", "GOOGL", "META", "MSFT", "NET", "NVDA", "SPCX", "TSLA"]);
+export const perpetualTickers = Object.freeze(["AAPL", "AMZN", "ANT", "BTC", "GOOGL", "META", "MSFT", "NET", "NVDA", "SPCX", "TSLA"]);
 
 export function perpetualMarket(ticker) {
+  if (ticker === "BTC") return { ticker, coin: "BTC", dex: "", settlementAsset: "USDC" };
   return perpetualTickers.includes(ticker) ? { ticker, coin: "xyz:" + ticker, dex: "xyz", settlementAsset: "USDC" } : undefined;
 }

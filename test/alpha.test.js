@@ -491,6 +491,7 @@ test("Alpha serves retained launches and replay through HTTP and MCP across dupl
   let insufficientResponse = false;
   let primaryRateLimited = true;
   let fallbackCalls = 0;
+  let primaryCalls = 0;
   let upstream = 0;
   const normalHash = n => "0x" + n.toString(16).padStart(64, "0");
   const hash = n => n === launchBlock ? (!reorganized ? log.blockHash : normalHash(n * 2)) : normalHash(n);
@@ -505,7 +506,10 @@ test("Alpha serves retained launches and replay through HTTP and MCP across dupl
   t.mock.method(globalThis, "fetch", async (url, options) => {
     upstream++;
     if (new URL(url).hostname === "robinhood.rpc.pinax.network") fallbackCalls++;
-    else if (primaryRateLimited) return new Response(null, { status: 429 });
+    else {
+      primaryCalls++;
+      if (primaryRateLimited) return new Response(null, { status: 429 });
+    }
     const batch = JSON.parse(options.body);
     return Response.json(batch.map(({ id, method, params }) => {
       let result;
@@ -546,7 +550,9 @@ test("Alpha serves retained launches and replay through HTTP and MCP across dupl
   now += 60_000;
   tip++;
   wrongChain = true;
+  const primaryCallsInCooldown = primaryCalls;
   await collector.collect();
+  assert.equal(primaryCalls, primaryCallsInCooldown);
   assert.equal((await api("launches")).coverage.throughBlock, tip - 1);
   assert.equal((await api("launches")).reason, "wrong_chain");
   now += 60_000;
@@ -600,6 +606,15 @@ test("Alpha serves retained launches and replay through HTTP and MCP across dupl
   assert.deepEqual(first, await api("events", "?after=0"));
   assert.equal(first.events[0].kind, "token.launched");
   assert.equal(upstream, beforeReads);
+
+  now += 60_000;
+  insufficientResponse = true;
+  await collector.collect();
+  const afterBackfillFailure = await api("launches");
+  assert.equal(afterBackfillFailure.coverage.throughBlock, tip);
+  assert.equal(afterBackfillFailure.coverage.fromBlock, list.coverage.fromBlock);
+  assert.equal(afterBackfillFailure.reason, "limited_protocol_coverage");
+  insufficientResponse = false;
 
   reorganized = true;
   now += 60_000;

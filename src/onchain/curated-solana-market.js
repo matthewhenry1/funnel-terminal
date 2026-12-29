@@ -1,3 +1,4 @@
+import bs58 from "bs58";
 import { nativeRatio, swapMark, tokenMetadataText } from "./curated-market-values.js";
 
 const metadataProgram = "metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s";
@@ -9,6 +10,29 @@ const base58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 const poolPrefix = [241, 154, 109, 4, 17, 177, 109, 188];
 const buyPrefix = [103, 244, 82, 31, 44, 245, 119, 119];
 const sellPrefix = [62, 47, 55, 10, 165, 3, 220, 42];
+const cpiEventPrefix = [228, 69, 165, 46, 81, 203, 154, 29];
+const multiHopInstruction = "2b644913e9f66f94";
+const swapInstructions = new Map([
+  ["66063d1201daebea", "buy"],
+  ["c62e1552b4d9e870", "buy"],
+  ["c2ab1c46684d5b2f", "buy"],
+  ["b817ee6167c5d33d", "buy"],
+  ["33e685a4017f83ad", "sell"],
+  ["5df6823ce7e940b2", "sell"],
+]);
+// Pool administration and liquidity instructions from the published PumpSwap IDL.
+const nonSwapInstructions = new Set([
+  "2d3da597680031bd", // admin_cto_pool
+  "e992d18ecf6840bc", // create_pool
+  "f223c68952e1f2b6", // deposit
+  "ea66c2cb96483ee5", // extend_account
+  "8ce9215e845ac28f", // init_boost
+  "d0089f044aaf103a", // migrate_pool_coin_creator
+  "e3954c2a8227eacd", // set_boost_authority
+  "d295802dbc3a4eaf", // set_coin_creator
+  "75a1a04adf897663", // toggle_boost
+  "b712469c946da122", // withdraw
+]);
 const signatureLimit = 16;
 const transactionLimit = 8;
 
@@ -74,45 +98,115 @@ export function readMetaplexIdentity(account, mint) {
 function decodeSwapEvent(line, poolBytes) {
   const data = line.slice("Program data: ".length);
   if (data.length > 4096 || data.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return null;
-  const bytes = Uint8Array.from(atob(data), char => char.charCodeAt(0));
+  return decodeSwapEventBytes(Uint8Array.from(atob(data), char => char.charCodeAt(0)), poolBytes);
+}
+
+function decodeSwapEventBytes(bytes, poolBytes) {
   if (!prefix(bytes, poolBytes, 120)) return null;
   const direction = prefix(bytes, buyPrefix) ? "buy" : prefix(bytes, sellPrefix) ? "sell" : null;
   if (!direction) return null;
-  const words = new DataView(bytes.buffer);
+  const words = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   return { direction, base: words.getBigUint64(16, true), quote: words.getBigUint64(64, true) };
 }
 
-export function decodePumpSwapTrades(receipt, witness, market, baseDecimals) {
+function decodePumpSwapCpi(receipt, market, poolBytes) {
+  const outer = receipt.transaction.message?.instructions;
+  const inner = receipt.meta.innerInstructions;
+  function unavailable() {
+    throw new Error("tape_receipt_logs_unavailable");
+  }
+  if (!Array.isArray(outer) || !Array.isArray(inner)) return unavailable();
+  const groups = new Map();
+  for (const group of inner) {
+    if (!Number.isInteger(group.index) || group.index < 0 || group.index >= outer.length ||
+        groups.has(group.index) || !Array.isArray(group.instructions)) return unavailable();
+    groups.set(group.index, group.instructions);
+  }
+
+  const found = [];
+  const expected = [];
+  for (const [index, outerInstruction] of outer.entries()) {
+    const stack = [];
+    const instructions = [outerInstruction, ...(groups.get(index) ?? [])];
+    for (const [position, instruction] of instructions.entries()) {
+      const depth = position === 0 ? 1 : instruction?.stackHeight;
+      if (!instruction?.programId || !Number.isInteger(depth) || depth < 1 || depth > stack.length + 1 ||
+          (position > 0 && depth === 1)) return unavailable();
+      stack.length = depth;
+      stack[depth - 1] = null;
+      if (instruction.programId !== market.program) continue;
+      if (!Array.isArray(instruction.accounts) || typeof instruction.data !== "string" ||
+          !/^[1-9A-HJ-NP-Za-km-z]{1,4096}$/.test(instruction.data)) return unavailable();
+      const bytes = bs58.decode(instruction.data);
+      if (prefix(bytes, cpiEventPrefix)) {
+        const swap = decodeSwapEventBytes(bytes.subarray(8), poolBytes);
+        if (!swap) continue;
+        const parent = stack[depth - 2];
+        if (!parent || (parent.direction && (parent.events || parent.direction !== swap.direction))) return unavailable();
+        parent.events++;
+        found.push(swap);
+        continue;
+      }
+      if (!instruction.accounts.includes(market.pool)) continue;
+      const opcode = Array.from(bytes.subarray(0, 8), byte => byte.toString(16).padStart(2, "0")).join("");
+      if (nonSwapInstructions.has(opcode)) continue;
+      const direction = swapInstructions.get(opcode);
+      if (opcode !== multiHopInstruction && (!direction || instruction.accounts[0] !== market.pool)) return unavailable();
+      const invocation = { direction, events: 0 };
+      expected.push(invocation);
+      stack[depth - 1] = invocation;
+    }
+  }
+  return expected.every(invocation => invocation.events > 0) ? found : unavailable();
+}
+
+export function decodePumpSwapTrades(receipt, witness, market, baseDecimals, strict = false) {
+  function invalid() {
+    if (strict) throw new Error("tape_unverified_receipt");
+    return [];
+  }
   if (!receipt || receipt.meta?.err !== null || receipt.slot !== witness.slot || !Number.isSafeInteger(receipt.blockTime) ||
-      receipt.blockTime !== witness.blockTime || receipt.transaction?.signatures?.[0] !== witness.signature ||
-      !Array.isArray(receipt.meta?.logMessages)) return [];
+      receipt.blockTime !== witness.blockTime || receipt.transaction?.signatures?.[0] !== witness.signature) return invalid();
+  const logs = receipt.meta.logMessages;
+  const poolBytes = keyBytes(market.pool);
+  const transaction = witness.signature;
+  function markSwap(swap, order) {
+    return swapMark({ ...swap, baseDecimals, quoteDecimals: 9,
+      id: [market.chain, transaction, order].join(":"), transaction, position: receipt.slot,
+      at: receipt.blockTime * 1000, sourceUrl: market.explorer + "/tx/" + transaction,
+    });
+  }
+  if (strict && (!Array.isArray(logs) || logs.includes("Log truncated"))) {
+    return decodePumpSwapCpi(receipt, market, poolBytes).map((swap, order) => {
+      const mark = markSwap(swap, order);
+      return mark ?? invalid();
+    });
+  }
+  if (!Array.isArray(logs)) return [];
   const stack = [];
   const swaps = [];
-  const poolBytes = keyBytes(market.pool);
-  for (const [lineIndex, line] of receipt.meta.logMessages.entries()) {
+  for (const [lineIndex, line] of logs.entries()) {
+    if (typeof line !== "string") return invalid();
     const invoked = /^Program (\w+) invoke \[(\d+)\]$/.exec(line);
     if (invoked) {
       const depth = Number(invoked[2]);
-      if (depth !== stack.length + 1) return [];
+      if (depth !== stack.length + 1) return invalid();
       stack.push(invoked[1]);
       continue;
     }
     const returned = /^Program (\w+) (?:success|failed:.*)$/.exec(line);
     if (returned) {
-      if (stack.pop() !== returned[1]) return [];
+      if (stack.pop() !== returned[1]) return invalid();
       continue;
     }
     if (stack.at(-1) !== market.program || !line.startsWith("Program data: ")) continue;
     const swap = decodeSwapEvent(line, poolBytes);
     if (!swap) continue;
-    const transaction = witness.signature;
-    const mark = swapMark({ ...swap, baseDecimals, quoteDecimals: 9,
-      id: [market.chain, transaction, lineIndex].join(":"), transaction, position: receipt.slot,
-      at: receipt.blockTime * 1000, sourceUrl: market.explorer + "/tx/" + transaction,
-    });
+    const mark = markSwap(swap, strict ? swaps.length : lineIndex);
+    if (strict && !mark) return invalid();
     if (mark) swaps.push(mark);
   }
-  return swaps;
+  return strict && stack.length ? invalid() : swaps;
 }
 
 export async function solanaMarketRpc(endpoint, method, params, fetcher = fetch) {

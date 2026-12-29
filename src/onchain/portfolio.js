@@ -5,6 +5,7 @@ import { solanaSwapRoute } from "../trade/onchain-solana.js";
 import { solanaMarketRpc } from "./curated-solana-market.js";
 import { solanaMainnetGenesis } from "./network-ids.js";
 import { alphaRpc, blockRequest, parseBlock } from "./robinhood-launches.js";
+import { nftPageParams, queryNftHoldings } from "./portfolio-nfts.js";
 
 const networks = {
   ethereum: {
@@ -180,6 +181,13 @@ export async function handlePortfolio(request, defaults) {
   const origin = request.headers.get("Origin");
   if (origin && origin !== url.origin) return Response.json({ error: "forbidden_origin" }, { status: 403, headers });
   const params = url.searchParams;
+  if (params.get("scope") === "nfts") {
+    const network = params.get("network");
+    const account = normalizedAccount(network, params.get("account"));
+    const page = nftPageParams(params);
+    if (!account || !page) return Response.json({ error: "invalid_portfolio_query" }, { status: 400, headers });
+    return Response.json(await queryNftHoldings(account, network, page, defaults), { headers });
+  }
   const holdings = params.size === 3 && params.get("scope") === "holdings";
   const read = holdings ? queryHoldings : queryPortfolio;
   const snapshot = params.size === 2 || holdings ? await read(params.get("network"), params.get("account"), defaults) : null;

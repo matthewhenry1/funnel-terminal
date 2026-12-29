@@ -2,9 +2,10 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { createPortal } from "react-dom";
 
-export function ChoiceDialog({ title, triggerLabel, children, disabled, onDismiss }: {
+export function ChoiceDialog({ title, triggerLabel, children, disabled, onDismiss, triggerClassName = "glass-control" }: {
   title: string; triggerLabel: ReactNode; children: (close: () => void) => ReactNode; disabled?: boolean;
   onDismiss?: () => void;
+  triggerClassName?: string;
 }) {
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -35,7 +36,7 @@ export function ChoiceDialog({ title, triggerLabel, children, disabled, onDismis
     setOpen(true);
     const target = window.matchMedia("(pointer: coarse)").matches
       ? modal.querySelector<HTMLElement>("h3")
-      : modal.querySelector<HTMLElement>("[data-choice-focus]");
+      : (modal.querySelector<HTMLElement>("[data-choice-focus]") ?? modal.querySelector<HTMLElement>("h3"));
     target?.focus({ preventScroll: true });
   }
 
@@ -44,7 +45,7 @@ export function ChoiceDialog({ title, triggerLabel, children, disabled, onDismis
   }
 
   return <>
-    <button ref={trigger} className="glass-control" type="button" aria-haspopup="dialog" disabled={disabled}
+    <button ref={trigger} className={triggerClassName} type="button" aria-haspopup="dialog" disabled={disabled}
       onClick={show}>{triggerLabel}</button>
     {createPortal(<dialog ref={dialog} className="choice-dialog" aria-labelledby={titleId} onClose={() => {
       setOpen(false);

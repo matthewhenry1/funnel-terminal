@@ -127,3 +127,86 @@ export async function readCuratedEvmMarket(market, rpc = requests => alphaRpc(re
     price: price === null ? null : { value: price, basis: "pool_state", at: anchor.at }, history,
   };
 }
+
+// Archive reads select blocks near a wall-clock cutoff, then use their actual
+// finalized timestamps and pool state. A block estimate never enters the output.
+export async function backfillPoolPrices(market, snapshot) {
+  const rpc = requests => alphaRpc(requests, fetch, market.endpoint);
+  const { anchor, identity, quoteDecimals, source } = snapshot;
+  const hour = 3_600_000;
+  const targets = [1, 6, 24, 168].map(hours => anchor.at - hours * hour);
+  const spacing = market.chainId === 1 ? 12_000 : 120;
+  const [chain, head] = await rpc([{ method: "eth_chainId", params: [] }, blockRequest(anchor.position)]);
+  if (quantity(chain) !== market.chainId || parseBlock(head).hash !== anchor.hash) return { points: [], volume: null };
+  const position = (at, basis) => Math.max(1, Math.min(anchor.position - 1, anchor.position - Math.round((anchor.at - at) / basis)));
+  const load = async numbers => (await rpc(numbers.map(blockRequest))).map(parseBlock);
+  let blocks = await load(targets.map(at => position(at, spacing)));
+  for (let pass = 0; pass < 2 && blocks.some((block, index) => Math.abs(block.at - targets[index]) > 90_000); pass++) {
+    blocks = await load(blocks.map((block, index) => {
+      const rate = (anchor.at - block.at) / (anchor.position - block.number);
+      return Math.abs(block.at - targets[index]) <= 90_000 || !(rate > 0) ? block.number : position(targets[index], rate);
+    }));
+  }
+  const valid = blocks.filter((block, index) => Math.abs(block.at - targets[index]) <= 3 * 60_000);
+  const isV2 = market.version === 2;
+  const results = await rpc(valid.map(block => ({
+    method: "eth_call", allowFailure: true,
+    params: [{ to: market.pool, data: isV2 ? "0x0902f1ac" : "0x3850c7bd" }, { blockHash: block.hash, requireCanonical: true }],
+  })));
+  const baseFirst = market.token < market.quoteToken;
+  const points = valid.flatMap((block, index) => {
+    try {
+      const [x, y] = words(results[index], isV2 ? 3 : 7);
+      const ratio = Number(x) / 2 ** 96;
+      const value = isV2 ? nativeRatio(baseFirst ? y : x, baseFirst ? x : y, quoteDecimals, identity.decimals) :
+        (baseFirst ? ratio ** 2 : 1 / ratio ** 2) * 10 ** (identity.decimals - quoteDecimals);
+      return value !== null && Number.isFinite(value) && value > 0 ? [{
+        at: block.at, value, position: block.number, hash: block.hash, source, sourceUrl: market.explorer + "/block/" + block.number,
+      }] : [];
+    } catch {
+      return [];
+    }
+  });
+  const cutoff = blocks[2];
+  let volume = null;
+  if (Math.abs(cutoff.at - targets[2]) <= 3 * 60_000) {
+    try {
+      const span = market.chainId === 1 ? 3000 : 360_000;
+      const windows = [];
+      for (let from = cutoff.number + 1; from <= anchor.position; from += span) {
+        if (windows.length >= 6) throw new Error("volume_window_too_large");
+        windows.push([from, Math.min(from + span - 1, anchor.position)]);
+      }
+      const logs = await rpc(windows.map(([from, to]) => ({ method: "eth_getLogs", params: [{
+        address: market.pool, topics: [swapTopics[market.version]], fromBlock: blockTag(from), toBlock: blockTag(to),
+      }] })));
+      const actions = new Set();
+      let raw = 0n;
+      for (const [index, rows] of logs.entries()) {
+        if (!Array.isArray(rows) || rows.length >= 1000) throw new Error("incomplete_volume_logs");
+        const [from, to] = windows[index];
+        for (const log of rows) {
+          const id = log.transactionHash + ":" + log.logIndex;
+          const block = quantity(log.blockNumber);
+          if (log.removed !== false || log.address?.toLowerCase() !== market.pool || log.topics?.[0] !== swapTopics[market.version] ||
+              !hash(log.blockHash) || !hash(log.transactionHash) || !Number.isSafeInteger(quantity(log.logIndex)) ||
+              !Number.isSafeInteger(block) || block < from || block > to || actions.has(id)) throw new Error("invalid_volume_log");
+          actions.add(id);
+          const [x, y, outX, outY] = words(log.data, isV2 ? 4 : 5);
+          const deltaX = isV2 ? x - outX : BigInt.asIntN(256, x);
+          const deltaY = isV2 ? y - outY : BigInt.asIntN(256, y);
+          const [base, quote] = baseFirst ? [deltaX, deltaY] : [deltaY, deltaX];
+          if (!base || !quote || (base < 0n) === (quote < 0n)) continue;
+          raw += quote < 0n ? -quote : quote;
+        }
+      }
+      const [prior, current] = await load([cutoff.number, anchor.position]);
+      if (prior.hash === cutoff.hash && current.hash === anchor.hash) {
+        volume = { raw: raw.toString(), from: cutoff.at, to: anchor.at, source, transactions: actions.size };
+      }
+    } catch {
+      // An incomplete response is never labeled as 24-hour volume.
+    }
+  }
+  return { points, volume };
+}

@@ -213,6 +213,14 @@ export const alphaTape = z.strictObject({
 });
 const curatedMarketId = z.enum(["tendies-robinhood", "pepe-ethereum", "fartcoin-solana", "neet-solana"]);
 const rawAmount = z.string().regex(/^\d+$/);
+const curatedSwap = z.strictObject({ id: z.string(), transaction: z.string(), position: count, at: epoch,
+  direction: z.enum(["buy", "sell"]), sourceUrl: z.url(), baseRaw: rawAmount, quoteRaw: rawAmount, price: z.number().positive() });
+export const poolTapeInput = z.strictObject({ id: curatedMarketId });
+export const poolTapeSchema = z.strictObject({
+  ...poolTapeInput.shape, state: z.enum(["observed", "catching_up", "stale", "unavailable"]), reason: z.string().nullable(),
+  source: z.string().nullable(), checkedAt: epoch.nullable(), fromAt: epoch.nullable(), throughAt: epoch.nullable(),
+  throughPosition: count.nullable(), swaps: z.array(curatedSwap), total: count,
+});
 export const curatedMarketsInput = z.strictObject({ id: curatedMarketId.optional() });
 export const curatedMarketSchema = z.strictObject({
   id: curatedMarketId, symbol: z.string(), chain: z.string(), network: z.string(), venue: z.string(), token: z.string(),
@@ -230,10 +238,16 @@ export const curatedMarketSchema = z.strictObject({
   estimatedFdv: z.strictObject({ value: z.number().positive(), basis: z.literal("total_supply_times_pool_mark"),
     priceAt: epoch, supplyAt: epoch }).nullable(),
   marketCap: z.null(),
+  volume24h: z.strictObject({ raw: rawAmount, from: epoch, to: epoch, source: z.string(), transactions: count }).optional(),
+  priceHistory: z.array(z.strictObject({ at: epoch, value: z.number().positive(), position: count, hash: z.string().nullable(),
+    source: z.string(), sourceUrl: z.url() })).optional(),
+  changes: z.object({
+    day: z.object({ percent: z.number(), from: epoch, to: epoch }).nullable(),
+    week: z.object({ percent: z.number(), from: epoch, to: epoch }).nullable(),
+  }).optional(),
   history: z.strictObject({ basis: z.enum(["finalized_logs", "finalized_signatures"]), reason: z.string().nullable(),
     fromAt: epoch.nullable(), throughAt: epoch.nullable(), scanned: count.nullable(),
-    swaps: z.array(z.strictObject({ id: z.string(), transaction: z.string(), position: count, at: epoch,
-      direction: z.enum(["buy", "sell"]), sourceUrl: z.url(), baseRaw: rawAmount, quoteRaw: rawAmount, price: z.number().positive() })) }).nullable(),
+    swaps: z.array(curatedSwap) }).nullable(),
 });
 export const curatedMarketDirectorySchema = z.strictObject({ schemaVersion: z.literal(1), markets: z.array(curatedMarketSchema) });
 

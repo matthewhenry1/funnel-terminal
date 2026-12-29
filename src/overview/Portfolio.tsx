@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState } from "react";
 import bs58 from "bs58";
 import { AssetMark, assetName } from "./AssetMark.js";
 import { TokenArtwork } from "./TokenArtwork.js";
+import { PortfolioNfts } from "./PortfolioNfts.js";
 import type { queryHoldings } from "../onchain/portfolio.js";
 import { SupportedWalletMarks, useBrowserWallet } from "./WalletPicker.js";
 import type { WalletConnection } from "./WalletPicker.js";
@@ -109,6 +110,8 @@ function BalanceTable({ balances, marks }: { balances: Balance[]; marks: Map<str
 function ConnectedPortfolio({ network, account, wallet, references }: {
   network: Network; account: string; wallet: string; references: PortfolioReference[];
 }) {
+  const [view, setView] = useState<"tokens" | "nfts">("tokens");
+  const [openedNfts, setOpenedNfts] = useState(false);
   const [chainFilter, setChainFilter] = useState("");
   const [showZero, setShowZero] = useState(false);
   const [copyStatus, setCopyStatus] = useState("");
@@ -187,8 +190,13 @@ function ConnectedPortfolio({ network, account, wallet, references }: {
       </div>}
     </header>
     <section className="portfolio-balances" aria-labelledby="portfolio-balance-title">
-      <div className="portfolio-panel-head"><h2 id="portfolio-balance-title">Holdings</h2>
-        <div className="portfolio-controls">
+      <div className="portfolio-panel-head">
+        <h2 id="portfolio-balance-title" className="visually-hidden">Holdings</h2>
+        <div className="chart-ranges" role="group" aria-label="Holding type">
+          <button type="button" aria-pressed={view === "tokens"} onClick={() => setView("tokens")}>Tokens</button>
+          <button type="button" aria-pressed={view === "nfts"} onClick={() => { setOpenedNfts(true); setView("nfts"); }}>NFTs</button>
+        </div>
+        {view === "tokens" && <div className="portfolio-controls">
           {chains.length > 1 && <select className="glass-control" aria-label="Network" value={chainFilter}
             onChange={event => setChainFilter(event.currentTarget.value)}>
             <option value="">All networks</option>
@@ -201,8 +209,9 @@ function ConnectedPortfolio({ network, account, wallet, references }: {
           </details>
           <button className="glass-control portfolio-refresh" type="button" onClick={() => setRefresh(value => value + 1)}
             aria-label="Refresh balances" title="Refresh balances" disabled={loading}>↻</button>
-        </div>
+        </div>}
       </div>
+      {view === "tokens" && <>
       {status && <p className="portfolio-status" role="status">{status}</p>}
       {balances && (balances.length > 0 ? <BalanceTable balances={balances} marks={marks}/> :
         <p className="portfolio-status">No nonzero balances for the selected networks.</p>)}
@@ -215,8 +224,10 @@ function ConnectedPortfolio({ network, account, wallet, references }: {
         <ul>{chains.map(([chain, name]) => <li key={chain}>
           <strong>{name}</strong> · {snapshot.balances.filter(balance => balance.chain === chain).map(balance => balance.symbol).join(", ")}
         </li>)}</ul>
-        <p>NFTs, other tokens and DeFi positions are outside the current balance feed.</p>
+        <p>The token feed covers the assets listed above. NFT coverage is available separately.</p>
       </details>}
+      </>}
+      {openedNfts && <div hidden={view !== "nfts"}><PortfolioNfts account={account} network={network}/></div>}
     </section>
   </>;
 }

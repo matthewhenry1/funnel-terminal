@@ -1,9 +1,11 @@
+import { backfillPoolPrices } from "../onchain/curated-evm-market.js";
 import { tendiesFallbackRpcUrl } from "../market/tendies.js";
 import { alphaRpc, blockRequest, blockTag, decodeLaunch, parseBlock, ponsV3, quantity, robinhoodChain, robinhoodChainId } from "../onchain/robinhood-launches.js";
 import { collectPoolActivity, emptyPoolActivity, nativeEth, summarizePoolActivity } from "../onchain/robinhood-activity.js";
 import { collectTokenMetadata, emptyAlphaToken, launchContext, metadataMaxAge, tokenMarket } from "../onchain/robinhood-research.js";
 import { collectCuratedMarket, curatedMarketDirectory, curatedMarkets, emptyCuratedMarket, marketMaxFinalityLagMs } from "../onchain/curated-markets.js";
 import { alphaCandidateHistoryMs, alphaCandidates, defaultAlphaCandidateLimit } from "../onchain/alpha-candidates.js";
+import { advancePoolTape, emptyPoolTape, poolTapeDisplayLimit } from "../onchain/alpha-pool-tape.js";
 import { emptyAlphaTape, RobinhoodTape } from "../onchain/robinhood-tape.js";
 
 const maxWindow = 2000;
@@ -14,12 +16,19 @@ const backfillLookback = 7 * 86_400_000;
 // the factory's historical implementation boundaries have been verified.
 const verifiedV3Block = 148_499_085;
 const schedule = 55_000;
+const primaryScanCooldown = 2 * 60_000;
+const fallbackScanRpc = requests => alphaRpc(requests, fetch, tendiesFallbackRpcUrl);
 const activitySchedule = 2 * 60_000;
 const activityMaxLag = 30 * 60_000;
 const metadataSchedule = 2 * 60_000;
 const marketSchedule = 5 * 60_000;
 const activeMarketSchedule = 20_000;
+const poolTapeSchedule = 15_000;
+const poolTapeAge = 24 * 60 * 60_000;
+const poolTapeOverdue = 6 * 60_000;
 const retainedMarketSwaps = 180;
+const priceBucket = 15 * 60_000;
+const historyRetention = 8 * 86_400_000;
 const retainedMarketSwapAge = 6 * 60 * 60_000;
 
 function retainMarketSwaps(previous, next) {
@@ -40,6 +49,8 @@ export class AlphaCollector {
     this.sql = this.storage.sql;
     this.recentSwaps = new RobinhoodTape();
     this.pendingMarkets = new Map();
+    this.pendingBackfills = new Map();
+    this.pendingPoolTapes = new Map();
     this.sql.exec(`CREATE TABLE IF NOT EXISTS alpha_checkpoints (block INTEGER PRIMARY KEY, payload TEXT NOT NULL)`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS alpha_status (key TEXT PRIMARY KEY, payload TEXT NOT NULL)`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS alpha_events (
@@ -64,6 +75,18 @@ export class AlphaCollector {
     )`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS alpha_curated_markets (
       id TEXT PRIMARY KEY, checked_at INTEGER NOT NULL, payload TEXT NOT NULL
+    )`);
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS alpha_pool_scan (
+      market_id TEXT PRIMARY KEY, checked_at INTEGER NOT NULL, payload TEXT NOT NULL
+    )`);
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS alpha_pool_swaps (
+      market_id TEXT NOT NULL, swap_id TEXT NOT NULL, observed_at INTEGER NOT NULL, position INTEGER NOT NULL, payload TEXT NOT NULL,
+      PRIMARY KEY (market_id, swap_id)
+    )`);
+    this.sql.exec("CREATE INDEX IF NOT EXISTS alpha_pool_swap_order ON alpha_pool_swaps(market_id, observed_at DESC, position DESC, swap_id DESC)");
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS alpha_pool_prices (
+      id TEXT NOT NULL, bucket INTEGER NOT NULL, observed_at INTEGER NOT NULL, payload TEXT NOT NULL,
+      PRIMARY KEY (id, bucket)
     )`);
   }
 
@@ -105,7 +128,8 @@ export class AlphaCollector {
   queueMarket(market, interval) {
     let pending = this.pendingMarkets.get(market.id);
     if (!pending) {
-      pending = this.collectMarket(market, interval).finally(() => this.pendingMarkets.delete(market.id));
+      pending = this.collectMarket(market, interval).then(() => this.marketBackfill(market))
+        .finally(() => this.pendingMarkets.delete(market.id));
       this.pendingMarkets.set(market.id, pending);
     }
     return pending;
@@ -128,16 +152,88 @@ export class AlphaCollector {
         ? error.message : "market_collection_unavailable";
       next = previous?.anchor ? { ...previous, state: "stale", reason } : emptyCuratedMarket(market, reason);
     }
-    this.sql.exec("INSERT OR REPLACE INTO alpha_curated_markets VALUES (?, ?, ?)", market.id, now, JSON.stringify(next));
+    this.storage.transactionSync(() => {
+      this.sql.exec("INSERT OR REPLACE INTO alpha_curated_markets VALUES (?, ?, ?)", market.id, now, JSON.stringify(next));
+      if (next.state !== "observed" || !next.price || next.price.basis === "last_sampled_swap") return;
+      if (previous?.anchor?.position === next.anchor.position && previous.anchor.hash !== next.anchor.hash) {
+        this.sql.exec("DELETE FROM alpha_pool_prices WHERE id = ? AND observed_at >= ?", market.id, previous.anchor.at);
+      }
+      this.savePoolPrice(market.id, {
+        ...next.price, position: next.anchor.position, hash: next.anchor.hash, source: next.source,
+        sourceUrl: market.explorer + "/block/" + next.anchor.position,
+      });
+      this.sql.exec("DELETE FROM alpha_pool_prices WHERE id = ? AND bucket < ?", market.id, now - historyRetention);
+    });
+  }
+
+  savePoolPrice(id, { at, value, position, hash, source, sourceUrl }) {
+    const bucket = Math.floor(at / priceBucket) * priceBucket;
+    this.sql.exec(`INSERT INTO alpha_pool_prices VALUES (?, ?, ?, ?) ON CONFLICT(id, bucket) DO UPDATE SET
+      observed_at = excluded.observed_at, payload = excluded.payload WHERE excluded.observed_at > alpha_pool_prices.observed_at`,
+      id, bucket, at, JSON.stringify({ at, value, position, hash, source, sourceUrl }));
+  }
+
+  marketBackfill(market) {
+    if (market.kind !== "evm") return;
+    const row = this.rows("SELECT payload FROM alpha_curated_markets WHERE id = ?", market.id)[0];
+    return this.backfillMarket(market, row ? JSON.parse(row.payload) : null);
+  }
+
+  backfillMarket(market, snapshot) {
+    if (market.kind !== "evm" || snapshot?.state !== "observed" || !snapshot.identity || snapshot.quoteDecimals === null) return;
+    let pending = this.pendingBackfills.get(market.id);
+    if (pending) return pending;
+    const key = "pool-backfill:" + market.id;
+    const now = Date.now();
+    const prior = this.rows("SELECT payload FROM alpha_status WHERE key = ?", key)[0];
+    const stored = prior ? JSON.parse(prior.payload) : null;
+    if (stored?.retryAt > now) return;
+    const config = snapshot.source === market.fallback?.source ? { ...market, ...market.fallback } : market;
+    pending = backfillPoolPrices(config, snapshot).then(({ points, volume }) => {
+      this.storage.transactionSync(() => {
+        for (const point of points) this.savePoolPrice(market.id, point);
+        const retryAt = now + (volume ? marketSchedule : 30 * 60_000);
+        this.sql.exec("INSERT OR REPLACE INTO alpha_status VALUES (?, ?)", key,
+          JSON.stringify({ retryAt, volume: volume ?? stored?.volume ?? null }));
+      });
+    }).catch(() => {
+      this.sql.exec("INSERT OR REPLACE INTO alpha_status VALUES (?, ?)", key,
+        JSON.stringify({ retryAt: now + 30 * 60_000, volume: stored?.volume ?? null }));
+    }).finally(() => this.pendingBackfills.delete(market.id));
+    this.pendingBackfills.set(market.id, pending);
+    return pending;
   }
 
   markets({ id } = {}) {
     return curatedMarketDirectory(id, ({ id: marketId }) => {
       const row = this.rows("SELECT payload FROM alpha_curated_markets WHERE id = ?", marketId)[0];
       const market = row ? { quoteAdjustmentRaw: null, ...JSON.parse(row.payload) } : null;
-      return market?.state === "observed" && (Date.now() - market.anchor.at > marketMaxFinalityLagMs ||
-        Date.now() - market.receivedAt > 3 * marketSchedule)
-        ? { ...market, state: "stale", reason: "market_snapshot_overdue" } : market;
+      if (!market?.anchor) return market;
+      if (market.state === "observed" && (Date.now() - market.anchor.at > marketMaxFinalityLagMs ||
+          Date.now() - market.receivedAt > 3 * marketSchedule)) {
+        market.state = "stale";
+        market.reason = "market_snapshot_overdue";
+      }
+      const day = 86_400_000;
+      const from = market.price?.at ?? market.anchor.at;
+      const changes = [day, 7 * day].map(period => {
+        const target = from - period;
+        const prior = this.rows(`SELECT payload FROM alpha_pool_prices WHERE id = ?
+          AND bucket >= ? AND observed_at BETWEEN ? AND ? ORDER BY ABS(observed_at - ?) LIMIT 1`,
+          marketId, target - 25 * 60_000, target - 10 * 60_000, target + 10 * 60_000, target)[0];
+        if (market.state !== "observed" || !prior || !market.price || market.price.basis === "last_sampled_swap") return null;
+        const point = JSON.parse(prior.payload);
+        return { percent: (market.price.value / point.value - 1) * 100, from: point.at, to: market.price.at };
+      });
+      if (changes.some(Boolean)) market.changes = { day: changes[0], week: changes[1] };
+      const volumeRow = this.rows("SELECT payload FROM alpha_status WHERE key = ?", "pool-backfill:" + marketId)[0];
+      const volume = volumeRow ? JSON.parse(volumeRow.payload)?.volume : null;
+      if (volume && from - volume.to < marketMaxFinalityLagMs && market.state === "observed") market.volume24h = volume;
+      if (id) {
+        const marks = this.rows("SELECT payload FROM alpha_pool_prices WHERE id = ? ORDER BY bucket", marketId);
+        if (marks.length) market.priceHistory = marks.map(row => JSON.parse(row.payload));
+      }
+      return market;
     });
   }
 
@@ -167,13 +263,19 @@ export class AlphaCollector {
     const prior = this.status();
     // Retry a checkpoint written by an older collector that never tried the fallback.
     if (prior.retryAt > now && (prior.reason !== "rpc_rate_limited" || prior.fallbackAttempted)) return;
+    let primaryRetryAt = prior.primaryRetryAt ?? 0;
     try {
+      if (primaryRetryAt > now) {
+        await this.scanWithRpc(prior, now, fallbackScanRpc, true);
+        return;
+      }
       try {
         await this.scanWithRpc(prior, now, alphaRpc);
       } catch (error) {
         if (!["rpc_rate_limited", "rpc_unavailable", "rpc_incomplete", "log_window_failed"].includes(error.message) &&
             error.name !== "TimeoutError" && !(error instanceof TypeError)) throw error;
-        await this.scanWithRpc(prior, now, requests => alphaRpc(requests, fetch, tendiesFallbackRpcUrl), true);
+        if (error.message === "rpc_rate_limited") primaryRetryAt = now + primaryScanCooldown;
+        await this.scanWithRpc({ ...prior, primaryRetryAt }, now, fallbackScanRpc, true);
       }
     } catch (error) {
       const allowed = ["wrong_chain", "rpc_head_behind", "log_window_failed", "rpc_rate_limited", "finalized_checkpoint_diverged",
@@ -181,7 +283,7 @@ export class AlphaCollector {
         "bad_log_block", "unverified_receipt", "unverified_launch", "rpc_incomplete", "rpc_unavailable"];
       const reason = allowed.includes(error.message) ? error.message : "rpc_coverage_gap";
       console.warn("Alpha scan incomplete", reason, error.name);
-      this.save({ ...prior, reason, checkedAt: now, fallbackAttempted: true, retryAt: now + (reason === "rpc_rate_limited" ? 300_000 : schedule) });
+      this.save({ ...prior, primaryRetryAt, reason, checkedAt: now, fallbackAttempted: true, retryAt: now + (reason === "rpc_rate_limited" ? 300_000 : schedule) });
     }
   }
 
@@ -203,15 +305,23 @@ export class AlphaCollector {
       }
     }
     if (checkpoint?.number === tip.number) {
-      if (prior.fromBlock > verifiedV3Block && prior.fromAt > now - backfillLookback) {
+      const current = { ...prior, checkedAt: now, lastSuccessAt: now, reason: null, retryAt: now + schedule };
+      if (prior.fromBlock > verifiedV3Block && prior.fromAt > now - backfillLookback &&
+          (prior.backfillRetryAt ?? 0) <= now) {
         const end = prior.fromBlock - 1;
-        const window = await this.loadWindow(Math.max(verifiedV3Block, end - maxWindow + 1), end, undefined, rpc);
-        const [boundary] = await rpc([blockRequest(prior.fromBlock)]);
-        if (parseBlock(boundary).parentHash !== window.end.hash) throw new Error("discontinuous_window");
-        this.commit(window, prior, Date.now(), true);
-      } else {
-        this.save({ ...prior, checkedAt: now, reason: null, retryAt: now + schedule });
+        try {
+          const window = await this.loadWindow(Math.max(verifiedV3Block, end - maxWindow + 1), end, undefined, rpc);
+          const [boundary] = await rpc([blockRequest(prior.fromBlock)]);
+          if (parseBlock(boundary).parentHash !== window.end.hash) throw new Error("discontinuous_window");
+          this.commit(window, current, Date.now(), true);
+          return;
+        } catch {
+          // Older coverage stays unchanged while the confirmed head remains usable.
+          this.save({ ...current, backfillRetryAt: now + primaryScanCooldown });
+          return;
+        }
       }
+      this.save(current);
       return;
     }
     const from = checkpoint ? checkpoint.number + 1 : Math.max(verifiedV3Block, tip.number - maxWindow + 1);
@@ -290,7 +400,8 @@ export class AlphaCollector {
       }
       this.save({ fromBlock: backfill ? first.number : prior.fromBlock ?? first.number,
         fromAt: backfill ? first.at : prior.fromAt ?? first.at, head: backfill ? prior.head : end,
-        lastSuccessAt: now, checkedAt: now, retryAt: now + schedule, reason: null, floor });
+        lastSuccessAt: now, checkedAt: now, retryAt: now + schedule, reason: null, floor,
+        primaryRetryAt: prior.primaryRetryAt ?? 0, backfillRetryAt: backfill ? 0 : prior.backfillRetryAt ?? 0 });
     });
   }
 
@@ -350,6 +461,22 @@ export class AlphaCollector {
       ...(metadata.profile?.imageUrl && { imageUrl: metadata.profile.imageUrl }) } : null;
   }
 
+  activityReplay() {
+    const row = this.rows("SELECT payload FROM alpha_activity_windows ORDER BY observed_at DESC LIMIT 1")[0];
+    const snapshot = row && JSON.parse(row.payload);
+    if (!snapshot?.complete || snapshot.status !== "observed") return undefined;
+    const checkpoint = this.rows("SELECT payload FROM alpha_checkpoints WHERE block = ?", snapshot.throughBlock)[0];
+    if (!checkpoint) return undefined;
+    const head = JSON.parse(checkpoint.payload);
+    const poolIds = new Set(snapshot.rows.map(row => row.poolId));
+    if (!poolIds.size) return undefined;
+    const placeholders = [...poolIds].map(() => "?").join(", ");
+    const logs = this.rows(`SELECT payload FROM alpha_activity_evidence
+      WHERE json_extract(payload, '$.raw.log.topics[1]') IN (${placeholders}) AND block BETWEEN ? AND ?
+      ORDER BY block, evidence_id`, ...poolIds, snapshot.fromBlock, head.number).map(record => JSON.parse(record.payload));
+    return { fromBlock: snapshot.fromBlock, head, poolIds, logs, source: snapshot.rpcSource };
+  }
+
   async collectActivity() {
     const now = Date.now();
     const launchStatus = this.status();
@@ -369,7 +496,9 @@ export class AlphaCollector {
     if (!covered.length) return;
     const through = launchStatus.head;
     try {
-      const scan = await collectPoolActivity(through, covered, now);
+      const scan = await collectPoolActivity(through, covered, now, {
+        useFallback: (launchStatus.primaryRetryAt ?? 0) > now, replay: this.activityReplay(),
+      });
       const payload = summarizePoolActivity(through, covered, scan);
       this.storage.transactionSync(() => {
         this.sql.exec("INSERT OR REPLACE INTO alpha_activity_windows VALUES (?, ?, ?)", now, through.number, JSON.stringify(payload));
@@ -526,6 +655,91 @@ export class AlphaCollector {
     return response;
   }
 
+  poolTape({ id }) {
+    const row = this.rows("SELECT checked_at, payload FROM alpha_pool_scan WHERE market_id = ?", id)[0];
+    if (!row) return emptyPoolTape(id);
+    const snapshot = JSON.parse(row.payload);
+    const overdue = snapshot.state === "observed" && (Date.now() - row.checked_at > poolTapeOverdue ||
+      Date.now() - snapshot.throughAt > marketMaxFinalityLagMs);
+    const through = snapshot.throughPosition ?? -1;
+    const swaps = this.rows(`SELECT payload FROM alpha_pool_swaps WHERE market_id = ? AND position <= ?
+      ORDER BY observed_at DESC, position DESC, swap_id DESC LIMIT ?`, id, through, poolTapeDisplayLimit).map(entry => JSON.parse(entry.payload));
+    const total = this.rows("SELECT COUNT(*) AS total FROM alpha_pool_swaps WHERE market_id = ? AND position <= ?", id, through)[0].total;
+    return { id, state: overdue ? "stale" : snapshot.state, reason: overdue ? "tape_overdue" : snapshot.reason,
+      source: snapshot.source ?? null, checkedAt: row.checked_at, fromAt: snapshot.fromAt ?? null,
+      throughAt: snapshot.throughAt ?? null, throughPosition: snapshot.throughPosition ?? null, swaps, total };
+  }
+
+  schedulePoolTape() {
+    const now = Date.now();
+    const lastChecks = new Map(this.rows("SELECT market_id, checked_at, payload FROM alpha_pool_scan")
+      .map(row => [row.market_id, { checkedAt: row.checked_at, reason: JSON.parse(row.payload).reason }]));
+    const eligible = curatedMarkets.flatMap(market => {
+      if (this.pendingPoolTapes.has(market.id)) return [];
+      const last = lastChecks.get(market.id);
+      const checkedAt = last?.checkedAt ?? 0;
+      const interval = last?.reason === "rpc_rate_limited" ? marketSchedule : poolTapeSchedule;
+      return now - checkedAt >= interval ? [{ market, checkedAt }] : [];
+    });
+    const next = eligible.sort((a, b) => a.checkedAt - b.checkedAt)[0];
+    return next ? this.queuePoolTape(next.market) : null;
+  }
+
+  queuePoolTape(market) {
+    let pending = this.pendingPoolTapes.get(market.id);
+    if (!pending) {
+      pending = this.collectPoolTape(market).finally(() => this.pendingPoolTapes.delete(market.id));
+      this.pendingPoolTapes.set(market.id, pending);
+    }
+    return pending;
+  }
+
+  async collectPoolTape(market) {
+    const now = Date.now();
+    const row = this.rows("SELECT checked_at, payload FROM alpha_pool_scan WHERE market_id = ?", market.id)[0];
+    const previous = row ? JSON.parse(row.payload) : null;
+    const interval = previous?.reason === "rpc_rate_limited" ? marketSchedule : poolTapeSchedule;
+    if (row && now - row.checked_at < interval) return;
+    const verified = this.markets({ id: market.id }).markets[0];
+    if (!verified?.identity || verified.quoteDecimals === null || verified.pool !== market.pool ||
+        verified.token !== market.token || verified.quoteToken !== market.quoteToken) {
+      await this.queueMarket(market, activeMarketSchedule);
+      this.sql.exec("INSERT OR REPLACE INTO alpha_pool_scan VALUES (?, ?, ?)", market.id, now,
+        JSON.stringify({ ...previous, state: previous?.throughAt ? "stale" : "unavailable", reason: "waiting_for_pool_identity" }));
+      return;
+    }
+    let advance;
+    try {
+      advance = await advancePoolTape(market, previous, { base: verified.identity.decimals, quote: verified.quoteDecimals });
+    } catch (error) {
+      const reason = /^(tape_[a-z_]+|rpc_rate_limited|rpc_unavailable|rpc_head_behind|log_window_failed)$/.test(error.message) ?
+        error.message : "pool_tape_unavailable";
+      advance = { ...previous, state: previous?.throughAt ? "stale" : "unavailable", reason, swaps: [] };
+    }
+    this.storage.transactionSync(() => {
+      if (advance.reset) {
+        this.sql.exec("DELETE FROM alpha_pool_swaps WHERE market_id = ?", market.id);
+        this.sql.exec("INSERT OR REPLACE INTO alpha_pool_scan VALUES (?, ?, ?)", market.id, now,
+          JSON.stringify({ state: "unavailable", reason: "tape_reorganized", source: advance.source }));
+        return;
+      }
+      const { swaps, ...coverage } = advance;
+      const fromAt = coverage.fromAt;
+      const throughAt = coverage.throughAt;
+      if (throughAt !== undefined && fromAt !== undefined) {
+        coverage.fromAt = Math.max(fromAt, throughAt - poolTapeAge);
+      }
+      for (const swap of swaps) {
+        this.sql.exec("INSERT OR IGNORE INTO alpha_pool_swaps VALUES (?, ?, ?, ?, ?)",
+          market.id, swap.id, swap.at, swap.position, JSON.stringify(swap));
+      }
+      if (coverage.fromAt != null) {
+        this.sql.exec("DELETE FROM alpha_pool_swaps WHERE market_id = ? AND observed_at < ?", market.id, coverage.fromAt);
+      }
+      this.sql.exec("INSERT OR REPLACE INTO alpha_pool_scan VALUES (?, ?, ?)", market.id, now, JSON.stringify(coverage));
+    });
+  }
+
   async fetch(request) {
     const { pathname } = new URL(request.url);
     if (pathname === "/collect" && request.method === "POST") {
@@ -543,6 +757,18 @@ export class AlphaCollector {
       if (!market) return new Response(null, { status: 404 });
       const retained = this.markets({ id });
       this.state.waitUntil(this.queueMarket(market, activeMarketSchedule));
+      return Response.json(retained);
+    }
+    if (pathname === "/collect-pool-tape" && request.method === "POST") {
+      await this.schedulePoolTape();
+      return Response.json({ ok: true });
+    }
+    if (pathname === "/pool-tape" || pathname === "/pool-tape-live") {
+      const { id } = await request.json();
+      const market = curatedMarkets.find(entry => entry.id === id);
+      if (!market) return new Response(null, { status: 404 });
+      const retained = this.poolTape({ id });
+      if (pathname === "/pool-tape-live") this.state.waitUntil(this.queuePoolTape(market));
       return Response.json(retained);
     }
     if (pathname === "/launches") return Response.json(this.launches(await request.json()));

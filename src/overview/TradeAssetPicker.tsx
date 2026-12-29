@@ -1,38 +1,26 @@
-import { useEffect, useState } from "react";
-import bs58 from "bs58";
+import { useEffect, useRef, useState } from "react";
 import { accountNetworks } from "../onchain/account-networks.js";
-import { ethereumMainnetId, ethereumSepoliaId, solanaMainnetId } from "../onchain/network-ids.js";
+import { ethereumSepoliaId, solanaMainnetId } from "../onchain/network-ids.js";
 import { assetName } from "./AssetMark.js";
 import { TokenArtwork } from "./TokenArtwork.js";
 import { ChoiceDialog } from "./ChoiceDialog.js";
-import { tendies } from "../market/instruments.js";
-import { SearchIcon } from "./TickerSearch.js";
+import { SearchClear, SearchIcon } from "./TickerSearch.js";
+import { assetQueryRank, assetTarget, matchingPools, searchNetworkName as swapNetworkName, type ResolvedAsset } from "./asset-search.js";
 
 export type SwapAsset = { symbol: string; decimals: number; address?: string | null; name?: string };
 export type SwapRoute = {
   id: string; chain: string; input: SwapAsset; output: SwapAsset; venue?: string; maxAmountIn?: string; testnet?: boolean;
 };
 
-export function swapNetworkName(chain: string | undefined) {
-  if (chain === ethereumMainnetId) return "Ethereum";
-  if (chain === ethereumSepoliaId) return "Sepolia testnet";
-  return chain === solanaMainnetId ? "Solana" : "Unavailable";
-}
+export { searchNetworkName as swapNetworkName } from "./asset-search.js";
 
-type ResolvedToken = {
-  chain: string; address: string; name: string | null; symbol: string | null; network: string; source: string; sourceUrl: string;
-};
-type Lookup = { key: string; tokens: ResolvedToken[]; incomplete: boolean };
-
-function addressKind(query: string) {
-  if (/^0x[0-9a-f]{40}$/i.test(query)) return "evm";
-  if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(query)) return null;
-  return bs58.decode(query).length === 32 ? "solana" : null;
-}
+type Lookup = { key: string; tokens: ResolvedAsset[]; incomplete: boolean };
 
 export function TradeAssetPicker({ side, selected, routes, disabled, onSelect }: {
   side: "input" | "output"; selected: SwapRoute; routes: SwapRoute[]; disabled: boolean; onSelect: (id: string) => void;
 }) {
+  const input = useRef<HTMLInputElement>(null);
+  const results = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
   const [network, setNetwork] = useState("");
   const [lookup, setLookup] = useState<Lookup | null>(null);
@@ -41,25 +29,31 @@ export function TradeAssetPicker({ side, selected, routes, disabled, onSelect }:
   const otherSide = isSell ? "output" : "input";
   const networks = [...Object.entries(accountNetworks).map(([chain, config]) => ({ chain, name: config.name })),
     { chain: solanaMainnetId, name: "Solana" }];
-  const search = query.trim().toLowerCase();
-
-  function matches(route: SwapRoute) {
-    if (network && route.chain !== network) return false;
+  const search = query.trim().replace(/^\$/, "").toLowerCase();
+  const target = assetTarget(query);
+  const knownPools = matchingPools(query, target).filter(pool => (!network || pool.chain === network) &&
+    (target || search === pool.symbol.toLowerCase()));
+  const paired = knownPools.find(pool => target?.pairLink && pool.pool === target.address);
+  const address = paired?.token ?? target?.address;
+  const selectedChain = target?.chain ?? paired?.chain;
+  const visible = routes.flatMap(route => {
+    if ((network && route.chain !== network) || (selectedChain && route.chain !== selectedChain)) return [];
     const token = route[side];
-    const label = [token.symbol, token.name ?? assetName(token.symbol), swapNetworkName(route.chain), route.venue,
-      route.testnet ? "testnet" : ""].join(" ").toLowerCase();
-    const address = token.address;
-    return label.includes(search) || Boolean(address &&
-      (address.startsWith("0x") ? address.toLowerCase().includes(search) : address.includes(query.trim())));
-  }
-
-  const visible = routes.filter(matches);
+    if (target) {
+      const routeAddress = token.address?.startsWith("0x") ? token.address.toLowerCase() : token.address;
+      return address === routeAddress ? [{ route, rank: 0 }] : [];
+    }
+    const rank = assetQueryRank(search, token.symbol, token.name ?? assetName(token.symbol));
+    const context = [swapNetworkName(route.chain), route.venue, route.testnet ? "testnet" : ""].join(" ").toLowerCase();
+    return Number.isFinite(rank) ? [{ route, rank }] : context.includes(search) ? [{ route, rank: 5 }] : [];
+  }).sort((a, b) => a.rank - b.rank).map(item => item.route);
   const mainnet = visible.filter(route => !route.testnet);
   const testnet = visible.filter(route => route.testnet);
-  const kind = addressKind(query.trim());
-  const compatible = !network || (kind === "solana" ? network === solanaMainnetId : Object.hasOwn(accountNetworks, network));
-  const lookupKey = kind && compatible && !visible.length ? new URLSearchParams({
-    address: query.trim(), ...(network ? { chain: network } : {}),
+  const compatible = !network || (selectedChain ? network === selectedChain :
+    target?.kind === "solana" ? network === solanaMainnetId : Object.hasOwn(accountNetworks, network));
+  const lookupChain = network || selectedChain;
+  const lookupKey = target && compatible && !visible.length && !knownPools.length && !target.pairLink ? new URLSearchParams({
+    address: target.address, ...(lookupChain && { chain: lookupChain }),
   }).toString() : null;
 
   useEffect(() => {
@@ -80,6 +74,22 @@ export function TradeAssetPicker({ side, selected, routes, disabled, onSelect }:
 
   const result = lookupKey && lookup?.key === lookupKey ? lookup : null;
   const pending = Boolean(lookupKey && !result);
+  const onchainMatches: ResolvedAsset[] = knownPools.filter(pool => !visible.some(route =>
+    route.chain === pool.chain && route[side].address === pool.token)).map(pool => ({
+    chain: pool.chain, address: pool.token, name: pool.symbol, symbol: pool.symbol, network: pool.network, source: pool.source,
+    sourceUrl: pool.explorer + (pool.kind === "evm" ? "/token/" : "/address/") + pool.token,
+  }));
+  const tokenMatches = [...onchainMatches, ...(result?.tokens ?? [])];
+
+  function focusResult(offset: number) {
+    const options = [...(results.current?.querySelectorAll<HTMLButtonElement>("button[data-route-choice]") ?? [])];
+    if (!options.length) return;
+    const index = options.indexOf(document.activeElement as HTMLButtonElement);
+    if (index === -1) options[offset < 0 ? options.length - 1 : 0].focus();
+    else if ((index === 0 && offset < 0) || (index === options.length - 1 && offset > 0)) input.current?.focus();
+    else options[index + offset].focus();
+  }
+
   return <ChoiceDialog title={isSell ? "Select a token to sell" : "Select a token to buy"} disabled={disabled}
     triggerLabel={<span className="trade-asset"><TokenArtwork chain={selected.chain} address={selected[side].address} symbol={selected[side].symbol}/>{selected.testnet ? "Test " : ""}{selected[side].symbol}
       <span aria-hidden="true">▾</span></span>}
@@ -90,26 +100,41 @@ export function TradeAssetPicker({ side, selected, routes, disabled, onSelect }:
         close();
       }
       return <>
-        <div className="choice-search">
-          <SearchIcon/>
-          <input type="search" data-choice-focus aria-label="Search tokens" placeholder="Name, symbol or address" value={query}
-            autoComplete="off" spellCheck={false} onChange={event => setQuery(event.currentTarget.value)}
-            onKeyDown={event => {
-              if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
-              event.preventDefault();
-              if (visible.length === 1) choose(visible[0]);
-            }}/>
-          <select className="glass-control" aria-label="Filter by network" value={network} onChange={event => setNetwork(event.currentTarget.value)}>
+        <div className="choice-toolbar">
+          <div className="choice-search">
+            <SearchIcon/>
+            <input ref={input} type="search" data-choice-focus data-address={Boolean(target)} aria-label="Search tokens"
+              placeholder="Name, symbol, or address" value={query} autoComplete="off" spellCheck={false}
+              onChange={event => setQuery(event.currentTarget.value)}
+              onKeyDown={event => {
+                if (event.nativeEvent.isComposing) return;
+                if ((event.key === "ArrowDown" || event.key === "ArrowUp") && visible.length) {
+                  event.preventDefault();
+                  focusResult(event.key === "ArrowDown" ? 1 : -1);
+                } else if (event.key === "Enter" && visible.length === 1) {
+                  event.preventDefault();
+                  choose(visible[0]);
+                }
+              }}/>
+            {query && <SearchClear onClear={() => { setQuery(""); input.current?.focus(); }}/>}
+          </div>
+          <select className="choice-network" aria-label="Filter by network" value={network} onChange={event => setNetwork(event.currentTarget.value)}>
             <option value="">All networks</option>
             {networks.map(({ chain, name }) => <option key={chain} value={chain}>{name}</option>)}
             {routes.some(route => route.testnet) && <option value={ethereumSepoliaId}>Sepolia testnet</option>}
           </select>
         </div>
-        <div className="choice-scroll">
+        <div ref={results} className="choice-scroll" onKeyDown={event => {
+          if ((event.key === "ArrowDown" || event.key === "ArrowUp") && event.target instanceof HTMLButtonElement &&
+              event.target.hasAttribute("data-route-choice")) {
+            event.preventDefault();
+            focusResult(event.key === "ArrowDown" ? 1 : -1);
+          }
+        }}>
           {mainnet.length > 0 && <ul className="choice-list" aria-label="Mainnet tokens">{mainnet.map(route => {
             const token = route[side];
             const active = route.id === selected.id;
-            return <li key={route.id}><button type="button" aria-pressed={active} onClick={() => choose(route)}>
+            return <li key={route.id}><button type="button" data-route-choice aria-pressed={active} onClick={() => choose(route)}>
               <span className="choice-mark"><TokenArtwork chain={route.chain} address={token.address} symbol={token.symbol}/></span>
               <span className="choice-identity"><strong>{token.name ?? assetName(token.symbol)}</strong>
                 <small>{token.symbol} · {swapNetworkName(route.chain)}</small></span>
@@ -118,29 +143,33 @@ export function TradeAssetPicker({ side, selected, routes, disabled, onSelect }:
             </button></li>;
           })}</ul>}
           {testnet.length > 0 && <ul className="choice-list choice-tests" aria-label="Test routes">{testnet.map(route =>
-            <li key={route.id}><button type="button" aria-pressed={route.id === selected.id} onClick={() => choose(route)}>
+            <li key={route.id}><button type="button" data-route-choice aria-pressed={route.id === selected.id} onClick={() => choose(route)}>
               <span className="choice-mark"><TokenArtwork chain={route.chain} address={route[side].address} symbol={route[side].symbol}/></span>
               <span className="choice-identity"><strong>{swapNetworkName(route.chain)}</strong>
                 <small>Test {route.input.symbol} → Test {route.output.symbol}</small></span>
               {route.id === selected.id && <span className="choice-check" aria-hidden="true">✓</span>}
             </button></li>)}</ul>}
-          {result && result.tokens.length > 0 && <ul className="choice-list" aria-label="Onchain matches">
-            {result.tokens.map(token => <li key={token.chain + token.address} className="choice-token-result">
-              <span className="choice-mark"><TokenArtwork chain={token.chain} address={token.address} symbol={token.symbol ?? "?"}/></span>
-              <span className="choice-identity"><strong title={token.name ?? undefined}>{token.symbol ?? token.name ?? "Token mint"}</strong>
-                <small>{token.network} ·{" "}
-                  <a href={token.sourceUrl} target="_blank" rel="noreferrer" title={token.address}>
-                    {token.address.slice(0, 6)}…{token.address.slice(-4)} ↗
-                  </a></small></span>
-              <span className="choice-pair">{token.chain === "eip155:4663" ? "Trading unavailable on Robinhood Chain" : "No supported swap route"}
-                {token.chain === "eip155:4663" && token.address.toLowerCase() === tendies.contract.toLowerCase() &&
-                  <a className="choice-market-link" href="/markets/TENDIES">View market ↗</a>}</span>
-            </li>)}
+          {tokenMatches.length > 0 && <ul className="choice-list" aria-label="Onchain matches">
+            {tokenMatches.map(token => {
+              const coveredPool = knownPools.find(pool => pool.chain === token.chain && pool.token === token.address);
+              return <li key={token.chain + token.address} className="choice-token-result">
+                <span className="choice-mark"><TokenArtwork chain={token.chain} address={token.address} symbol={token.symbol ?? "?"}/></span>
+                <span className="choice-identity"><strong title={token.name ?? undefined}>{token.symbol ?? token.name ?? "Token mint"}</strong>
+                  <small className="choice-token-meta"><span>{token.network}</span>
+                    <a href={token.sourceUrl} target="_blank" rel="noreferrer" title={token.address}>
+                      {token.address.slice(0, 6)}…{token.address.slice(-4)} ↗
+                    </a></small></span>
+                <span className="choice-pair">No Terminal swap
+                  {coveredPool && <a className="choice-market-link" href={"/alpha?pool=" + coveredPool.id}>View pool ↗</a>}
+                </span>
+              </li>;
+            })}
           </ul>}
-          {!visible.length && (!result?.tokens.length || result.incomplete) && <p className="choice-empty" role="status">
+          {!visible.length && (!tokenMatches.length || result?.incomplete) && <p className="choice-empty" role="status">
             {pending ? "Looking up token…" : result?.incomplete ? "Some networks couldn’t be checked." :
-              kind && !compatible ? "Select a network that matches the address." :
-              kind ? "No token found on the checked networks." : "No matching swap tokens. Paste a contract or mint address to look it up."}
+              target && !compatible ? "Select a network that matches the address." :
+              target?.pairLink ? "No matching pool in Terminal." :
+              target ? "No token found on the checked networks." : "No matching swaps. Try a symbol, contract, or token link."}
           </p>}
           {result?.incomplete && <button className="glass-control choice-retry" type="button" onClick={() => {
             setLookup(null);

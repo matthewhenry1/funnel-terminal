@@ -498,7 +498,7 @@ function Chart({ quote, external, perpetual, liveDepth, alpaca, onUnavailable, s
   const unavailable = history === "error" || current?.emptyReason === "feed";
   const latestCandleClose = current?.candles?.at(-1)?.closeAt;
   const statusMessage = [
-    seriesLabel, providerLabel(current?.source) ?? (perpetual ? "Hyperliquid · trade[XYZ]" : null),
+    seriesLabel, providerLabel(current?.source) ?? (perpetual ? "Hyperliquid" : null),
     perpetual ? "Perpetual" : isTendies ? "TENDIES / WETH" : archiveLoaded ? "Daily USD reference prices" :
       daily ? "Daily observations" : null,
     current?.interval,
@@ -937,7 +937,7 @@ function App() {
   const venuePerpetual = activePerpetuals.includes(quote.id) ? perpetualMarket(quote.id) : undefined;
   const hasAlpacaHistory = alpacaHistoryIds.includes(quote.id) || isAlpacaHistory(quote.source);
   const fallbackToAlpaca = Boolean(venuePerpetual) && !marketMode && hasAlpacaHistory && failedPerpetual === quote.id;
-  const showPerp = Boolean(venuePerpetual) && marketMode !== "listed" && !fallbackToAlpaca;
+  const showPerp = Boolean(venuePerpetual) && (marketMode === "perpetual" || (quote.id !== "BTC" && !marketMode && !fallbackToAlpaca));
   const macroGroup = treasuryIds.includes(instrument) ? "treasury" :
     instrument === "WTI" || instrument === "BRENT" ? "oil" : null;
   const benchmark = benchmarks[quote.id];
@@ -965,9 +965,9 @@ function App() {
     </>,
   };
   const sourceSelector = venuePerpetual && <div className="chart-ranges market-options" role="group" aria-label="Chart source">
-    <button type="button" aria-pressed={showPerp} onClick={() => navigate({ ...route, marketMode: "perpetual" })}>Hyperliquid</button>
+    <button type="button" aria-pressed={showPerp} onClick={() => navigate({ ...route, marketMode: "perpetual" })}>{quote.id === "BTC" ? "Hyperliquid perp" : "Hyperliquid"}</button>
     <button type="button" aria-pressed={!showPerp} onClick={() => navigate({ ...route, marketMode: "listed" })}>
-      {hasAlpacaHistory ? "Alpaca SIP" : "Listed history"}</button>
+      {quote.id === "BTC" ? "Spot" : hasAlpacaHistory ? "Alpaca SIP" : "Listed history"}</button>
   </div>;
   const chartContext = <>
     {macroGroup && <MacroSeries group={macroGroup} quotes={quotes} selected={instrument} onSelect={setInstrument}/>}
@@ -1111,6 +1111,13 @@ function App() {
     requestAnimationFrame(() => document.getElementById("open-search")?.focus({ preventScroll: true }));
   }
 
+  function openSearchDestination(path: string) {
+    closeSearch();
+    if (path === location.pathname + location.search) return;
+    history.pushState(route, "", path);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }
+
   const tracked = quotes.filter(item => item.group !== "macro");
   const usdReferences = quotes.flatMap(({ id, unit, value, observation, state }) =>
     (id === "ETH" || id === "SOL") && unit === "USD" && state === "available" && value !== null && value > 0 &&
@@ -1135,8 +1142,8 @@ function App() {
         </nav>
       </div>
       <button type="button" className="search-trigger" id="open-search" aria-haspopup="dialog"
-        aria-keyshortcuts="Meta+K Control+K" aria-label="Find a ticker" onClick={() => setSearchOpen(true)}>
-        <SearchIcon/><span>Find a ticker</span><kbd>{shortcut}K</kbd>
+        aria-keyshortcuts="Meta+K Control+K" aria-label="Search Terminal" onClick={() => setSearchOpen(true)}>
+        <SearchIcon/><span>Search Terminal</span><kbd>{shortcut}K</kbd>
       </button>
       <div className="bar-actions">
         <ReferenceMoves quotes={tracked} onSelect={focusInstrument}/>
@@ -1145,10 +1152,10 @@ function App() {
       </div>
     </div></header>
     {searchOpen && <TickerSearch instruments={quotes.filter(item => item.state !== "unconnected" || item.disclosure || benchmarks[item.id] || externalSymbols[item.id])}
-      onClose={closeSearch} onSelect={id => { setSearchOpen(false); focusInstrument(id); }}/> }
+      onClose={closeSearch} onNavigate={openSearchDestination} onSelect={id => { setSearchOpen(false); focusInstrument(id); }}/> }
     {openedAlpha && <div style={{ display: "contents" }} hidden={view !== "alpha"}>
       <Suspense fallback={<main className="workspace"><p role="status">Loading Alpha…</p></main>}>
-        <AlphaResearch active={view === "alpha"} tokenId={alphaToken} references={usdReferences} onSelectToken={id => navigate({ ...route, view: "alpha", alphaToken: id })}/>
+        <AlphaResearch active={view === "alpha"} dark={dark} tokenId={alphaToken} references={usdReferences} onSelectToken={id => navigate({ ...route, view: "alpha", alphaToken: id })}/>
       </Suspense>
     </div>}
     {openedTrade && <div style={{ display: "contents" }} hidden={view !== "trade"}>

@@ -56,6 +56,8 @@ Use `get_alpha_tape` with the same token ID for recent receipt-backed swaps from
 
 Call `get_alpha_markets` or `GET /api/alpha/markets` for the same retained snapshots of selected pools. Pass `id` as `pepe-ethereum`, `fartcoin-solana`, `neet-solana` or `tendies-robinhood` to select a single pool. Snapshots include finalized block or slot, contract or mint identity, a native-quote price, explicit history sample bounds and RPC source. A chain-stored URI is inert text. Sampled receipts are distinct from the Pons launch replay and carry no launch replay cursor. [Covered pool evidence](ALPHA.md#coverage-and-evidence)
 
+Call `get_alpha_pool_tape` or `GET /api/alpha/pool-tape?id=<id>` for the same retained finalized transaction coverage. The result includes the actual indexed interval, through block or slot, source, check time, state, total retained rows and up to 50 latest trades. A quiet verified interval has zero trades. The browser uses `/api/alpha/pool-tape-live` to queue a shared advance when viewing a pair. MCP reads retained evidence without polling providers.
+
 ## Authenticated paper execution
 
 Connect authorized paper clients to `/mcp/execution`. The [Trade contract](TRADE-PLAN.md#quote-and-paper-execution) defines its operations and the [setup guide](PERSONAL-SETUP.md#operator-paper-execution) defines operator credentials. The execution server serves simulations.

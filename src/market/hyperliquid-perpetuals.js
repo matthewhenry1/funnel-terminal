@@ -93,7 +93,7 @@ export async function queryPerpetual(ticker, range, now = Date.now()) {
   if (!quote && !book && !candles.length) throw new Error("Hyperliquid perpetual unavailable");
   const missingBars = expectedBars - candles.length;
   return {
-    id: ticker, market: market.coin, source: perpetualSource, kind: "perpetual", unit: "USD", settlementAsset: market.settlementAsset,
+    id: ticker, market: market.coin, source: market.dex ? perpetualSource : "Hyperliquid · BTC perpetual", kind: "perpetual", unit: "USD", settlementAsset: market.settlementAsset,
     range, interval, state: quote && book && missingBars === 0 ? "available" : "partial", quote, book, candles,
     coverage: { requestedFrom: start, requestedTo: end, expectedBars, missingBars },
   };

@@ -7,7 +7,7 @@ Terminal helps a reader or agent answer what just moved, what was reported, how 
 | Area | Purpose | Next proof |
 | --- | --- | --- |
 | Markets and Wire | A fast cross-market overview, instrument charts and attributable reporting | Recover one NVDA or AAPL filing after a disconnect and reconstruct the evidence known at receipt. Compute the later equity move relative to SPY separately. |
-| Alpha | A short list of tokens with a specific reason to investigate now. Start with Robinhood Chain and open the research dossier from the signal. | Verify the selected pool’s updating swap tape against public block data. Measure candidate quality, browser and MCP parity, usable coverage and zero-cost collection. |
+| Alpha | A pool watchlist for active research and a separate feed for verified Robinhood Chain signals. | Verify complete pool tape intervals, historical coverage, candidate quality, browser and MCP parity, and zero-cost collection. |
 | Trade | One protocol-facing quote and execution interface for browser users and agents | Run an independent Durable Object through a retained NVDA trigger, two paper fills and a restart. Read identical receipt IDs and balances through the browser and authenticated MCP. |
 | Portfolio | Finalized balances for the connected wallet across supported networks and assets | Verify account isolation, wallet changes, and partial reads against public RPC. |
 
@@ -15,7 +15,7 @@ Trade opens one externally signed swap ticket. The browser routes include ETH to
 
 The [U.S. equities milestone](US-EQUITIES-MILESTONE.md) is open. The first release requires one venue-authorized buy and sell of a tokenized U.S. equity on Solana for an eligible U.S. investor, with the same wallet eligibility check in the browser and MCP.
 
-Portfolio shows finalized balances for a configured asset list across Ethereum, Optimism, Base and Robinhood Chain for a connected EVM address. Solana shows SOL and canonical USDC. The next slice adds indexed token and NFT holdings with coverage, spam handling and sourced valuations. See the [interface plan](INTERFACE-PLAN.md#portfolio-coverage).
+Portfolio shows finalized balances for a configured asset list across Ethereum, Optimism, Base and Robinhood Chain for a connected EVM address. Solana shows SOL and canonical USDC. The NFT view discovers Ethereum ERC-721 and ERC-1155 holdings and checks ownership at a finalized block. Broader indexed token coverage and sourced NFT valuations remain open. See the [interface plan](INTERFACE-PLAN.md#portfolio-coverage).
 
 ## Shared contract
 

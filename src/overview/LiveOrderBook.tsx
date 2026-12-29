@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ActivityPanel, OrderBook, type BookLevel } from "./ActivityPanel.js";
+import { applyBookDiff, unpackBookDiff } from "../market/hyperliquid-book.js";
 import { normalizeBook } from "../market/hyperliquid-perpetuals.js";
 
 type Snapshot = { bid: number; ask: number; observedAt: number; bids?: BookLevel[]; asks?: BookLevel[] };
@@ -19,6 +20,13 @@ export function LiveOrderBook({ market, retained, active }: { market: string; re
     let connectedAt = 0;
     let lastMessageAt = 0;
     let lastPingAt = 0;
+    let incremental = false;
+    if (market === "BTC") {
+      try {
+        new DecompressionStream("deflate-raw");
+        incremental = true;
+      } catch { /* Older browsers can use full snapshots. */ }
+    }
 
     function open() {
       if (document.hidden) return;
@@ -28,26 +36,52 @@ export function LiveOrderBook({ market, retained, active }: { market: string; re
       lastMessageAt = connectedAt;
       lastPingAt = connectedAt;
       socket = client;
+      const subscription = incremental ? { type: "l2", c: market } : { type: "l2Book", coin: market };
+      let book: Snapshot | null = null;
+      let frames = Promise.resolve();
       client.addEventListener("open", () => {
         if (socket !== client) return;
-        client.send(JSON.stringify({ method: "subscribe", subscription: { type: "l2Book", coin: market } }));
+        client.send(JSON.stringify({ method: "subscribe", subscription }));
       });
       client.addEventListener("message", event => {
         if (socket !== client || typeof event.data !== "string") return;
-        try {
-          const message = JSON.parse(event.data);
-          lastMessageAt = Date.now();
-          if (message.channel !== "l2Book") return;
-          const snapshot = normalizeBook(message.data, market, lastMessageAt, 2000);
-          if (!snapshot?.bids?.length || !snapshot.asks?.length || lastMessageAt - snapshot.observedAt > 15_000) return;
+        const raw = event.data;
+        lastMessageAt = Date.now();
+        frames = frames.then(async () => {
+          if (socket !== client) return;
+          const message = JSON.parse(raw);
+          if (message.channel === "error" && incremental) {
+            incremental = false;
+            client.close();
+            return;
+          }
+          let snapshot;
+          if (message.channel === "l2" && incremental) {
+            const data = message.data;
+            if (data?.s) snapshot = normalizeBook(data.s, market, Date.now(), 2000);
+            else if (book) {
+              const diff = data?.u ?? await unpackBookDiff(data?.c);
+              snapshot = applyBookDiff(book, diff, market, Date.now());
+            }
+            if (!snapshot?.bids?.length || !snapshot.asks?.length) {
+              // A rejected diff breaks the sequence. Start again from a new snapshot.
+              client.close();
+              return;
+            }
+            book = snapshot;
+          } else if (message.channel === "l2Book" && !incremental) {
+            snapshot = normalizeBook(message.data, market, Date.now(), 2000);
+          }
+          if (socket !== client || !snapshot?.bids?.length || !snapshot.asks?.length ||
+              Date.now() - snapshot.observedAt > 15_000) return;
           failures = 0;
-          setNow(lastMessageAt);
+          setNow(Date.now());
           setStream("Live");
           setUpdate(previous => previous?.market === market && previous.snapshot.observedAt > snapshot.observedAt ?
             previous : { market, snapshot });
-        } catch {
-          // An incomplete frame cannot replace the last verified snapshot.
-        }
+        }).catch(() => {
+          if (socket === client && incremental) client.close();
+        });
       });
       client.addEventListener("error", () => { if (socket === client) client.close(); });
       client.addEventListener("close", () => {
@@ -97,7 +131,7 @@ export function LiveOrderBook({ market, retained, active }: { market: string; re
   const status = live ? "Live" : stream === "Live" ? "Updates delayed" : stream;
   return <ActivityPanel title="Order book" status={`Hyperliquid · ${market} · ${status}${snapshot ?
     ` · ${live ? "" : "Last known "}${stamp.format(snapshot.observedAt)}` : ""}`}>
-    {snapshot?.bids && snapshot.asks ? <OrderBook bids={snapshot.bids} asks={snapshot.asks} priceUnit="USD" sizeUnit="units"/> :
+    {snapshot?.bids && snapshot.asks ? <OrderBook bids={snapshot.bids} asks={snapshot.asks} priceUnit="USD" sizeUnit={market === "BTC" ? "BTC" : "units"}/> :
       <p className="muted" role="status">Waiting for depth…</p>}
   </ActivityPanel>;
 }

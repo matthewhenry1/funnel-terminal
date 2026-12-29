@@ -104,3 +104,80 @@ test("Holdings preserve per-chain assets and show unavailable finality without l
   assert.ok(usdc.every(row => row.amountRaw === "0" && row.observation.position === 17));
   assert.equal(positions.balances.find(row => row.chain === "eip155:4663").amountRaw, null);
 });
+
+test("NFT holdings verify indexed Ethereum ownership by token standard and isolate partial pages", async () => {
+  const { handlePortfolio } = await import("../src/onchain/portfolio.js");
+  const { encodeAbiParameters } = await import("viem");
+  const hash = "0x" + "aa".repeat(32);
+  const anchor = { number: "0x1a", hash, parentHash: "0x" + "ab".repeat(32), timestamp: "0x" + (now() / 1000 - 600).toString(16) };
+  const contract = "0x" + "10".repeat(20);
+  const collectible = "0x" + "20".repeat(20);
+  const inlineImage = "data:image/svg+xml;base64," + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>').toString("base64");
+  const next = "indexedPage2";
+  const cid = "Qm" + "a".repeat(44);
+  const pinned = { blockHash: hash, requireCanonical: true };
+  const successful = "0x" + evmAccount.slice(2).padStart(64, "0");
+  const stale = "0x" + "20".repeat(20).padStart(64, "0");
+  const quantity = 2n ** 160n;
+  let indexUnavailable = false;
+  const sources = [];
+  const nftRpc = async calls => {
+    if (calls[0].method === "eth_chainId") {
+      assert.equal(calls[1].params[0], "finalized");
+      return ["0x1", anchor];
+    }
+    return calls.map(({ params: [input, block] }) => {
+      assert.deepEqual(block, pinned);
+      assert.ok([contract, collectible].includes(input.to));
+      const selector = input.data.slice(0, 10);
+      if (selector === "0x6352211e") return BigInt("0x" + input.data.slice(10)) === 2n ? stale : successful;
+      if (selector === "0x00fdd58e") return "0x" + quantity.toString(16).padStart(64, "0");
+      if (selector === "0x0e89341c") {
+        const metadata = Buffer.from(JSON.stringify({ name: "Inline artwork", image: inlineImage })).toString("base64");
+        return encodeAbiParameters([{ type: "string" }], ["data:application/json;base64," + metadata]);
+      }
+      assert.equal(selector, "0xc87b56dd");
+      return encodeAbiParameters([{ type: "string" }], [`ipfs://${cid}/item.json`]);
+    });
+  };
+  const nftFetch = async input => {
+    const url = new URL(input);
+    sources.push(url.host);
+    if (url.host === "ipfs.filebase.io") return Response.json({ name: "Test artwork", image: `ipfs://${cid}/image.png` });
+    assert.equal(url.host, "api.routescan.io");
+    assert.ok(url.pathname.includes(evmAccount));
+    const item = tokenId => ({ chainId: "1", tokenAddress: contract, tokenId, collectionName: "Sample Collection" });
+    if (url.pathname.endsWith("erc1155-holdings")) return indexUnavailable ? new Response(null, { status: 429 }) :
+      Response.json({ items: [{ ...item("5"), tokenAddress: collectible, balance: "1" },
+        { ...item("5"), tokenAddress: collectible, balance: "1" }], link: {} });
+    if (url.searchParams.has("next")) {
+      assert.equal(url.searchParams.get("next"), next);
+      return Response.json({ items: [item("4")], link: {} });
+    }
+    return Response.json({ items: [item("1"), item("2")], link: { next: "https://untrusted.example", nextToken: next } });
+  };
+  const base = `https://terminal.example/api/portfolio?network=ethereum&account=${evmAccount}&scope=nfts`;
+  const read = async query => (await handlePortfolio(new Request(base + query), { nftFetch, nftRpc, now })).json();
+  const snapshot = await read("");
+  assert.equal(snapshot.status, "observed");
+  assert.equal(snapshot.observation.position, 26);
+  assert.deepEqual(snapshot.items.map(item => [item.standard, item.tokenId, item.quantity]),
+    [["erc721", "1", "1"], ["erc1155", "5", quantity.toString()]]);
+  assert.equal(snapshot.items[0].preview.imageUrl, `https://ipfs.filebase.io/ipfs/${cid}/image.png`);
+  assert.equal(snapshot.items[0].sourceUrl, `https://etherscan.io/nft/${contract}/1`);
+  assert.equal(snapshot.items[1].preview.imageUrl, inlineImage);
+  assert.ok(sources.every(source => source === "ipfs.filebase.io" || source === "api.routescan.io"));
+  assert.equal(snapshot.pages[0].cursor, next);
+  const second = await read("&standard=erc721&cursor=" + next);
+  assert.equal(second.items[0].tokenId, "4");
+  assert.equal(second.pages.length, 1);
+  indexUnavailable = true;
+  const partial = await read("");
+  assert.equal(partial.status, "partial");
+  assert.equal(partial.items[0].tokenId, "1");
+  assert.equal(partial.pages[1].status, "unavailable");
+  const unsupported = await handlePortfolio(new Request(
+    `https://terminal.example/api/portfolio?network=solana&account=${solanaAccount}&scope=nfts`), { nftFetch, nftRpc, now });
+  assert.equal((await unsupported.json()).status, "unsupported");
+  assert.equal((await handlePortfolio(new Request(base + "&standard=erc721&cursor=https://x.invalid"), { nftFetch, nftRpc, now })).status, 400);
+});
