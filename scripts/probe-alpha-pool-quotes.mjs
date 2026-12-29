@@ -4,7 +4,7 @@ import { alphaRpc, blockRequest, blockTag, parseBlock, robinhoodChainId } from "
 
 const origin = new URL(process.argv[2] ?? "https://terminal.matthewhenry.dev");
 const decisionDelayMs = 60_000;
-const horizonsMinutes = [0, 5, 15, 60];
+const horizonsMinutes = [0, 5, 15, 60, 360, 1440];
 const lots = ["0.01", "0.05"].map(amount => parseEther(amount));
 const poolManager = "0x8366a39cc670b4001a1121b8f6a443a643e40951";
 const quoter = "0x8dc178efb8111bb0973dd9d722ebeff267c98f94";
@@ -121,13 +121,18 @@ async function inspectSignal(event, latest, finalized) {
     outcomes.push({ minutes, state: anchor.number <= finalized.number ? "finalized" : "provisional",
       anchor: { number: anchor.number, hash: anchor.hash, at: anchor.at }, lots: lotsAtHorizon });
   }
-  return { ...evidence, state: "observed", outcomes };
+  return { ...evidence, state: buys.some(Boolean) ? "observed" : "entry_quote_unavailable", outcomes };
 }
 
 const { head } = await read("events?includeSignals=true&limit=1");
-const { events } = await read("events?includeSignals=true&after=" + Math.max(0, head - 100) + "&limit=100");
+const startCursor = process.argv[3] === undefined ? null : Number(process.argv[3]);
+if (startCursor !== null && (!Number.isSafeInteger(startCursor) || startCursor < 0)) throw new Error("invalid_start_cursor");
+const journal = await read("events?includeSignals=true&after=" + (startCursor ?? Math.max(0, head - 100)) + "&limit=100");
+if (journal.state !== "ok") throw new Error("signal_journal_" + journal.state);
+const { events } = journal;
 const removed = new Set(events.filter(event => event.kind === "signal.publication_corrected").map(event => event.evidence.originalCursor));
-const signals = events.filter(event => event.kind === "signal.published" && event.evidence.quoteUnit === "ETH" && !removed.has(event.cursor)).slice(-4);
+const publications = events.filter(event => event.kind === "signal.published" && event.evidence.quoteUnit === "ETH" && !removed.has(event.cursor));
+const signals = startCursor === null ? publications.slice(-4) : publications.slice(0, 4);
 const [rawLatest, rawFinalized, chain] = await rpc([blockRequest("latest"), blockRequest("finalized"), { method: "eth_chainId", params: [] }]);
 if (Number(chain) !== robinhoodChainId) throw new Error("unexpected_rpc_network");
 const latest = parseBlock(rawLatest);
@@ -141,6 +146,6 @@ for (const event of signals) {
       state: "quote_probe_failed", reason: error.message });
   }
 }
-console.log(JSON.stringify({ observedAt: Date.now(), origin: origin.origin, journalHead: head, latest, finalized, decisionDelayMs, quoter,
+console.log(JSON.stringify({ observedAt: Date.now(), origin: origin.origin, journalHead: head, startCursor, latest, finalized, decisionDelayMs, quoter,
   basis: "Independent read-only exact-input entry and exit simulations on the unchanged historical pool states. Quoter gas units exclude transaction costs.",
   results }, null, 2));

@@ -52,6 +52,10 @@ The initial Terminal score mixed relative momentum with published Bitcoin sentim
 
 The production DEX Screener collector received HTTP 429 for all four pools. Release `88862ef` deployed Worker version `a91dff00-cbf3-4433-b55f-78cf81a481b7`. The bounded CoinMarketCap fallback populated all four exact pools after the next scheduled refresh. Three pools returned all five columns. TENDIES returned price, liquidity and 24-hour turnover. CoinMarketCap reports the change and FDV for WETH on that reversed pair. Thirty hosted API requests and three MCP reads returned one shared snapshot revision and consumed zero additional CoinMarketCap credits. Headless Chrome verified the table at 320, 390 and 1440 CSS pixels in light and dark schemes, including provider attribution, keyboard sort and TENDIES navigation. [Provider limits and field definitions](SOURCES.md#coinmarketcap-api-selection-and-budget)
 
+### Hosted signal ticker, 2026-12-29 14:43 UTC
+
+Release `d2fd06a` deployed Worker version `d6a3a084-d126-463b-b3be-9c5746ec231f`. The current scan had no qualifying signals. The ticker showed the three earlier immutable publications 707, 706 and 705 and retained them across Pools, Discover and Signals. Chrome verified keyboard navigation and narrow layout at 320, 390 and 1440 CSS pixels in both themes. The correction fixture confirmed the shared browser and MCP view removes revoked publications.
+
 ### Exact-pool quote pilot, 2026-12-29 UTC
 
 Read-only Uniswap v4 calls at the same hash-pinned provisional block at 14:35:13 UTC quoted entry and return legs independently at 0.01 ETH and 0.05 ETH. The eight inputs covered immutable signal publications 704–707. Every buy quoted. Five sells quoted and three were unavailable. The quote-to-quote round trips that returned both legs lost 2.35% to 9.58% before transaction gas. The finalized RPC head at the preceding 14:33 check was still at 14:13:41 UTC, before all four publications. Use explicit finality in any time-sensitive research. These same-state quotes estimate the cost of entering and exiting a pool at the stated size. A time-separated replay and all-in costs are needed to estimate the performance of following the signals. [Uniswap Quoter](https://developers.uniswap.org/docs/sdks/v4/guides/swapping/quoting) · [Pons quote-side fees](https://docs.ponsfamily.com/v3/trading)
@@ -63,7 +67,13 @@ Read-only Uniswap v4 calls at the same hash-pinned provisional block at 14:35:13
 | SPRYLO | 706 | Unavailable | Unavailable |
 | EPOD | 707 | −2.35% | −3.80% |
 
-Run the [point-in-time quote probe](../scripts/probe-alpha-pool-quotes.mjs) against the journal to track separate entry and exit blocks. It applies a 60-second decision delay and reports 5-, 15- and 60-minute outcomes where the RPC returns quotes. Quoter gas units come from the simulation. Include a router execution estimate with Robinhood's parent-chain data fee and match a baseline before treating returns as cost-adjusted.
+The official Robinhood public RPC supplied the timestamped entry blocks 60 seconds after each publication. All eight replayed buys returned unavailable, so there is no matched entry-to-exit return for this cohort. A separate EPOD archive-state check received a historical-state error on the official RPC. The four signals were published 16m 9s to 17m 25s after their evidence windows closed. A forward capture at publication plus 60 seconds can collect quotes before recent state is pruned. Confirm the recorded block hash after finality.
+
+Run the [point-in-time quote probe](../scripts/probe-alpha-pool-quotes.mjs) with the origin and cursor `703` to keep this four-signal cohort while later periods mature. It applies a 60-second decision delay and checks 5m, 15m, 1h, 6h and 24h when chain coverage reaches them. Quoter gas units come from the simulation. Include a router execution estimate with Robinhood's parent-chain data fee and match a baseline before treating returns as cost-adjusted.
+
+### FARTCOIN venue comparison, 2026-12-29 14:37 UTC
+
+One DEX Screener response matched both the FARTCOIN mint and the wrapped SOL mint across three exact pools. Raydium AMM v4 reported $3.947M in liquidity and $319.8K in 24-hour turnover. Orca reported $497.9K and $137.1K. The configured PumpSwap pool reported $4.47K and $248.59. Raydium's exact-pool compute route quoted 876.282817 FARTCOIN for 1 SOL and 0.994946388 SOL for the independent reverse quote. Terminal's exact PumpSwap route quoted 852.763063 FARTCOIN and 0.944090292 SOL for the reverse quote. These observations compare quoted depth and fees at one size, before transaction costs. Both were read-only. The Raydium pool is a candidate for the next Alpha venue-comparison pass. [Raydium pool](https://dexscreener.com/solana/Bzc9NZfMqkXR6fz1DBph7BDf9BroyEf6pnzESP7v5iiw) · [Raydium compute endpoint](https://docs.raydium.io/api-reference/route-api-v2/overview)
 
 ### Open Weight Model follow-through, 2026-12-29 UTC
 
