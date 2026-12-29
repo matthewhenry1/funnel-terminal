@@ -1,0 +1,39 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { alphaDiscoveryOutput, collectAlphaDiscovery, discoveryReading } from "../src/onchain/alpha-discovery.js";
+
+const now = Date.parse("2026-12-29T14:00:00Z");
+const token = {
+  id: "ANTBTZQ1EUuTxUs3tfeampxdqTWPHmwyJmcWj4xoAyNe", symbol: "FOO", name: "Foo", tags: ["meme"],
+  firstPool: { createdAt: "2026-12-29T13:00:00Z" }, liquidity: 50000,
+  stats1h: { priceChange: -2, buyVolume: 2000, sellVolume: 1000 },
+};
+
+test("discovery uses provider order, verifies mint and isolates age and missing data", async () => {
+  const next = await collectAlphaDiscovery("trending", null, { now, fetcher: async url => {
+    assert.equal(url, "https://api.jup.ag/tokens/v2/toptrending/1h");
+    return Response.json([token, { ...token, symbol: "Duplicate" }, { id: "invalid", symbol: "SPAM" },
+      { ...token, id: "DSUWVVKK8sdVYzdabQCEfk7qkxZVYXyZ8KPXbHSXpump", stats1h: { buyVolume: 12 }, tags: [] }]);
+  } });
+  const result = alphaDiscoveryOutput.parse(discoveryReading("trending", next, now));
+  assert.equal(result.tokens.length, 2);
+  assert.equal(result.tokens[0].symbol, "FOO");
+  assert.equal(result.tokens[0].meme, true);
+  assert.equal(result.tokens[0].volume1hUsd, 3000);
+  assert.equal(result.tokens[1].volume1hUsd, null);
+  assert.equal(discoveryReading("trending", next, now + 9 * 60_000).state, "stale");
+});
+
+test("recent has first-pool coverage and retains prior values through a rate limit", async () => {
+  const next = await collectAlphaDiscovery("recent", null, { now, key: "sample-key", fetcher: async (url, init) => {
+    assert.equal(url, "https://api.jup.ag/tokens/v2/recent");
+    assert.equal(init.headers["x-api-key"], "sample-key");
+    return Response.json([{ ...token, firstPool: null }, token]);
+  } });
+  const delayed = await collectAlphaDiscovery("recent", next, { now: now + 60_000,
+    fetcher: async () => new Response(null, { status: 429 }) });
+  assert.equal(next.tokens.length, 1);
+  assert.equal(delayed.reason, "rate_limited");
+  assert.equal(delayed.retrievedAt, now);
+  assert.deepEqual(delayed.tokens, next.tokens);
+});

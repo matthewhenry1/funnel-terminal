@@ -13,7 +13,7 @@ The pilot uses a named pool's latest complete 25-minute window within the last h
 
 ## Published indicators
 
-Show official indicator readings with their original values, units, market scope, source and observation time. Alternative.me publishes a Bitcoin-only daily Fear & Greed Index. CoinMarketCap publishes its own broader crypto index through an authenticated API. CNN provides a separate U.S. equity sentiment reference. Treasury’s Office of Financial Research publishes daily financial stress, including a U.S. contribution in its native units. See the [source catalog](SOURCES.md#sentiment-and-positioning) for additional indicators and access. [Alternative.me](https://alternative.me/crypto/fear-and-greed-index/) · [CoinMarketCap](https://coinmarketcap.com/charts/fear-and-greed-index/) · [CNN](https://www.cnn.com/markets/fear-and-greed) · [OFR Financial Stress Index](https://www.financialresearch.gov/financial-stress-index/)
+Show official indicator readings with their original values, units, market scope, source and observation time. Alternative.me publishes a Bitcoin-only daily Fear & Greed Index. CoinMarketCap publishes its own broader crypto index through an authenticated API. New York Fed’s monthly household survey publishes the mean probability that U.S. stock prices rise over the next year. CNN provides a separate U.S. equity sentiment reference. Treasury’s Office of Financial Research publishes daily financial stress, including a U.S. contribution in its native units. See the [source catalog](SOURCES.md#sentiment-and-positioning) for additional indicators and access. [Alternative.me](https://alternative.me/crypto/fear-and-greed-index/) · [CoinMarketCap](https://coinmarketcap.com/charts/fear-and-greed-index/) · [CNN](https://www.cnn.com/markets/fear-and-greed) · [OFR Financial Stress Index](https://www.financialresearch.gov/financial-stress-index/)
 
 ## Network rollout
 
@@ -21,7 +21,7 @@ Show official indicator readings with their original values, units, market scope
 | --- | --- |
 | Robinhood Chain | TENDIES/WETH on Uniswap v3, plus the Pons launch collector and verified Uniswap v4 pool activity. |
 | Ethereum mainnet | PEPE/WETH on Uniswap v2. |
-| Solana | FARTCOIN/SOL and NEET/SOL on selected PumpSwap pools. Track the pool, mint and metadata account separately. |
+| Solana | Jupiter trending and recent discovery alongside FARTCOIN/SOL and NEET/SOL on selected PumpSwap pools. Track the pool, mint and metadata account separately. |
 | Base and Arbitrum | Extend the EVM collector for a verified venue on each network. Check deployment addresses and fee and finality assumptions independently. |
 | BNB Chain and other networks | Expand based on covered relevant markets, reliable collection and comparable data within the budget. |
 
@@ -65,7 +65,9 @@ The activity baseline covers a bounded set of eligible native ETH pools. Pool-si
 
 Pons documents project fields in its creator form. Its public launch API covers a subset of launches and metadata. [Pons launch API](https://docs.ponsfamily.com/launch-api/reference)
 
-## Trending benchmark
+## Discovery and trending benchmark
+
+Discover shows Jupiter’s one-hour Solana trending token list and the latest tokens with a first pool. The optional Memes only filter uses Jupiter’s tag on the returned trending list. The browser links token research by mint. `GET /api/alpha/discovery?mode=trending` and the read-only `get_alpha_discovery` tool accept `trending` and `recent` and serve the same retained observations. The shared collector staggers keyless requests and retains timestamped data through outages. Provider lists are discovery inputs. Verified Robinhood pool signals and wallets use their own evidence. See the [source catalog](SOURCES.md#alpha-discovery-and-wallet-sources) for DEX Screener, DexScan, Dune, onchain indexers, and provider access.
 
 DEX Screener ranks pairs using market activity, on-platform engagement, and token information and security signals. Paid Boosts multiply the score. The weights and historical score contributions are private. The public pair API returns reported price, volume, liquidity, transaction counts, and active Boosts when available. Treat these as optional comparison observations. [Trending methodology](https://docs.dexscreener.com/trending) · [Boosting](https://docs.dexscreener.com/boosting) · [Public pair API](https://docs.dexscreener.com/api/reference)
 

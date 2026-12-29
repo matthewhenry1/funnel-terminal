@@ -13,6 +13,8 @@ import { perpetualMarket } from "../market/venue-markets.js";
 import { TendiesCandles } from "./tendies-candles.js";
 import { ListedHistory } from "./listed-history.js";
 import { listedInterval } from "../market/listed-history.js";
+import { collectAlphaDiscovery } from "../onchain/alpha-discovery.js";
+import { collectStockOutlook } from "../market/sentiment-stock-survey.js";
 import { collectMarketSentiment } from "../market/sentiment.js";
 
 export function equityProvider(env, id) {
@@ -295,6 +297,11 @@ export class MarketCollector {
       }),
     } : pathname === "/market-cap-inputs" ? {
       ttl: () => 6 * 3_600_000, load: previous => queryMarketCapInputs(previous),
+    } : pathname === "/alpha-discovery" ? {
+      ttl: () => 3 * 60_000, load: previous => collectAlphaDiscovery(id, previous, { key: env.JUPITER_API_KEY }),
+    } : pathname === "/alpha-stock-outlook" ? {
+      ttl: reading => reading.state === "available" ? 6 * 3_600_000 : 10 * 60_000,
+      load: previous => collectStockOutlook(previous),
     } : pathname === "/alpha-published-indicators" ? {
       ttl: () => 3_600_000, load: previous => collectMarketSentiment(previous, { apiKey: env.CMC_PRO_API_KEY }),
     } : {

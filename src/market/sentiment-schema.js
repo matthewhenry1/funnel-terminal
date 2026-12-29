@@ -11,9 +11,11 @@ const fearGreed = z.strictObject({
 });
 
 export const marketSentimentSchema = z.strictObject({
-  schemaVersion: z.literal(2),
+  schemaVersion: z.literal(3),
   bitcoin: fearGreed,
   coinMarketCap: fearGreed,
+  usStockOutlook: z.strictObject({ ...reading, value: z.number().min(0).max(100).nullable(),
+    publishedAt: epoch.nullable(), attribution: z.string().nullable(), unit: z.literal("percent") }),
   usFinancialStress: z.strictObject({ ...reading, value: z.number().nullable(),
     publishedAt: epoch.nullable(), unit: z.literal("index_points") }),
   references: z.array(source),

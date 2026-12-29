@@ -1,4 +1,5 @@
 import { queryCmcFearGreed } from "./sentiment-crypto-indicators.js";
+import { stockOutlookReading } from "./sentiment-stock-survey.js";
 import { collectUsFinancialStress } from "./sentiment-macro.js";
 
 const day = 86_400_000;
@@ -62,14 +63,15 @@ export async function collectMarketSentiment(previous, { apiKey, now = Date.now(
   };
 }
 
-export function marketSentiment(snapshot, { cmcConfigured = false, now = Date.now() } = {}) {
+export function marketSentiment(snapshot, { cmcConfigured = false, stockOutlook, now = Date.now() } = {}) {
   const coinMarketCap = cmcConfigured
     ? snapshot?.coinMarketCap ?? unavailable(cmcSource)
     : unavailable(cmcSource, "credential_unconfigured");
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     bitcoin: freshness(snapshot?.bitcoin ?? unavailable(alternativeSource), now, 2 * day),
     coinMarketCap: freshness(coinMarketCap, now, 2 * day),
+    usStockOutlook: stockOutlookReading(stockOutlook, now),
     usFinancialStress: freshness(snapshot?.usFinancialStress ?? unavailableStress(), now, 7 * day),
     references,
   };

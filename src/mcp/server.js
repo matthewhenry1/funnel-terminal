@@ -1,3 +1,4 @@
+import { alphaDiscoveryInput, alphaDiscoveryOutput } from "../onchain/alpha-discovery.js";
 import { marketSentimentSchema } from "../market/sentiment-schema.js";
 import { McpServer, ResourceNotFoundError, ResourceTemplate, createMcpHandler } from "@modelcontextprotocol/server";
 import { z } from "zod";
@@ -97,8 +98,12 @@ function buildServer(services, era) {
   register("get_token_launches", "Read the covered Robinhood Chain launch catalog with finalized transaction evidence.",
     schemas.launchInput, schemas.launches, query.launches);
   if (services.alphaSentiment) {
-    register("get_alpha_sentiment", "Read published crypto fear-and-greed indicators and U.S. financial stress in their original units, with source, timestamps and freshness.",
+    register("get_alpha_sentiment", "Read published crypto fear-and-greed, U.S. household stock expectations, and U.S. financial stress in their original units, with source and timestamps.",
       z.strictObject({}), marketSentimentSchema, services.alphaSentiment);
+  }
+  if (services.alphaDiscovery) {
+    register("get_alpha_discovery", "Read Jupiter's retained Solana token lists in provider order. Choose one-hour trending or recent first pools. Includes source and retrieval time.",
+      alphaDiscoveryInput, alphaDiscoveryOutput, services.alphaDiscovery);
   }
   if (services.alphaActivity) {
     register("get_alpha_activity", "Read the finalized ETH pool-flow baseline for covered Pons v3 launches. Includes excluded swaps and receipt links.",

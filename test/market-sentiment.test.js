@@ -24,7 +24,11 @@ test("sentiment preserves independent published readings in their native units",
       { headers: { "Last-Modified": "Mon, 28 Dec 2026 15:00:15 GMT" } });
   };
   const cache = await collectMarketSentiment(null, { apiKey: "test-credential", now, fetcher });
-  const reading = marketSentimentSchema.parse(marketSentiment(cache, { cmcConfigured: true, now }));
+  const stockOutlook = { state: "available", reason: null, value: 38, unit: "percent", observedAt: now - 20 * day,
+    retrievedAt: now, publishedAt: null, attribution: "Survey of Consumer Expectations",
+    source: { name: "New York Fed", url: "https://www.newyorkfed.org/microeconomics/sce" } };
+  const reading = marketSentimentSchema.parse(marketSentiment(cache, { cmcConfigured: true, stockOutlook, now }));
+  assert.deepEqual(reading.usStockOutlook, stockOutlook);
   assert.deepEqual(calls.sort(), ["api.alternative.me", "pro-api.coinmarketcap.com", "www.financialresearch.gov"]);
   assert.equal(reading.bitcoin.value, 12);
   assert.equal(reading.coinMarketCap.value, 13);

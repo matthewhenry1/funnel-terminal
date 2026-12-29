@@ -18,6 +18,8 @@ The dashboard and MCP use the same Alpaca configuration on the local URL and on 
 
 Generate a free Basic API key in the CoinMarketCap developer portal. Save it as `CMC_PRO_API_KEY` in the same ignored `.dev.vars`. Restart local development after updating the file. The Cloudflare deployment command uploads the same setting as a Worker secret. Alpha displays the official reading once the scheduled collector receives it. [CoinMarketCap API setup](https://coinmarketcap.com/api/documentation/guides/authentication) · [API plans and use](https://coinmarketcap.com/api/pricing/)
 
+Alpha Discover uses keyless Jupiter Token API calls at a bounded cadence. For dedicated production rate limits and usage tracking, add a free, server-side `JUPITER_API_KEY` scoped to Tokens in the same ignored file. [Jupiter key setup](https://developers.jup.ag/docs/portal/setup)
+
 ## Run Terminal
 
 - **Local** runs with `npm run dev`. Open the URL printed by the server. Vite invokes the local Worker’s scheduled collectors at startup and once a minute, using the local Durable Objects. A fresh worktree fills progressively as the collectors complete. Restart the dev server after editing `.dev.vars`.

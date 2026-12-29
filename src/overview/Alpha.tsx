@@ -5,6 +5,8 @@ import type { z } from "zod";
 import type { alphaCandidatesOutput, alphaTape, alphaToken, alphaWalletsOutput, curatedMarketDirectorySchema } from "../mcp/contracts.js";
 import { AlphaResearchDetail, SwapReceipts, TokenGlyph, age, formatSwapCount, short, stamp } from "./AlphaActivity.js";
 import type { marketSentimentSchema } from "../market/sentiment-schema.js";
+import type { alphaDiscoveryOutput } from "../onchain/alpha-discovery.js";
+import { AlphaDiscovery } from "./AlphaDiscovery.js";
 import { AlphaSentiment } from "./AlphaSentiment.js";
 import { AlphaWallets } from "./AlphaWallets.js";
 import { TokenArtwork } from "./TokenArtwork.js";
@@ -300,7 +302,11 @@ function CandidateBoard({ board, error, tokenId, poolId, inspect, children }: {
   const now = Date.now();
   const status = board ? statusCopy[board.status] : statusCopy.unavailable;
   const [sort, setSort] = useState("signal");
-  const [view, setView] = useState<"pools" | "signals" | "wallets">(tokenId ? "signals" : "pools");
+  const [view, setView] = useState<"pools" | "discover" | "signals" | "wallets">(tokenId ? "signals" : "pools");
+  type Discovery = z.infer<typeof alphaDiscoveryOutput>;
+  const [discoveryMode, setDiscoveryMode] = useState<Discovery["mode"]>("trending");
+  const discovery = useAlphaData<Discovery>(view === "discover" && !tokenId && !poolId
+    ? "/api/alpha/discovery?mode=" + discoveryMode : null);
   const sentiment = useAlphaData<z.infer<typeof marketSentimentSchema>>(!tokenId && !poolId ? "/api/alpha/sentiment" : null, 300_000);
   const wallets = useAlphaData<z.infer<typeof alphaWalletsOutput>>(view === "wallets" && !tokenId && !poolId
     ? "/api/alpha/wallets" : null);
@@ -325,6 +331,8 @@ function CandidateBoard({ board, error, tokenId, poolId, inspect, children }: {
 
   const navigation = <nav className="alpha-views" aria-label="Alpha views">
     <button type="button" id="alpha-view-pools" aria-pressed={view === "pools"} onClick={() => openView("pools")}>Pools</button>
+    {!tokenId && !poolId && <button type="button" id="alpha-view-discover" aria-pressed={view === "discover"}
+      onClick={() => openView("discover")}>Discover</button>}
     <button type="button" id="alpha-view-signals" aria-pressed={view === "signals"} onClick={() => openView("signals")}>Signals
       {rows.length > 0 && <small>{rows.length}</small>}
     </button>
@@ -349,6 +357,7 @@ function CandidateBoard({ board, error, tokenId, poolId, inspect, children }: {
     </div>}
     <div hidden={view !== "pools"}>{children(view === "pools" ? navigation : null)}</div>
     {view !== "pools" && <div className="alpha-toolbar alpha-signal-toolbar">{navigation}</div>}
+    {view === "discover" && !tokenId && !poolId && <AlphaDiscovery {...discovery} mode={discoveryMode} onMode={setDiscoveryMode}/>}
     {view === "wallets" && !tokenId && !poolId && <AlphaWallets data={wallets.data} error={wallets.error}/>}
     {view === "signals" && <section className="panel alpha-board" data-compact={rows.length === 0 || undefined} aria-label="Alpha signals">
       <header className="section-head alpha-board-head">

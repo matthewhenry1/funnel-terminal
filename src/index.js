@@ -4,6 +4,7 @@ import { filingWire, hasCompanyNews, queryCompanyNews } from "./market/company-n
 import { compareWireItems } from "./market/wire-channels.js";
 import { queryOverview } from "./overview/fixtures.js";
 import { queryMarketData } from "./market/sources.js";
+import { alphaDiscoveryInput, discoveryReading } from "./onchain/alpha-discovery.js";
 import { marketSentiment } from "./market/sentiment.js";
 import { marketCapForQuote } from "./market/market-cap.js";
 import { perpetualRanges, queryPerpetual } from "./market/hyperliquid-perpetuals.js";
@@ -94,12 +95,21 @@ function listedHistoryRequest(env, id, range, interval, { collect = false, asOf 
   return collector(env, "listed-history:" + listedSeriesId(id, interval), "listed-history?" + query);
 }
 
+function readCollectedAlpha(env, name, query = "peek=1") {
+  return env.MARKET_COLLECTOR ? collector(env, name, name.split(":")[0] + "?" + query)
+    .then(response => response.ok ? response.json() : null).catch(() => null) : null;
+}
+
 async function readAlphaSentiment(env) {
-  const snapshot = env.MARKET_COLLECTOR
-    ? await collector(env, "alpha-published-indicators", "alpha-published-indicators?peek=1")
-      .then(response => response.ok ? response.json() : null).catch(() => null)
-    : null;
-  return marketSentiment(snapshot, { cmcConfigured: Boolean(env.CMC_PRO_API_KEY?.trim()) });
+  const [snapshot, stockOutlook] = await Promise.all([
+    readCollectedAlpha(env, "alpha-published-indicators"),
+    readCollectedAlpha(env, "alpha-stock-outlook"),
+  ]);
+  return marketSentiment(snapshot, { stockOutlook, cmcConfigured: Boolean(env.CMC_PRO_API_KEY?.trim()) });
+}
+
+async function readAlphaDiscovery(env, { mode }) {
+  return discoveryReading(mode, await readCollectedAlpha(env, "alpha-discovery:" + mode, "peek=1&id=" + mode));
 }
 
 async function collectPilotHistory(env) {
@@ -450,7 +460,9 @@ async function companyValuations(request, context, companyId, env, readOnly = fa
 }
 
 export default {
-  async scheduled(_controller, env) {
+  async scheduled(controller, env) {
+    // Stagger the two discovery reads to stay well below Jupiter's shared keyless limit.
+    const discoveryMode = Math.floor((controller?.scheduledTime ?? Date.now()) / 60_000) % 2 ? "recent" : "trending";
     const tasks = {
       filings: env.FILING_LOG ? filingLog(env, "collect") : null,
       discovery: env.NEWS_DISCOVERY ? articleDiscovery(env, true, true) : null,
@@ -471,6 +483,8 @@ export default {
         listedHistory: collectPilotHistory(env),
         requestedData: collectRequestedData(env),
         alphaSentiment: collector(env, "alpha-published-indicators", "alpha-published-indicators?collect=1"),
+        alphaStockOutlook: collector(env, "alpha-stock-outlook", "alpha-stock-outlook?collect=1"),
+        alphaDiscovery: collector(env, "alpha-discovery:" + discoveryMode, "alpha-discovery?collect=1&id=" + discoveryMode),
       }),
     };
     const [filings, ...other] = await Promise.allSettled(Object.values(tasks));
@@ -511,6 +525,7 @@ function serve(request, env = {}, context) {
       },
       alphaLaunches: args => alphaRead(env, "launches", args),
       alphaSentiment: () => readAlphaSentiment(env),
+      alphaDiscovery: args => readAlphaDiscovery(env, args),
       alphaActivity: env.ALPHA_COLLECTOR ? () => alphaRead(env, "activity") : undefined,
       alphaCandidates: args => alphaRead(env, "candidates", args),
       alphaWallets: args => alphaRead(env, "wallets", args),
@@ -570,6 +585,12 @@ function serve(request, env = {}, context) {
       headers["Content-Type"] = "application/json";
       return new Response(response.body, { headers });
     }).catch(() => Response.json({ error: "Hyperliquid perpetual unavailable" }, { status: 503, headers }));
+  }
+  if (pathname === "/api/alpha/discovery") {
+    if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
+    const parsed = alphaDiscoveryInput.safeParse(Object.fromEntries(searchParams));
+    if (!parsed.success || searchParams.size !== 1) return Response.json({ error: "Invalid Alpha query" }, { status: 400 });
+    return readAlphaDiscovery(env, parsed.data).then(data => Response.json(data, { headers: { "Cache-Control": "no-store" } }));
   }
   if (pathname === "/api/alpha/sentiment") {
     if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });

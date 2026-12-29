@@ -1,0 +1,30 @@
+.alpha-discovery-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  padding: 12px 10px;
+}
+.alpha-discovery-header h2 { margin: 0; font-size: 15px; font-weight: 630; }
+.alpha-discovery-controls, .alpha-discovery-source { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.alpha-discovery-memes { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 12px; cursor: pointer; }
+.alpha-discovery-source { margin-inline-start: auto; color: var(--muted); font-size: 11px; }
+.alpha-discovery-source a { color: var(--accent); }
+.alpha-discovery table { width: 100%; border-collapse: collapse; table-layout: fixed; font-variant-numeric: tabular-nums; }
+.alpha-discovery th, .alpha-discovery td { text-align: end; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+.alpha-discovery thead th { color: var(--muted); font-size: 11px; font-weight: 600; }
+.alpha-discovery th:first-child { text-align: start; width: 40%; }
+.alpha-discovery tbody td { font-size: 13px; }
+.alpha-discovery tbody tr:hover { background: var(--soft); }
+.alpha-discovery tbody a { display: flex; width: fit-content; max-width: 100%; align-items: center; gap: 9px; color: inherit; text-decoration: none; }
+.alpha-discovery tbody a:hover strong { text-decoration: underline; text-underline-offset: 3px; }
+.alpha-discovery tbody a > span:last-child { min-width: 0; }
+.alpha-discovery tbody strong, .alpha-discovery tbody small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.alpha-discovery tbody strong { font-size: 13px; font-weight: 650; }
+.alpha-discovery tbody small { color: var(--muted); font-size: 11px; font-weight: 450; }
+@container (max-width: 550px) {
+  .alpha-discovery-wide { display: none; }
+  .alpha-discovery th:first-child { width: 49%; }
+  .alpha-discovery th, .alpha-discovery td { padding-inline: 5px; }
+  .alpha-discovery-source { margin-inline-start: 0; }
+}
