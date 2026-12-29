@@ -1,11 +1,11 @@
 import { UniversalProvider } from "@walletconnect/universal-provider";
+import { ethereumMainnetId, solanaMainnetId } from "../onchain/network-ids.js";
 import { sameWalletAccount } from "./trade-wallets.js";
 import type { WalletNetwork, WalletSession } from "./trade-wallets.js";
 
 const evmMethod = "eth_sendTransaction";
 const solanaMethod = "solana_signAndSendTransaction";
 const updates = ["session_event", "session_update", "session_delete", "session_expire"] as const;
-const solanaChain = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
 const providers = new Map<string, ReturnType<typeof UniversalProvider.init>>();
 
 function getProvider(projectId: string) {
@@ -36,7 +36,7 @@ export async function connectWalletConnect(projectId: string, network: WalletNet
   const provider = await getProvider(projectId);
   const client = provider.client;
   signal.throwIfAborted();
-  const chainId = network.chain === "ethereum" ? "eip155:1" : solanaChain;
+  const chainId = network.chain === "ethereum" ? ethereumMainnetId : solanaMainnetId;
   const namespace = network.chain === "ethereum" ? "eip155" : "solana";
   const method = network.chain === "ethereum" ? evmMethod : solanaMethod;
   const prefix = chainId + ":";

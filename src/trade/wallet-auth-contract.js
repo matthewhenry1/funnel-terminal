@@ -3,6 +3,7 @@ import bs58 from "bs58";
 import { getAddress } from "viem";
 import { createSiweMessage } from "viem/siwe";
 import { z } from "zod";
+import { ethereumMainnetId, solanaMainnetId } from "../onchain/network-ids.js";
 
 export const TRADE_MCP_PATH = "/mcp/trade";
 export const WALLET_CHALLENGE_PATH = "/api/trade/auth/challenge";
@@ -11,8 +12,8 @@ export const tradeScopes = Object.freeze(["trade:quote", "trade:prepare", "trade
 export const challengeLifetimeMs = 120_000;
 export const sessionLifetimeMs = 300_000;
 
-const ethereum = { network: "eip155:1", format: "siwe" };
-const solana = { network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKZKvdp", format: "siws" };
+const ethereum = { network: ethereumMainnetId, format: "siwe" };
+const solana = { network: solanaMainnetId, format: "siws" };
 const accessTokenPattern = /^[A-Za-z0-9_-]{43}$/;
 export const walletChallengeInput = z.strictObject({
   chain: z.enum(["ethereum", "solana"]), address: z.string().min(32).max(44),

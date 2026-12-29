@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { sameWalletAccount, watchWalletChoices } from "./trade-wallets.js";
 import type { WalletChoice, WalletNetwork, WalletSession, WalletTransaction } from "./trade-wallets.js";
 
-const solanaMainnet = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
+import { ethereumMainnetId, solanaMainnetId } from "../onchain/network-ids.js";
 const endpoint = "/api/trade/onchain";
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", second: "2-digit", timeZoneName: "short" });
 
@@ -23,13 +23,13 @@ type Connection = { wallet: WalletSession; chain: string; account: string | null
 type Submission = { intentId: string; txId: string; account: string; route: Route };
 
 function networkFor(chain: string | undefined): WalletNetwork | null {
-  if (chain === "eip155:1") return { chain: "ethereum", chainId: 1 };
-  if (chain === solanaMainnet) return { chain: "solana", cluster: "solana:mainnet" };
+  if (chain === ethereumMainnetId) return { chain: "ethereum", chainId: 1 };
+  if (chain === solanaMainnetId) return { chain: "solana", cluster: "solana:mainnet" };
   return null;
 }
 
 function chainLabel(chain: string | undefined) {
-  return chain === "eip155:1" ? "Ethereum" : chain === solanaMainnet ? "Solana" : "Unavailable";
+  return chain === ethereumMainnetId ? "Ethereum" : chain === solanaMainnetId ? "Solana" : "Unavailable";
 }
 
 function parseAmount(value: string, decimals: number) {

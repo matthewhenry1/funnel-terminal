@@ -1,6 +1,7 @@
 import { PublicKey, SystemProgram, Transaction, TransactionInstruction } from "@solana/web3.js";
 import bs58 from "bs58";
 import { solanaMarketRpc } from "../onchain/curated-solana-market.js";
+import { solanaMainnetGenesis, solanaMainnetId } from "../onchain/network-ids.js";
 import { parseAmount, swapTerms } from "./onchain-values.js";
 
 const raydium = new PublicKey("675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8");
@@ -12,14 +13,14 @@ const usdc = new PublicKey("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v");
 const tokenProgram = new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
 const associatedTokenProgram = new PublicKey("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
 const [authority, authorityBump] = PublicKey.findProgramAddressSync([new TextEncoder().encode("amm authority")], raydium);
-const genesis = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
+const genesis = solanaMainnetGenesis;
 const confirmed = "confirmed";
 const explorer = "https://explorer.solana.com";
 const defaultRpc = (method, params) => solanaMarketRpc("https://solana.api.pocket.network", method, params);
 const base58Text = /^[1-9A-HJ-NP-Za-km-z]+$/;
 const programs = Object.freeze([associatedTokenProgram, SystemProgram.programId, tokenProgram, raydium].map(program => program.toBase58()));
 
-export const solanaSwapRoute = Object.freeze({ id: "solana-sol-usdc", chain: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", venue: "Raydium AMM v4",
+export const solanaSwapRoute = Object.freeze({ id: "solana-sol-usdc", chain: solanaMainnetId, venue: "Raydium AMM v4",
   pool: pool.toBase58(), programs, input: Object.freeze({ symbol: "SOL", decimals: 9, address: null }),
   output: Object.freeze({ symbol: "USDC", decimals: 6, address: usdc.toBase58() }), maxAmountIn: "10000000000" });
 

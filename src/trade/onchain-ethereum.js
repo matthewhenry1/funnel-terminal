@@ -1,4 +1,5 @@
 import { alphaRpc, blockRequest, blockTag, parseBlock, quantity } from "../onchain/robinhood-launches.js";
+import { ethereumMainnetId } from "../onchain/network-ids.js";
 import { parseAmount, swapTerms } from "./onchain-values.js";
 
 const router = "0x7a250d5630b4cf539739df2c5dacb4c659f2488d";
@@ -13,7 +14,7 @@ const hexWord = /^0x[0-9a-f]{64}$/i;
 const explorer = "https://etherscan.io";
 const defaultRpc = requests => alphaRpc(requests, fetch, "https://eth.api.pocket.network");
 
-export const ethereumSwapRoute = Object.freeze({ id: "ethereum-eth-usdc", chain: "eip155:1", venue: "Uniswap v2", pool: pair,
+export const ethereumSwapRoute = Object.freeze({ id: "ethereum-eth-usdc", chain: ethereumMainnetId, venue: "Uniswap v2", pool: pair,
   input: Object.freeze({ symbol: "ETH", decimals: 18, address: null }),
   output: Object.freeze({ symbol: "USDC", decimals: 6, address: usdc }), maxAmountIn: "1000000000000000000" });
 

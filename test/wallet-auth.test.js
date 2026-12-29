@@ -217,8 +217,13 @@ test("the agent connector preserves its intent before invoking an external signe
   assert.deepEqual(calls, ["quote_swap", "prepare_swap", "get_swap_status", "get_swap_status"]);
 });
 
-test("the Worker trade MCP discovers its live tools and rejects a cross-wallet or cross-chain request", async t => {
+test("the Worker trade MCP allows the wallet's route and rejects cross-wallet or cross-chain requests", async t => {
   const { env } = await localWalletAuth(t);
+  let rpcRequests = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    rpcRequests++;
+    return new Response(null, { status: 503 });
+  });
   const unauthorized = await worker.fetch(new Request(serverUrl, { method: "POST" }), env);
   assert.equal(unauthorized.status, 401);
   const tools = ["list_trade_routes", "quote_swap", "prepare_swap", "get_swap_status"];
@@ -245,6 +250,10 @@ test("the Worker trade MCP discovers its live tools and rejects a cross-wallet o
     assert.deepEqual((await client.listTools()).tools.map(tool => tool.name), tools);
     assert.equal(signatures, 2);
     const base = { amountIn: "100000000", slippageBps: 50 };
+    const beforeQuote = rpcRequests;
+    const ownRoute = await client.callTool({ name: "quote_swap", arguments: { ...base, routeId } });
+    assert.equal(ownRoute.structuredContent.error.code, "route_unavailable");
+    assert.ok(rpcRequests > beforeQuote, "The matching wallet can reach its onchain quote adapter.");
     const mismatch = await client.callTool({ name: "quote_swap", arguments: { ...base, routeId, account: otherAddress } });
     assert.equal(mismatch.isError, true);
     assert.equal(mismatch.structuredContent.error.code, "wallet_mismatch");
