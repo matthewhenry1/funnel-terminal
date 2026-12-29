@@ -79,6 +79,48 @@ function durableState(sqlite) {
   } };
 }
 
+test("Alpha pool tape reuses its bounded read across viewers and reloads after collection or restart", async t => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  const state = durableState(db);
+  const collector = new AlphaCollector(state);
+  const id = "tendies-robinhood";
+  const market = curatedMarkets.find(entry => entry.id === id);
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+
+  const snapshot = { state: "observed", reason: null, throughPosition: 10, throughAt: now };
+  db.prepare("INSERT INTO alpha_pool_scan VALUES (?, ?, ?)").run(id, now, JSON.stringify(snapshot));
+  const swap = db.prepare("INSERT INTO alpha_pool_swaps VALUES (?, ?, ?, ?, ?)");
+  for (let index = 0; index < 60; index++) {
+    swap.run(id, String(index), now - index, 10, JSON.stringify({ id: String(index) }));
+  }
+  swap.run(id, "pending", now, 11, JSON.stringify({ id: "pending" }));
+
+  const exec = state.storage.sql.exec;
+  const queries = t.mock.method(state.storage.sql, "exec", exec);
+  const first = collector.poolTape({ id });
+  assert.equal(first.state, "observed");
+  assert.equal(first.total, 60);
+  assert.equal(first.swaps.length, 50);
+  assert.equal(queries.mock.callCount(), 3);
+
+  assert.deepEqual(collector.poolTape({ id }), first);
+  now += 7 * 60_000;
+  assert.equal(collector.poolTape({ id }).reason, "tape_overdue");
+  assert.equal(queries.mock.callCount(), 3);
+
+  t.mock.method(collector, "queueMarket", async () => {});
+  await collector.collectPoolTape(market);
+  const updated = collector.poolTape({ id });
+  assert.equal(updated.reason, "waiting_for_pool_identity");
+  assert.equal(updated.checkedAt, now);
+  assert.equal(updated.total, 60);
+
+  const restarted = new AlphaCollector(state);
+  assert.deepEqual(restarted.poolTape({ id }), updated);
+});
+
 const sampleWei = value => (BigInt(value) * 10n ** 13n).toString();
 
 function signalRow(index, launchedAt, amounts = {}) {

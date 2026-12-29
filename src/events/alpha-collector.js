@@ -64,6 +64,7 @@ export class AlphaCollector {
     this.pendingSnapshots = null;
     this.pendingBackfills = new Map();
     this.pendingPoolTapes = new Map();
+    this.poolTapeReads = new Map();
     this.sql.exec(`CREATE TABLE IF NOT EXISTS alpha_checkpoints (block INTEGER PRIMARY KEY, payload TEXT NOT NULL)`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS alpha_status (key TEXT PRIMARY KEY, payload TEXT NOT NULL)`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS alpha_events (
@@ -952,17 +953,24 @@ export class AlphaCollector {
   }
 
   poolTape({ id }) {
-    const row = this.rows("SELECT checked_at, payload FROM alpha_pool_scan WHERE market_id = ?", id)[0];
-    if (!row) return emptyPoolTape(id);
-    const snapshot = JSON.parse(row.payload);
-    const overdue = snapshot.state === "observed" && (Date.now() - row.checked_at > poolTapeOverdue ||
-      Date.now() - snapshot.throughAt > marketMaxFinalityLagMs);
-    const through = snapshot.throughPosition ?? -1;
-    const swaps = this.rows(`SELECT payload FROM alpha_pool_swaps WHERE market_id = ? AND position <= ?
-      ORDER BY observed_at DESC, position DESC, swap_id DESC LIMIT ?`, id, through, poolTapeDisplayLimit).map(entry => JSON.parse(entry.payload));
-    const total = this.rows("SELECT COUNT(*) AS total FROM alpha_pool_swaps WHERE market_id = ? AND position <= ?", id, through)[0].total;
+    let retained = this.poolTapeReads.get(id);
+    if (!retained) {
+      const row = this.rows("SELECT checked_at, payload FROM alpha_pool_scan WHERE market_id = ?", id)[0];
+      if (!row) return emptyPoolTape(id);
+      const snapshot = JSON.parse(row.payload);
+      const through = snapshot.throughPosition ?? -1;
+      const swaps = this.rows(`SELECT payload FROM alpha_pool_swaps WHERE market_id = ? AND position <= ?
+        ORDER BY observed_at DESC, position DESC, swap_id DESC LIMIT ?`, id, through, poolTapeDisplayLimit).map(entry => JSON.parse(entry.payload));
+      const total = this.rows("SELECT COUNT(*) AS total FROM alpha_pool_swaps WHERE market_id = ? AND position <= ?", id, through)[0].total;
+      retained = { snapshot, checkedAt: row.checked_at, swaps, total };
+      this.poolTapeReads.set(id, retained);
+    }
+    const { snapshot, checkedAt, swaps, total } = retained;
+    const now = Date.now();
+    const overdue = snapshot.state === "observed" && (now - checkedAt > poolTapeOverdue ||
+      now - snapshot.throughAt > marketMaxFinalityLagMs);
     return { id, state: overdue ? "stale" : snapshot.state, reason: overdue ? "tape_overdue" : snapshot.reason,
-      source: snapshot.source ?? null, checkedAt: row.checked_at, fromAt: snapshot.fromAt ?? null,
+      source: snapshot.source ?? null, checkedAt, fromAt: snapshot.fromAt ?? null,
       throughAt: snapshot.throughAt ?? null, throughPosition: snapshot.throughPosition ?? null, swaps, total };
   }
 
@@ -1002,6 +1010,7 @@ export class AlphaCollector {
       await this.queueMarket(market, activeMarketSchedule);
       this.sql.exec("INSERT OR REPLACE INTO alpha_pool_scan VALUES (?, ?, ?)", market.id, now,
         JSON.stringify({ ...previous, state: previous?.throughAt ? "stale" : "unavailable", reason: "waiting_for_pool_identity" }));
+      this.poolTapeReads.delete(market.id);
       return;
     }
     let advance;
@@ -1034,6 +1043,7 @@ export class AlphaCollector {
       }
       this.sql.exec("INSERT OR REPLACE INTO alpha_pool_scan VALUES (?, ?, ?)", market.id, now, JSON.stringify(coverage));
     });
+    this.poolTapeReads.delete(market.id);
   }
 
   async fetch(request) {
