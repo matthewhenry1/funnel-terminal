@@ -139,13 +139,19 @@ const hash = z.string().regex(/^0x[0-9a-f]{64}$/);
 const alphaId = z.string().regex(/^4663:0x[0-9a-f]{40}$/);
 const alphaIdentity = z.strictObject({ name: z.string().nullable(), symbol: z.string().nullable(),
   observedAt: epoch, sourceUrl: z.url(), imageUrl: z.url().optional() });
+const poolMarketSnapshot = z.strictObject({
+  state: z.enum(["available", "stale"]), source: z.enum(["DEX Screener", "CoinMarketCap"]), sourceUrl: z.url(),
+  retrievedAt: epoch, observedAt: epoch.optional(), priceUsd: z.number().positive().nullable(), change24hPercent: z.number().nullable(),
+  volume24hUsd: z.number().nonnegative().nullable(), liquidityUsd: z.number().nonnegative().nullable(),
+  fdvUsd: z.number().positive().nullable(), marketCapUsd: z.number().positive().nullable().optional(), baseAssetMetrics: z.literal("provider_pair_reversed").optional(),
+});
 const launch = z.strictObject({
   id: z.string(), contract: address, protocol: z.enum(["pons-v3", "pons-v2"]), emitter: address,
   deployer: address, quoteAddress: address, curve: address.nullable(),
   pool: z.strictObject({ manager: address, id: hash, hook: address }).nullable(),
   launchedAt: epoch, receivedAt: epoch, backfill: z.boolean(), block: count, blockHash: hash, transaction: hash,
   transactionIndex: count, logIndex: count, evidenceId: z.string(), sourceUrl: z.url(),
-  finality: z.literal("finalized"), identity: alphaIdentity.nullable().optional(),
+  finality: z.literal("finalized"), identity: alphaIdentity.nullable().optional(), marketSnapshot: poolMarketSnapshot.optional(),
 });
 const alphaCoverage = z.strictObject({
   protocols: z.array(z.string()), fromBlock: count.nullable(), throughBlock: count.nullable(),
@@ -154,11 +160,14 @@ const alphaCoverage = z.strictObject({
 const alphaLimit = z.number().int().min(1).max(100).optional();
 export const launchInput = z.strictObject({
   limit: alphaLimit, since: epoch.optional(), until: epoch.optional(), page: z.string().max(256).optional(),
+  includeMarketSnapshots: z.boolean().optional(),
 }).refine(({ since, until }) => since === undefined || until === undefined || since <= until, "since must be at or before until");
 export const launches = z.strictObject({
   chain: z.literal("Robinhood Chain"), state, launches: z.array(launch), reason: z.string(),
   revision: count.optional(), nextPage: z.string().nullable().optional(),
   coverage: alphaCoverage.optional(),
+  marketCoverage: z.strictObject({ state: z.enum(["available", "stale", "unavailable"]),
+    reason: z.string().nullable(), retrievedAt: epoch.nullable() }).optional(),
 });
 export const alphaEventsInput = z.strictObject({ after: count.optional(), limit: alphaLimit, includeSignals: z.boolean().optional() });
 const alphaFlowStatus = z.enum(["observed", "unavailable", "stale"]);
@@ -241,12 +250,6 @@ export const poolTapeSchema = z.strictObject({
   throughPosition: count.nullable(), swaps: z.array(curatedSwap), total: count,
 });
 export const curatedMarketsInput = z.strictObject({ id: curatedMarketId.optional() });
-const curatedMarketSnapshot = z.strictObject({
-  state: z.enum(["available", "stale"]), source: z.enum(["DEX Screener", "CoinMarketCap"]), sourceUrl: z.url(),
-  retrievedAt: epoch, observedAt: epoch.optional(), priceUsd: z.number().positive().nullable(), change24hPercent: z.number().nullable(),
-  volume24hUsd: z.number().nonnegative().nullable(), liquidityUsd: z.number().nonnegative().nullable(),
-  fdvUsd: z.number().positive().nullable(), baseAssetMetrics: z.literal("provider_pair_reversed").optional(),
-});
 export const curatedMarketSchema = z.strictObject({
   id: curatedMarketId, symbol: z.string(), chain: z.string(), network: z.string(), venue: z.string(), token: z.string(),
   quoteToken: z.string(), quoteUnit: z.enum(["WETH", "SOL"]), pool: z.string(), source: z.string(), poolUrl: z.url(),
@@ -264,9 +267,9 @@ export const curatedMarketSchema = z.strictObject({
     priceAt: epoch, supplyAt: epoch }).nullable(),
   marketCap: z.null(),
   snapshotCoverage: z.strictObject({ checkedAt: epoch.nullable(), reason: z.string().nullable() }).optional(),
-  snapshot: curatedMarketSnapshot.optional(),
+  snapshot: poolMarketSnapshot.optional(),
   researchVenue: z.strictObject({ pool: z.string(), venue: z.string(), poolUrl: z.url(),
-    snapshot: curatedMarketSnapshot.nullable() }).optional(),
+    snapshot: poolMarketSnapshot.nullable() }).optional(),
   volume24h: z.strictObject({ raw: rawAmount, from: epoch, to: epoch, source: z.string(), transactions: count }).optional(),
   priceHistory: z.array(z.strictObject({ at: epoch, value: z.number().positive(), position: count, hash: z.string().nullable(),
     source: z.string(), sourceUrl: z.url() })).optional(),

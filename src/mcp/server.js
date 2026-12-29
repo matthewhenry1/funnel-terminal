@@ -95,7 +95,7 @@ function buildServer(services, era) {
     schemas.movers, query.movers);
   register("get_news", "Chronological permitted publisher reports. Filter by channel, publisher, source category, explicit instrument or Unix milliseconds. timeBasis controls publication, observation, or retrieval time. An equity instrument filter includes SEC filings and entitled Alpaca headlines.",
     publisherInput, schemas.wire, query.wire);
-  register("get_token_launches", "Read the covered Robinhood Chain launch catalog with finalized transaction evidence.",
+  register("get_token_launches", "Read the covered Robinhood Chain launch catalog with finalized transaction evidence. Optionally include the latest retained exact-pool USD market observations.",
     schemas.launchInput, schemas.launches, query.launches);
   if (services.alphaSentiment) {
     register("get_alpha_sentiment", "Read published crypto fear-and-greed, U.S. household stock expectations, and U.S. financial stress in their original units, with source and timestamps.",

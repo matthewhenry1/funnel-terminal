@@ -1,157 +1,346 @@
 import { useState } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import type { z } from "zod";
-import type { launches } from "../mcp/contracts.js";
+import type { alphaCandidatesOutput, curatedMarketDirectorySchema, launches } from "../mcp/contracts.js";
 import type { alphaDiscoveryOutput } from "../onchain/alpha-discovery.js";
 import { age, short, stamp, TokenGlyph } from "./AlphaActivity.js";
+import { TokenArtwork } from "./TokenArtwork.js";
 import "./alpha-discovery.css";
 
 type Discovery = z.infer<typeof alphaDiscoveryOutput>;
 type Launches = z.infer<typeof launches>;
-export type DiscoveryNetwork = "" | "robinhood" | "solana";
+type Launch = Launches["launches"][number];
+type Board = z.infer<typeof alphaCandidatesOutput>;
+type Candidate = Board["candidates"][number];
+type Publication = NonNullable<Board["recentPublications"]>[number];
+type Markets = z.infer<typeof curatedMarketDirectorySchema>;
+type Market = Markets["markets"][number];
+export type DiscoveryNetwork = "" | "robinhood" | "solana" | "ethereum";
+export type DiscoveryLabel = "" | "launch" | "recent" | "trending" | "tracked" | "signal" | "active" | "earlier";
 type Feed<T> = { data: T | null; error: boolean };
-
-const usd = new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 2 });
-const change = new Intl.NumberFormat(undefined, { signDisplay: "exceptZero", maximumFractionDigits: 2 });
-const columns = [
-  ["symbol", "Token"], ["at", "Launch / first pool"], ["change", "1h change"],
-  ["volume", "1h volume"], ["liquidity", "Liquidity"],
-] as const;
-type SortKey = (typeof columns)[number][0];
+type Token = Discovery["tokens"][number];
+type ScopedToken = { token: Token; retrievedAt: number | null; delayed: boolean };
 type Row = {
-  key: string; address: string; symbol: string; name: string; icon: string | null | undefined;
-  network: DiscoveryNetwork; link: string; receipt: string | null; at: number | null;
-  change: number | null; volume: number | null; liquidity: number | null; meme: boolean; delayed: boolean;
+  key: string; address: string; network: Exclude<DiscoveryNetwork, "">;
+  launch?: Launch; jupiter?: ScopedToken; market?: Market; candidate?: Candidate; publication?: Publication;
+  labels: Set<DiscoveryLabel>;
 };
+const networks = { robinhood: "Robinhood Chain", solana: "Solana", ethereum: "Ethereum" };
+const labels = { launch: "Pons launch", recent: "First pool", trending: "Trending", tracked: "Tracked pool" };
+const signalLabels: Record<Candidate["signal"], string> = {
+  accelerating_buy_flow: "Volume acceleration", new_buy_flow: "New buying",
+  early_buy_flow: "Launch buying", net_buying: "Net buying",
+};
+const columns = [
+  ["symbol", "Token"], ["network", "Network"], ["labels", "Labels"], ["marketCap", "Market cap"], ["change", "24h change"],
+  ["volume", "24h volume"], ["liquidity", "Liquidity"], ["fdv", "Est. FDV"], ["signal", "Signal"],
+] as const;
+type SortKey = Exclude<(typeof columns)[number][0], "labels"> | "gross" | "net";
+type Reading = { value: number | null; source?: string; scope?: "Pool" | "Token"; at?: number | null; stale?: boolean };
+type Metrics = Record<"marketCap" | "change" | "volume" | "liquidity" | "fdv", Reading>;
 
-function compareRows(a: Row, b: Row, key: SortKey, ascending: boolean) {
-  const left = a[key];
-  const right = b[key];
-  if (left === null || right === null) return Number(left === null) - Number(right === null);
-  const order = typeof left === "string" ? left.localeCompare(String(right)) : left - Number(right);
-  return order * (ascending ? 1 : -1);
+const usd = new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", notation: "compact", maximumSignificantDigits: 3 });
+const percent = new Intl.NumberFormat(undefined, { signDisplay: "exceptZero", maximumFractionDigits: 2 });
+const flow = new Intl.NumberFormat(undefined, { signDisplay: "exceptZero", maximumSignificantDigits: 3 });
+
+function marketNetwork(market: Market): Row["network"] {
+  return market.chain === "eip155:1" ? "ethereum" : market.chain === "eip155:4663" ? "robinhood" : "solana";
 }
 
-function metric(key: SortKey, row: Row) {
-  if (key === "change") {
-    const value = row.change;
-    if (value === null) return "—";
-    return <span className={value > 0 ? "up" : value < 0 ? "down" : undefined}>{change.format(value)}%</span>;
-  }
-  if (key !== "liquidity" && key !== "volume") return null;
-  return row[key] === null ? "—" : usd.format(row[key]);
+function newestJupiter(previous: ScopedToken | undefined, current: ScopedToken) {
+  if (!previous) return current;
+  if (previous.delayed !== current.delayed) return previous.delayed ? current : previous;
+  const observed = (reading: ScopedToken) => reading.token.updatedAt ?? reading.retrievedAt ?? 0;
+  return observed(current) > observed(previous) ? current : previous;
 }
 
-export function AlphaDiscovery({ robinhood, solana, network, mode, onNetwork, onMode }: {
-  robinhood: Feed<Launches>; solana: Feed<Discovery>;
-  network: DiscoveryNetwork; mode: Discovery["mode"];
-  onNetwork: (value: DiscoveryNetwork) => void; onMode: (mode: Discovery["mode"]) => void;
+function rowMetrics(row: Row): Metrics {
+  const trackedSnapshot = row.market?.snapshot;
+  const launchSnapshot = row.launch?.marketSnapshot;
+  const jupiter = row.jupiter;
+  const strategyPool = row.candidate?.poolId ?? row.publication?.poolId ?? row.launch?.pool?.id ?? row.market?.pool;
+  // Keep a signal's swap statistics tied to its named pool. Token valuation can come from a token observation.
+  const pool = row.launch?.pool?.id === strategyPool && launchSnapshot ? launchSnapshot :
+    row.market?.pool === strategyPool ? trackedSnapshot : undefined;
+  const fromPool = (value: number | null | undefined): Reading => ({
+    value: value ?? null, scope: "Pool", source: pool?.source, at: pool?.observedAt ?? pool?.retrievedAt,
+    stale: pool?.state !== "available",
+  });
+  const fromJupiter = (value: number | null | undefined): Reading => ({
+    value: value ?? null, scope: "Token", source: jupiter && "Jupiter",
+    at: jupiter?.token.updatedAt ?? jupiter?.retrievedAt, stale: jupiter?.delayed,
+  });
+  const jupiterCap = fromJupiter(jupiter?.token.marketCapUsd);
+  const snapshot = pool?.marketCapUsd != null ? pool : trackedSnapshot ?? launchSnapshot;
+  const poolCap: Reading = { value: snapshot?.marketCapUsd ?? null, scope: "Token", source: snapshot?.source,
+    at: snapshot?.observedAt ?? snapshot?.retrievedAt, stale: snapshot?.state !== "available" };
+  const marketCap = jupiterCap.value !== null && (!jupiterCap.stale || poolCap.value === null || poolCap.stale)
+    ? jupiterCap : poolCap;
+  return { marketCap,
+    change: pool ? fromPool(pool.change24hPercent) : fromJupiter(jupiter?.token.change24hPercent),
+    volume: pool ? fromPool(pool.volume24hUsd) : fromJupiter(jupiter?.token.volume24hUsd),
+    liquidity: pool ? fromPool(pool.liquidityUsd) : fromJupiter(jupiter?.token.liquidityUsd),
+    fdv: pool ? fromPool(pool.fdvUsd) : fromJupiter(jupiter?.token.fdvUsd),
+  };
+}
+
+function metric(reading: Reading, isPercent = false, reason?: string) {
+  const { value, at, source, scope, stale } = reading;
+  const context = [source, scope, at == null ? null : stamp.format(at), stale && value !== null ? "Delayed" : null]
+    .filter(Boolean).join(" · ");
+  if (value === null) return <span className="muted" title={reason ?? (source ? "Unavailable from " + source : "Unavailable")}>—</span>;
+  return <span title={context} className={isPercent && value !== 0 ? value > 0 ? "up" : "down" : undefined}>
+    {isPercent ? percent.format(value) + "%" : usd.format(value)}
+  </span>;
+}
+
+export function AlphaDiscovery({ robinhood, recent, trending, pools, board, boardError, network, label, onNetwork, onLabel,
+  tokenId, poolId, inspect, inspectToken, inspectPool, inspectPublication, toolbar, paperHistory }: {
+  robinhood: Feed<Launches>; recent: Feed<Discovery>; trending: Feed<Discovery>; pools: Feed<Markets>;
+  board: Board | null; boardError: boolean; network: DiscoveryNetwork; label: DiscoveryLabel;
+  onNetwork: (value: DiscoveryNetwork) => void; onLabel: (value: DiscoveryLabel) => void;
+  tokenId?: string | null; poolId?: string | null;
+  inspect: (event: MouseEvent<HTMLAnchorElement>, candidate: Candidate) => void;
+  inspectToken: (event: MouseEvent<HTMLAnchorElement>, id: string) => void;
+  inspectPool: (event: MouseEvent<HTMLAnchorElement>, market: Market) => void;
+  inspectPublication: (cursor: number) => void;
+  toolbar: ReactNode; paperHistory: ReactNode;
 }) {
   const [search, setSearch] = useState("");
-  const [memes, setMemes] = useState(false);
-  const [sort, setSort] = useState<{ key: SortKey; ascending: boolean }>({ key: "at", ascending: false });
+  const [minVolume, setMinVolume] = useState("");
+  const [sort, setSort] = useState<{ key: SortKey; ascending: boolean }>({ key: "marketCap", ascending: false });
   const now = Date.now();
-  const showRobinhood = network !== "solana";
-  const showSolana = network !== "robinhood";
-  const through = robinhood.data?.coverage?.throughAt ?? null;
-  const retrievedAt = solana.data?.retrievedAt ?? null;
-  const delayedRobinhood = through !== null && (robinhood.error || now - through > 30 * 60_000);
-  const delayedSolana = solana.data?.state === "stale" || (solana.error && retrievedAt !== null);
-  const onlyMemes = network === "solana" && mode === "trending" && memes;
-  const extended = sort.key === "volume" || sort.key === "liquidity" || sort.key === "change";
-  const rows: Row[] = [
-    ...(showRobinhood ? robinhood.data?.launches ?? [] : []).map(launch => ({
-      key: launch.evidenceId, address: launch.contract, symbol: launch.identity?.symbol || short(launch.contract),
-      name: launch.identity?.name ?? "", icon: launch.identity?.imageUrl, network: "robinhood" as const,
-      link: `/alpha/${launch.id}`, receipt: launch.sourceUrl, at: launch.launchedAt, change: null, volume: null,
-      liquidity: null, meme: false, delayed: delayedRobinhood,
-    })),
-    ...(showSolana ? solana.data?.tokens ?? [] : []).map(token => ({
-      key: token.mint, address: token.mint, symbol: token.symbol, name: token.name, icon: token.icon,
-      network: "solana" as const, link: `https://jup.ag/tokens/${token.mint}`, receipt: null, at: token.firstPoolAt,
-      change: token.change1hPercent, volume: token.volume1hUsd, liquidity: token.liquidityUsd, meme: token.meme, delayed: delayedSolana,
-    })),
-  ];
-  const term = search.trim();
-  const visible = rows.filter(row => (!onlyMemes || row.meme) && (
-    [row.symbol, row.name].some(value => value.toLowerCase().includes(term.toLowerCase())) ||
-    (row.network === "solana" ? row.address.includes(term) : row.address.toLowerCase().includes(term.toLowerCase()))
-  )).toSorted((a, b) => compareRows(a, b, sort.key, sort.ascending));
+  const rows = new Map<string, Row>();
+  function coin(chain: Row["network"], address: string) {
+    const key = chain + ":" + (chain === "solana" ? address : address.toLowerCase());
+    let row = rows.get(key);
+    if (row === undefined) {
+      row = { key, address, network: chain, labels: new Set() };
+      rows.set(key, row);
+    }
+    return row;
+  }
+  for (const launch of robinhood.data?.launches ?? []) {
+    const row = coin("robinhood", launch.contract);
+    if (!row.launch || launch.launchedAt > row.launch.launchedAt) row.launch = launch;
+    row.labels.add("launch");
+  }
+  for (const [kind, feed] of [["recent", recent], ["trending", trending]] as const) {
+    for (const token of feed.data?.tokens ?? []) {
+      const row = coin("solana", token.mint);
+      row.jupiter = newestJupiter(row.jupiter, { token, retrievedAt: feed.data?.retrievedAt ?? null,
+        delayed: feed.error || feed.data?.state === "stale" });
+      row.labels.add(kind);
+    }
+  }
+  for (const market of pools.data?.markets ?? []) {
+    const row = coin(marketNetwork(market), market.token);
+    row.market ??= market;
+    row.labels.add("tracked");
+  }
+  if (board?.status === "observed" && !boardError) {
+    for (const candidate of board.candidates) {
+      const row = coin("robinhood", candidate.contract);
+      row.candidate ??= candidate;
+      row.labels.add("signal");
+      row.labels.add("active");
+    }
+  }
+  for (const publication of board?.recentPublications ?? []) {
+    const row = coin("robinhood", publication.id.split(":")[1]);
+    if (!row.publication || publication.publishedAt > row.publication.publishedAt) row.publication = publication;
+    row.labels.add("signal");
+    row.labels.add("earlier");
+  }
+  const visible = [...rows.values()].filter(row => (!network || row.network === network) && (!label || row.labels.has(label)))
+    .map(row => {
+      const token = row.jupiter?.token;
+      const identity = row.candidate?.identity ?? row.launch?.identity ?? row.publication?.identity;
+      const symbol = identity?.symbol || token?.symbol || row.market?.symbol || short(row.address);
+      const name = identity?.name || token?.name || row.market?.identity?.name || "";
+      const activeThrough = label === "earlier" ? null : row.candidate?.window.throughAt;
+      const signalAt = activeThrough ?? row.publication?.publishedAt ?? null;
+      return { ...row, symbol, name, icon: identity?.imageUrl ?? token?.icon, metrics: rowMetrics(row), signalAt };
+    })
+    .filter(row => {
+      const query = search.trim().toLowerCase();
+      const addresses = [row.address, row.market?.pool, row.launch?.pool?.id, row.candidate?.poolId, row.publication?.poolId];
+      if (![row.symbol, row.name].some(value => value.toLowerCase().includes(query)) &&
+          !addresses.some(value => row.network === "solana" ? value?.includes(search.trim()) : value?.toLowerCase().includes(query))) return false;
+      return !minVolume || (!row.metrics.volume.stale && row.metrics.volume.value !== null && row.metrics.volume.value >= Number(minVolume));
+    })
+    .sort((a, b) => {
+      let order;
+      switch (sort.key) {
+        case "symbol": order = a.symbol.localeCompare(b.symbol); break;
+        case "network": order = networks[a.network].localeCompare(networks[b.network]); break;
+        case "signal":
+          if (a.signalAt === null || b.signalAt === null) return Number(a.signalAt === null) - Number(b.signalAt === null);
+          order = a.signalAt - b.signalAt;
+          break;
+        case "gross":
+        case "net": {
+          const field = sort.key === "gross" ? "grossWei" : "netWei";
+          const leftValue = a.candidate?.[field] ?? (field === "netWei" ? a.publication?.netWei : null);
+          const rightValue = b.candidate?.[field] ?? (field === "netWei" ? b.publication?.netWei : null);
+          if (leftValue == null || rightValue == null) return Number(leftValue == null) - Number(rightValue == null);
+          order = Number(BigInt(leftValue) - BigInt(rightValue));
+          break;
+        }
+        default: {
+          const left = a.metrics[sort.key];
+          const right = b.metrics[sort.key];
+          const x = left.stale ? null : left.value;
+          const y = right.stale ? null : right.value;
+          if (x === null || y === null) {
+            return Number(x === null) - Number(y === null) || (b.signalAt ?? 0) - (a.signalAt ?? 0);
+          }
+          if (sort.key !== "marketCap" && sort.key !== "fdv" && left.scope !== right.scope) {
+            return left.scope === "Pool" ? -1 : 1;
+          }
+          order = x - y;
+        }
+      }
+      return order * (sort.ascending ? 1 : -1);
+    });
 
-  const robinhoodStatus = delayedRobinhood ? "Delayed" : robinhood.error || robinhood.data?.state === "unavailable" ? "Unavailable" :
-    !robinhood.data ? "Checking…" : through === null || robinhood.data.state === "partial" ? "Partial coverage" : null;
-  const solanaStatus = delayedSolana ? "Delayed" : solana.data?.reason === "rate_limited" ? "Rate limited" :
-    solana.error ? "Unavailable" :
-    !solana.data || solana.data.reason === "pending_collection" ? "Checking…" :
-    solana.data.state === "unavailable" ? "Unavailable" : null;
+  const launchThrough = robinhood.data?.coverage?.throughAt ?? null;
+  const ponsStatus = robinhood.error || robinhood.data?.state === "unavailable" ? "Unavailable" : !robinhood.data ? "Checking…" :
+    launchThrough === null ? "Partial coverage" : now - launchThrough > 30 * 60_000 ? "Delayed" : null;
+  const boardStatus = boardError || board?.status === "unavailable" ? "Unavailable" :
+    board?.status === "stale" ? "Delayed" : board?.status === "partial" ? "Partial scan" : !board ? "Checking…" :
+    board.candidates.length ? `${board.candidates.length} active` : "No active signals";
+  const jupiterStatus = (feed: Feed<Discovery>) => feed.error ? "Unavailable" : feed.data?.state === "stale" ? "Delayed" :
+    feed.data?.reason === "rate_limited" ? "Rate limited" :
+    !feed.data || feed.data.reason === "pending_collection" ? "Checking…" : feed.data.state === "unavailable" ? "Unavailable" : null;
+  const launchMarketCoverage = robinhood.data?.marketCoverage;
+  const launchMetricsStatus = launchMarketCoverage?.reason === "no_matching_pools" ? "No matched pools" :
+    launchMarketCoverage?.reason === "rate_limited" ? "Rate limited" :
+    launchMarketCoverage?.reason === "pending_collection" ? "Checking…" :
+    launchMarketCoverage?.state === "stale" ? "Delayed" : launchMarketCoverage?.state === "unavailable" ? "Unavailable" : null;
+  const showRobinhood = !network || network === "robinhood";
+  const showSolana = !network || network === "solana";
 
   return <section className="alpha-discovery" aria-label="Token discovery">
-    <div className="alpha-discovery-controls">
-      <label className="alpha-filter-search">
-        <input type="search" aria-label="Search discovery by name, symbol or address" placeholder="Find a token"
-          spellCheck={false} value={search} onChange={event => setSearch(event.currentTarget.value)}/>
-      </label>
-      <select className="glass-control" aria-label="Discovery network" value={network}
-        onChange={event => onNetwork(event.currentTarget.value as DiscoveryNetwork)}>
-        <option value="">All networks</option><option value="robinhood">Robinhood Chain</option><option value="solana">Solana</option>
-      </select>
-      {showSolana && <select className="glass-control" aria-label="Solana discovery feed" value={mode}
-        onChange={event => onMode(event.currentTarget.value as Discovery["mode"])}>
-        <option value="recent">Solana · New pools</option><option value="trending">Solana · Trending 1h</option>
-      </select>}
-      {network === "solana" && mode === "trending" && <label className="alpha-discovery-memes">
-        <input type="checkbox" checked={memes} onChange={event => setMemes(event.currentTarget.checked)}/> Memes only
-      </label>}
-      <select className="glass-control alpha-discovery-sort" aria-label="Sort discovery"
-        value={sort.key + ":" + (sort.ascending ? "asc" : "desc")} onChange={event => {
-          const [key, direction] = event.currentTarget.value.split(":") as [SortKey, "asc" | "desc"];
-          setSort({ key, ascending: direction === "asc" });
-        }}>
-        <option value="at:desc">Newest first</option><option value="at:asc">Oldest first</option>
-        <option value="symbol:asc">Token A–Z</option><option value="symbol:desc">Token Z–A</option>
-        <option value="change:desc">1h gainers</option><option value="change:asc">1h losers</option>
-        <option value="volume:desc">Highest 1h volume</option><option value="volume:asc">Lowest 1h volume</option>
-        <option value="liquidity:desc">Highest liquidity</option><option value="liquidity:asc">Lowest liquidity</option>
-      </select>
+    <div className="alpha-toolbar alpha-discovery-toolbar">
+      {toolbar}
+      <div className="alpha-discovery-controls">
+        <label className="alpha-filter-search">
+          <input type="search" aria-label="Search tokens by name, symbol or address" placeholder="Find a token" spellCheck={false}
+            value={search} onChange={event => setSearch(event.currentTarget.value)}/>
+        </label>
+        <select className="glass-control" aria-label="Network" value={network} onChange={event => onNetwork(event.currentTarget.value as DiscoveryNetwork)}>
+          <option value="">All networks</option>
+          {Object.entries(networks).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+        </select>
+        <select className="glass-control" aria-label="Discovery label" value={label} onChange={event => onLabel(event.currentTarget.value as DiscoveryLabel)}>
+          <option value="">All labels</option><option value="signal">Any signal</option><option value="active">Active signals</option>
+          <option value="earlier">Earlier signals</option>
+          {Object.entries(labels).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+        </select>
+        <select className="glass-control" aria-label="Minimum 24-hour volume in USD" value={minVolume} onChange={event => setMinVolume(event.currentTarget.value)}>
+          <option value="">Any volume</option><option value="100">$100+</option>
+          <option value="1000">$1K+</option><option value="10000">$10K+</option>
+        </select>
+        <select className="glass-control alpha-discovery-sort" aria-label="Sort discovery"
+          value={sort.key + (sort.ascending ? ":asc" : "")} onChange={event => {
+            const [key, direction] = event.currentTarget.value.split(":") as [SortKey, string?];
+            setSort({ key, ascending: direction === "asc" });
+          }}>
+          <option value="marketCap">Highest market cap</option><option value="change">24h gainers</option>
+          <option value="change:asc">24h losers</option><option value="volume">Highest 24h volume</option>
+          <option value="liquidity">Highest liquidity</option><option value="signal">Newest signal</option>
+          <option value="net">Net ETH flow</option><option value="gross">Gross ETH flow</option>
+          <option value="symbol:asc">Token A–Z</option>
+          {!["marketCap", "change", "volume", "liquidity", "signal", "net", "gross", "symbol:asc", "change:asc"]
+            .includes(sort.key + (sort.ascending ? ":asc" : "")) &&
+            <option value={sort.key + (sort.ascending ? ":asc" : "")}>{columns.find(([key]) => key === sort.key)?.[1]} {sort.ascending ? "↑" : "↓"}</option>}
+        </select>
+      </div>
     </div>
     <div className="alpha-discovery-source" role="status">
       {showRobinhood && <span><a href="https://robinhoodchain.blockscout.com/" target="_blank" rel="noreferrer">Pons launches ↗</a>
-        {robinhoodStatus && " · " + robinhoodStatus}
-        {through !== null && <> · Finalized through <time dateTime={new Date(through).toISOString()}>{stamp.format(through)}</time></>}
+        {ponsStatus && " · " + ponsStatus}
+        {launchThrough !== null && <> · Through <time dateTime={new Date(launchThrough).toISOString()}>{stamp.format(launchThrough)}</time></>}
       </span>}
-      {showSolana && <span><a href={solana.data?.source.url ?? "https://jup.ag/pulse"} target="_blank" rel="noreferrer">Jupiter ↗</a>
-        {solanaStatus && " · " + solanaStatus}
-        {retrievedAt !== null && <> · Checked <time dateTime={new Date(retrievedAt).toISOString()} title={stamp.format(retrievedAt)}>
-          {age(retrievedAt, now)} ago</time></>}
+      {showRobinhood && launchMetricsStatus && <span>Pons market data · {launchMetricsStatus}</span>}
+      {showSolana && <span><a href="https://jup.ag/pulse" target="_blank" rel="noreferrer">Jupiter ↗</a>
+        {jupiterStatus(recent) && ` · First pools ${jupiterStatus(recent)?.toLowerCase()}`}
+        {jupiterStatus(trending) && ` · Trending ${jupiterStatus(trending)?.toLowerCase()}`}
       </span>}
-      {visible.length > 0 && <span>{visible.length} shown{visible.length < rows.length ? " of " + rows.length : ""}</span>}
+      <span>Tracked pools{pools.error ? " · Unavailable" : !pools.data ? " · Checking…" : ""}</span>
+      {showRobinhood && <span>Robinhood signals · {boardStatus}</span>}
+      <span>{visible.length} {visible.length === 1 ? "token" : "tokens"} shown</span>
+      {["change", "volume", "liquidity"].includes(sort.key) && <span>Sorted within pool or token scope</span>}
     </div>
-    {visible.length > 0 ? <table aria-label="Discovered tokens in the latest retained feeds">
-      <thead><tr>{columns.map(([key, label]) => <th key={key} scope="col" data-col={key}
+    {paperHistory}
+    {visible.length > 0 ? <table aria-label="Alpha discovery">
+      <thead><tr>{columns.map(([key, caption]) => <th key={key} scope="col" data-col={key}
         aria-sort={sort.key === key ? sort.ascending ? "ascending" : "descending" : undefined}>
-        <button type="button" onClick={() => setSort(current => ({ key,
-          ascending: current.key === key ? !current.ascending : key === "symbol" }))}>
-          {label}{sort.key === key && <span aria-hidden="true">{sort.ascending ? " ↑" : " ↓"}</span>}
-        </button>
-      </th>)}<th scope="col">Evidence</th></tr></thead>
-      <tbody>{visible.map(row => <tr key={row.key}>
-        <th scope="row">
-          <a href={row.link} title={row.address} target={row.network === "solana" ? "_blank" : undefined} rel="noreferrer">
-            <TokenGlyph identity={{ symbol: row.symbol, name: row.name }} contract={row.address} imageUrl={row.icon}/>
-            <span><strong>{row.symbol}</strong><small>{row.name || short(row.address)}</small>
-              <small>{row.network === "solana" ? "Solana" : "Robinhood Chain"}{row.delayed ? " · Delayed" : ""}</small></span>
-          </a>
-        </th>
-        <td>{row.at === null ? "—" : <time dateTime={new Date(row.at).toISOString()} title={stamp.format(row.at)}>
-          {age(row.at, now)} ago</time>}
-          {extended && <small className="alpha-discovery-compact">{metric(sort.key, row)} {columns.find(([key]) => key === sort.key)?.[1].toLowerCase()}</small>}
-        </td>
-        <td data-col="change">{metric("change", row)}</td><td data-col="volume">{metric("volume", row)}</td>
-        <td data-col="liquidity">{metric("liquidity", row)}</td>
-        <td><a className="alpha-discovery-evidence" href={row.receipt ?? row.link} target="_blank" rel="noreferrer"
-          aria-label={`${row.receipt ? "Launch receipt" : "Jupiter token page"} for ${row.symbol}`}>
-          {row.receipt ? "Receipt" : "Jupiter"} ↗</a></td>
-      </tr>)}</tbody>
-    </table> : <p className="alpha-empty" role="status">
-      {rows.length > 0 ? "No tokens match these filters." : "No discovery rows available in the selected feeds."}</p>}
+        {key === "labels" ? caption : <button type="button" onClick={() => setSort(current => ({
+          key, ascending: current.key === key ? !current.ascending : key === "symbol" || key === "network",
+        }))}>{caption}{sort.key === key && <span aria-hidden="true">{sort.ascending ? " ↑" : " ↓"}</span>}</button>}
+      </th>)}</tr></thead>
+      <tbody>{visible.map(row => {
+        const robinhoodId = "4663:" + row.address.toLowerCase();
+        const primaryLink = row.market ? `/alpha?pool=${encodeURIComponent(row.market.id)}` : row.network === "robinhood" ?
+          `/alpha/${robinhoodId}` : `https://jup.ag/tokens/${row.address}`;
+        const selected = (!!poolId && row.market?.id === poolId) || (row.network === "robinhood" && robinhoodId === tokenId);
+        const rowLabels = [...row.labels].filter(key => key in labels).map(key => labels[key as keyof typeof labels]);
+        const candidate = label === "earlier" ? undefined : row.candidate;
+        const publication = row.publication;
+        const signal = candidate ?? publication;
+        const signalTimestamp = candidate?.window.throughAt ?? publication?.publishedAt;
+        const launchAt = row.launch?.launchedAt ?? row.jupiter?.token.firstPoolAt ?? row.candidate?.launchedAt;
+        const changeReason = row.metrics.change.scope === "Pool" && row.market?.snapshot?.baseAssetMetrics === "provider_pair_reversed" ?
+          `CoinMarketCap reports the 24-hour change for ${row.market.quoteUnit} on this pair.` : undefined;
+        return <tr key={row.key} data-selected={selected || undefined}>
+          <th scope="row" data-col="symbol">
+            <a className="alpha-discovery-identity" id={row.market ? `pool-row-${row.market.id}` : `alpha-row-${row.network === "robinhood" ? robinhoodId : row.key}`}
+              href={primaryLink} title={row.address} aria-current={selected || undefined}
+              target={!row.market && row.network === "solana" ? "_blank" : undefined} rel="noreferrer"
+              onClick={row.market ? event => inspectPool(event, row.market!) :
+                row.network === "robinhood" ? event => inspectToken(event, robinhoodId) : undefined}>
+              {row.market ? <TokenArtwork chain={row.market.chain} address={row.address} symbol={row.symbol}/> :
+                <TokenGlyph identity={{ symbol: row.symbol, name: row.name }} contract={row.address} imageUrl={row.icon}/>}
+              <span><strong>{row.symbol}</strong><small>{row.name || short(row.address)}</small>
+                <small className="alpha-discovery-mobile">{networks[row.network]}</small></span>
+            </a>
+          </th>
+          <td data-col="network">{networks[row.network]}</td>
+          <td data-col="labels">
+            {row.launch ? <a href={row.launch.sourceUrl} target="_blank" rel="noreferrer">Pons launch ↗</a> : null}
+            {rowLabels.filter(value => value !== "Pons launch").map(value => <span key={value}>{value}</span>)}
+            {launchAt != null && <small><time dateTime={new Date(launchAt).toISOString()} title={stamp.format(launchAt)}>
+              {age(launchAt, now)} ago</time></small>}
+          </td>
+          <td data-col="marketCap">{metric(row.metrics.marketCap)}
+            {row.metrics.marketCap.value !== null && row.metrics.marketCap.stale && <small>Delayed</small>}
+            <small className="alpha-discovery-mobile alpha-discovery-compact-metric">{row.metrics.liquidity.value !== null && <>Liq. {metric(row.metrics.liquidity)}</>}</small>
+          </td>
+          <td data-col="change">{metric(row.metrics.change, true, changeReason)}
+            {row.metrics.change.value !== null && row.metrics.change.stale && <small>Delayed</small>}
+            <small className="alpha-discovery-mobile alpha-discovery-compact-metric">{row.metrics.volume.value !== null && <>Vol. {metric(row.metrics.volume)}</>}</small>
+          </td>
+          <td data-col="volume">{metric(row.metrics.volume)}{row.metrics.volume.value !== null && <small>{row.metrics.volume.scope}{row.metrics.volume.stale && " · Delayed"}</small>}</td>
+          <td data-col="liquidity">{metric(row.metrics.liquidity)}
+            {row.metrics.liquidity.value !== null && row.metrics.liquidity.stale && <small>Delayed</small>}
+          </td>
+          <td data-col="fdv">{metric(row.metrics.fdv)}
+            {row.metrics.fdv.value !== null && row.metrics.fdv.stale && <small>Delayed</small>}
+          </td>
+          <td data-col="signal">{signal ? <>
+            {candidate ? <a className="alpha-discovery-tag" href={`/alpha/${candidate.id}`}
+              onClick={event => inspect(event, candidate)} title={candidate.poolId}>{signalLabels[signal.signal]}</a> :
+              publication && <button type="button" className="alpha-discovery-tag" onClick={() => inspectPublication(publication.cursor)}
+                title={publication.poolId}>Earlier · {signalLabels[signal.signal]}</button>}
+            <small>{flow.format(Number(signal.netWei) / 1e18)} ETH
+              {signalTimestamp != null && <> · <time dateTime={new Date(signalTimestamp).toISOString()} title={stamp.format(signalTimestamp)}>
+                {age(signalTimestamp, now)} ago</time></>}
+            </small>
+          </> : <span className="muted">—</span>}</td>
+        </tr>;
+      })}</tbody>
+    </table> : <p className="alpha-empty" role="status">{rows.size ? "No tokens match these filters." : "No discovery rows available yet."}</p>}
   </section>;
 }

@@ -1,18 +1,25 @@
-.alpha-discovery-controls, .alpha-discovery-source {
+.alpha-discovery-tools, .alpha-discovery-controls, .alpha-discovery-source {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
-  padding: 10px 0;
+  gap: 6px;
+  min-width: 0;
 }
-.alpha-discovery-controls .alpha-filter-search { width: 220px; }
-.alpha-discovery-memes { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 12px; cursor: pointer; }
-.alpha-discovery-source { color: var(--muted); font-size: 11px; padding-block: 0 10px; }
-.alpha-discovery-source a, .alpha-discovery .alpha-discovery-evidence { color: var(--accent); }
-.alpha-discovery table { width: 100%; border-collapse: collapse; table-layout: fixed; font-variant-numeric: tabular-nums; }
-.alpha-discovery th, .alpha-discovery td { text-align: end; padding: 8px 10px; border-bottom: 1px solid var(--border); }
-.alpha-discovery thead th { color: var(--muted); font-size: 11px; font-weight: 600; padding-block: 0; }
-.alpha-discovery thead button {
+.alpha-discovery-toolbar .glass-control {
+  min-height: 35px;
+  padding-inline: 9px;
+  font-size: 12px;
+}
+.alpha-discovery-controls .alpha-filter-search { width: 160px; }
+.alpha-discovery-source { color: var(--muted); gap: 4px 14px; font-size: 11px; padding: 0 8px 10px; }
+.alpha-discovery-source a, .alpha-discovery td[data-col="labels"] a { color: var(--accent); }
+.alpha-discovery-history { position: relative; border-block: 1px solid var(--border); padding: 8px; }
+.alpha-history-close { float: inline-end; margin-block: 6px 2px; margin-inline-start: 5px; }
+.alpha-discovery-history .alpha-paper-head { min-height: 36px; }
+.alpha-discovery > table { width: 100%; border-collapse: collapse; table-layout: fixed; font-variant-numeric: tabular-nums; }
+.alpha-discovery > table :is(th, td) { text-align: end; padding: 8px 9px; border-bottom: 1px solid var(--border); }
+.alpha-discovery > table thead th { color: var(--muted); font-size: 11px; font-weight: 600; padding-block: 0; }
+.alpha-discovery > table thead button {
   background: none;
   border: 0;
   color: inherit;
@@ -21,23 +28,59 @@
   min-height: 36px;
   padding: 2px 0;
 }
-.alpha-discovery thead button:hover, .alpha-discovery [aria-sort] { color: var(--ink); }
-.alpha-discovery th:first-child { text-align: start; width: 34%; }
-.alpha-discovery tbody td { font-size: 13px; }
-.alpha-discovery tbody tr:is(:hover, :focus-within) { background: var(--soft); }
-.alpha-discovery tbody a { display: flex; width: fit-content; max-width: 100%; align-items: center; gap: 9px; color: inherit; text-decoration: none; }
-.alpha-discovery tbody a:hover { text-decoration: underline; text-underline-offset: 3px; }
-.alpha-discovery tbody a > span:last-child { min-width: 0; }
-.alpha-discovery tbody strong, .alpha-discovery tbody small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.alpha-discovery tbody strong { font-size: 13px; font-weight: 650; }
-.alpha-discovery tbody small { color: var(--muted); font-size: 11px; font-weight: 450; }
-.alpha-discovery .alpha-discovery-evidence { margin-inline-start: auto; }
-.alpha-discovery .alpha-discovery-sort, .alpha-discovery .alpha-discovery-compact { display: none; }
+.alpha-discovery > table thead button:hover, .alpha-discovery [aria-sort] { color: var(--ink); }
+.alpha-discovery > table :is([data-col="symbol"], [data-col="network"], [data-col="labels"], [data-col="signal"]) { text-align: start; }
+.alpha-discovery > table th[data-col="symbol"] { width: 20%; }
+.alpha-discovery > table th[data-col="network"] { width: 10%; }
+.alpha-discovery > table th[data-col="labels"] { width: 12%; }
+.alpha-discovery > table th[data-col="signal"] { width: 16%; }
+.alpha-discovery > table tbody td { font-size: 12px; white-space: normal; overflow-wrap: anywhere; }
+.alpha-discovery > table td[data-col="marketCap"], .alpha-discovery > table td[data-col="change"] { font-size: 13px; font-weight: 630; }
+.alpha-discovery > table tbody tr:is(:hover, :focus-within) { background: var(--soft); }
+.alpha-discovery > table tbody tr[data-selected] { background: var(--selected); }
+.alpha-discovery > table td[data-col="labels"] > :is(span, a) { display: block; }
+.alpha-discovery-identity {
+  display: flex; width: fit-content; max-width: 100%; align-items: center; gap: 8px; min-height: 36px;
+  color: inherit; font-weight: 620; text-decoration: none;
+}
+.alpha-discovery-identity:hover strong { text-decoration: underline; text-underline-offset: 3px; }
+.alpha-discovery-identity > span:last-child { min-width: 0; }
+.alpha-discovery-identity strong, .alpha-discovery-identity small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.alpha-discovery-identity .token-artwork { width: 29px; height: 29px; border-radius: 7px; }
+.alpha-discovery > table small { display: block; color: var(--muted); font-size: 10px; font-weight: 450; }
+.alpha-discovery-tag {
+  display: inline-block; max-width: 100%; padding: 3px 6px; border: 0; border-radius: 6px;
+  color: var(--accent); background: var(--soft); font: inherit; text-align: start; white-space: normal; text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.alpha-discovery-tag:hover { text-decoration: underline; text-underline-offset: 3px; }
+.alpha-discovery > table .alpha-discovery-mobile, .alpha-discovery > table .alpha-discovery-mobile:empty { display: none; }
 
+@container (max-width: 800px) {
+  .alpha-discovery > table :is([data-col="network"], [data-col="fdv"]) { display: none; }
+  .alpha-discovery > table .alpha-discovery-mobile:not(.alpha-discovery-compact-metric):not(:empty) { display: block; }
+  .alpha-discovery > table th[data-col="symbol"] { width: 22%; }
+  .alpha-discovery > table th[data-col="signal"] { width: 20%; }
+}
 @container (max-width: 640px) {
-  .alpha-discovery [data-col="change"], .alpha-discovery [data-col="volume"], .alpha-discovery [data-col="liquidity"] { display: none; }
-  .alpha-discovery .alpha-discovery-sort, .alpha-discovery .alpha-discovery-compact { display: block; }
-  .alpha-discovery th:first-child { width: 46%; }
-  .alpha-discovery th, .alpha-discovery td { padding-inline: 5px; }
-  .alpha-discovery-controls .alpha-filter-search { width: 100%; }
+  .alpha-discovery > table :is([data-col="labels"], [data-col="volume"], [data-col="liquidity"]) { display: none; }
+  .alpha-discovery > table :is(th, td) { padding-inline: 5px; }
+  .alpha-discovery > table .alpha-discovery-compact-metric:not(:empty) { display: block; }
+  .alpha-discovery > table th[data-col="symbol"] { width: 30%; }
+  .alpha-discovery > table th[data-col="signal"] { width: 30%; }
+  .alpha-discovery-controls .alpha-filter-search { flex: 1 1 155px; }
+  .alpha-discovery-tag { padding-inline: 4px; }
+}
+@container (max-width: 400px) {
+  .alpha-discovery-tools, .alpha-discovery-controls { flex: 1 1 100%; }
+  .alpha-discovery-controls select { flex: 1 1 112px; }
+  .alpha-discovery-controls .alpha-filter-search { flex-basis: 100%; }
+  .alpha-discovery > table th[data-col="symbol"] { width: 28%; }
+  .alpha-discovery > table th[data-col="signal"] { width: 26%; }
+  .alpha-discovery > table [data-col="signal"] { padding-inline-start: 9px; }
+  .alpha-discovery > table thead button { max-width: 100%; font-size: 10px; line-height: 1.15; }
+  .alpha-discovery-identity { gap: 4px; }
+  .alpha-discovery-identity :is(.alpha-token-glyph,.token-artwork) { width: 21px; height: 21px; flex-basis: 21px; }
+  .alpha-discovery > table td[data-col="change"], .alpha-discovery > table td[data-col="marketCap"] { font-size: 12px; }
+  .alpha-discovery-toolbar .glass-control, .alpha-discovery-toolbar :is(.alpha-views button,input) { min-height: 42px; }
 }

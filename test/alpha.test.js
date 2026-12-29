@@ -1438,3 +1438,71 @@ test("Alpha serves retained launches and replay through HTTP and MCP across dupl
   assert.equal(changes.events[0].evidence.originalCursor, first.nextCursor);
   assert.equal((await api("events", "?after=" + changes.nextCursor)).events.length, 0);
 });
+
+test("Pons market metrics use one bounded batch and the same stored observations for HTTP and MCP", async t => {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  const state = durableState(db);
+  let collector = new AlphaCollector(state);
+  collector.save({ ...collector.status(), head: { number: launchBlock, at: now, hash: log.blockHash } });
+  const sample = decodeLaunch(log, { number: launchBlock, hash: log.blockHash, at }, receiptLogs);
+  const insert = db.prepare("INSERT INTO alpha_launches VALUES (?, ?, ?, '{}', ?, NULL)");
+  const launches = Array.from({ length: 26 }, (_, i) => {
+    const contract = "0x" + String(i + 1).padStart(40, "0");
+    const pool = { ...sample.pool, id: "0x" + String(i + 10).padStart(64, "0") };
+    const launch = { ...sample, id: "4663:" + contract, contract, pool, launchedAt: now - i, receivedAt: now, backfill: false };
+    const cursor = collector.event("launch.observed", sample.block, now, {});
+    insert.run(cursor, sample.block, launch.launchedAt, JSON.stringify(launch));
+    return launch;
+  });
+  const launch = launches[0];
+  const pair = { chainId: "robinhood", pairAddress: launch.pool.id.toUpperCase(), baseToken: { address: launch.contract },
+    quoteToken: { address: launch.quoteAddress }, marketCap: 100_000, fdv: 200_000,
+    liquidity: { usd: 1_000 }, volume: { h24: 0 } };
+  let limited = false;
+  const fetcher = t.mock.method(globalThis, "fetch", async url => {
+    assert.deepEqual(String(url).split("/").at(-1).split(","), launches.slice(0, 25).map(row => row.contract));
+    return limited ? new Response(null, { status: 429 }) : Response.json([
+      { ...pair, chainId: "ethereum", marketCap: 1 },
+      { ...pair, baseToken: pair.quoteToken, quoteToken: pair.baseToken, marketCap: 2 },
+      { ...pair, quoteToken: { address: launches[1].contract }, marketCap: 3 },
+      { ...pair, pairAddress: launches[25].pool.id, baseToken: { address: launches[25].contract }, marketCap: 4 },
+      pair,
+    ]);
+  });
+  await collector.refreshLaunchPoolSnapshots();
+  await collector.refreshLaunchPoolSnapshots();
+  assert.equal(fetcher.mock.callCount(), 1);
+  const env = { ALPHA_COLLECTOR: { getByName: () => ({ fetch: (url, init) => collector.fetch(new Request(url, init)) }) } };
+  const origin = "https://terminal.test";
+  const read = async query => (await worker.fetch(new Request(origin + "/api/alpha/launches?" + query), env)).json();
+  assert.equal((await read("limit=26")).launches[0].marketSnapshot, undefined);
+  const result = await read("limit=26&includeMarketSnapshots=true");
+  assert.equal(result.marketCoverage.state, "available");
+  assert.equal(result.launches.filter(row => row.marketSnapshot).length, 1);
+  const market = result.launches[0].marketSnapshot;
+  assert.equal(market.marketCapUsd, 100_000);
+  assert.equal(market.fdvUsd, 200_000);
+  assert.equal(market.volume24hUsd, 0);
+  assert.equal(market.change24hPercent, null);
+  const client = new Client({ name: "alpha-launch-markets-test", version: "1" });
+  t.after(() => client.close());
+  await client.connect(new StreamableHTTPClientTransport(new URL("/mcp", origin), {
+    fetch: (request, init) => worker.fetch(new Request(request, init), env),
+  }));
+  const reply = await client.callTool({ name: "get_token_launches", arguments: { limit: 26, includeMarketSnapshots: true } });
+  assert.equal(reply.isError, undefined, JSON.stringify(reply.content));
+  assert.deepEqual(reply.structuredContent, result);
+  assert.equal(fetcher.mock.callCount(), 1);
+  now += 5 * 60_000;
+  limited = true;
+  await collector.refreshLaunchPoolSnapshots();
+  collector = new AlphaCollector(state);
+  await collector.refreshLaunchPoolSnapshots();
+  const delayed = await read("limit=1&includeMarketSnapshots=true");
+  assert.deepEqual(delayed.launches[0].marketSnapshot, { ...market, state: "stale" });
+  assert.equal(delayed.marketCoverage.reason, "rate_limited");
+  assert.equal(fetcher.mock.callCount(), 2);
+});

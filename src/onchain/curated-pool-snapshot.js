@@ -1,5 +1,9 @@
 const endpoint = "https://api.dexscreener.com/latest/dex/pairs/";
 const source = "DEX Screener";
+const robinhoodTokenEndpoint = "https://api.dexscreener.com/tokens/v1/robinhood/";
+export const launchPoolSnapshotLimit = 25;
+export const launchPoolSnapshotInterval = 5 * 60_000;
+const launchPoolRetryInterval = 15 * 60_000;
 export const poolSnapshotInterval = 2 * 60_000;
 const maxAge = 3 * poolSnapshotInterval;
 const networks = { "eip155:4663": "robinhood", "eip155:1": "ethereum" };
@@ -47,23 +51,67 @@ export async function collectPoolSnapshot(market, previous, { fetcher = fetch, n
       matches(pair.pairAddress, market.pool) && matches(pair.baseToken?.address, market.token) &&
       matches(pair.quoteToken?.address, market.quoteToken));
     if (!pair) return failed("pool_identity_unverified");
-    const priceUsd = currency(pair.priceUsd, Number.MIN_VALUE);
-    const volume24hUsd = currency(pair.volume?.h24);
-    const liquidityUsd = currency(pair.liquidity?.usd);
-    const fdvUsd = currency(pair.fdv, Number.MIN_VALUE);
-    const change = pair.priceChange?.h24;
-    const change24hPercent = typeof change === "number" && Number.isFinite(change) ? change : null;
-    if ([priceUsd, volume24hUsd, liquidityUsd, fdvUsd, change24hPercent].every(item => item === null)) {
-      return failed("empty_provider_metrics");
-    }
     const retrievedAt = now();
-    return { reason: null, checkedAt: retrievedAt, snapshot: {
-      source, sourceUrl: "https://dexscreener.com/" + chain + "/" + market.pool, retrievedAt,
-      priceUsd, change24hPercent, volume24hUsd, liquidityUsd, fdvUsd,
-    } };
+    const snapshot = dexSnapshot(pair, chain, market.pool, retrievedAt);
+    return snapshot ? { reason: null, checkedAt: retrievedAt, snapshot } : failed("empty_provider_metrics");
   } catch {
     return failed("source_unavailable");
   }
+}
+
+function dexSnapshot(pair, chain, pool, retrievedAt) {
+  const priceUsd = currency(pair.priceUsd, Number.MIN_VALUE);
+  const volume24hUsd = currency(pair.volume?.h24);
+  const liquidityUsd = currency(pair.liquidity?.usd);
+  const fdvUsd = currency(pair.fdv, Number.MIN_VALUE);
+  const marketCapUsd = currency(pair.marketCap, Number.MIN_VALUE);
+  const change = pair.priceChange?.h24;
+  const change24hPercent = typeof change === "number" && Number.isFinite(change) ? change : null;
+  if ([priceUsd, volume24hUsd, liquidityUsd, fdvUsd, marketCapUsd, change24hPercent].every(value => value === null)) return null;
+  return { source, sourceUrl: "https://dexscreener.com/" + chain + "/" + pool, retrievedAt,
+    priceUsd, change24hPercent, volume24hUsd, liquidityUsd, fdvUsd, marketCapUsd };
+}
+
+export async function collectLaunchPoolSnapshots(launches, previous, { fetcher = fetch, now = Date.now } = {}) {
+  const checkedAt = now();
+  const deferred = reason => ({ checkedAt, reason, retrievedAt: previous?.retrievedAt ?? null,
+    retryAt: checkedAt + launchPoolRetryInterval, snapshots: previous?.snapshots ?? {} });
+  const markets = new Map(launches.slice(0, launchPoolSnapshotLimit).filter(launch => launch.pool)
+    .map(launch => [launch.pool.id, launch]));
+  const tokens = [...new Set([...markets.values()].map(launch => launch.contract))];
+  if (!tokens.length) return { checkedAt, reason: null, retrievedAt: null,
+    retryAt: checkedAt + launchPoolSnapshotInterval, snapshots: {} };
+  try {
+    const response = await fetcher(robinhoodTokenEndpoint + tokens.join(","), {
+      redirect: "manual", signal: AbortSignal.timeout(5500),
+    });
+    if (!response.ok) return deferred(response.status === 429 ? "rate_limited" : "source_unavailable");
+    const pairs = await response.json();
+    if (!Array.isArray(pairs)) return deferred("invalid_response");
+    const retrievedAt = now();
+    const snapshots = {};
+    for (const pair of pairs) {
+      if (pair?.chainId !== "robinhood" || typeof pair.pairAddress !== "string") continue;
+      const pool = pair.pairAddress.toLowerCase();
+      const launch = markets.get(pool);
+      if (!launch || snapshots[pool] || !sameAddress({ kind: "evm" }, pair.baseToken?.address, launch.contract) ||
+          !sameAddress({ kind: "evm" }, pair.quoteToken?.address, launch.quoteAddress)) continue;
+      const snapshot = dexSnapshot(pair, "robinhood", pool, retrievedAt);
+      if (snapshot) snapshots[pool] = snapshot;
+    }
+    return { checkedAt, reason: null, retrievedAt, retryAt: checkedAt + launchPoolSnapshotInterval, snapshots };
+  } catch {
+    return deferred("source_unavailable");
+  }
+}
+
+export function launchPoolSnapshotReading(record, now = Date.now()) {
+  const retrievedAt = record?.retrievedAt ?? null;
+  if (retrievedAt === null) return { state: "unavailable", retrievedAt, reason: record?.reason ?? "pending_collection" };
+  if (record.reason || now - retrievedAt > 2 * launchPoolSnapshotInterval) {
+    return { state: "stale", retrievedAt, reason: record.reason ?? "previous_observation" };
+  }
+  return { state: "available", retrievedAt, reason: Object.keys(record.snapshots).length ? null : "no_matching_pools" };
 }
 
 async function coinMarketCapSnapshot(market, apiKey, fetcher, now) {

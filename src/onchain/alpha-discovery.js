@@ -8,6 +8,7 @@ const amount = z.number().nonnegative().nullable();
 const token = z.strictObject({
   mint, name: z.string(), symbol: z.string(), icon: z.url().nullable(), meme: z.boolean(), firstPoolAt: time.nullable(),
   updatedAt: time.nullable(), liquidityUsd: amount, volume1hUsd: amount, change1hPercent: z.number().nullable(),
+  marketCapUsd: amount.optional(), fdvUsd: amount.optional(), volume24hUsd: amount.optional(), change24hPercent: z.number().nullable().optional(),
 });
 const feed = z.strictObject({
   state: z.enum(["available", "stale", "unavailable"]), reason: z.string().nullable(), retrievedAt: time.nullable(),
@@ -26,6 +27,17 @@ function asTime(value, now) {
 }
 function asNumber(value) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function nonnegative(value) {
+  const number = asNumber(value);
+  return number !== null && number >= 0 ? number : null;
+}
+
+function usdVolume(stats) {
+  const buyVolume = nonnegative(stats?.buyVolume);
+  const sellVolume = nonnegative(stats?.sellVolume);
+  return buyVolume !== null && sellVolume !== null ? asNumber(buyVolume + sellVolume) : null;
 }
 
 export function discoveryReading(mode, snapshot, now = Date.now()) {
@@ -51,18 +63,16 @@ export async function collectAlphaDiscovery(mode, previous, { key, now = Date.no
     for (const row of rows.slice(0, 50)) {
       if (!mint.safeParse(row?.id).success || typeof row.symbol !== "string" || !row.symbol.trim() || tokens.has(row.id)) continue;
       const stats = row.stats1h;
-      const buyVolume = asNumber(stats?.buyVolume);
-      const sellVolume = asNumber(stats?.sellVolume);
-      const reportedLiquidity = asNumber(row.liquidity);
       const firstPoolAt = asTime(row.firstPool?.createdAt, now);
       if (mode === "recent" && firstPoolAt === null) continue;
       tokens.set(row.id, {
         icon: typeof row.icon === "string" && /^https:\/\/static\.datapi\.jup\.ag\/token-icons\/[a-zA-Z0-9_.-]+$/.test(row.icon) ? row.icon : null,
         mint: row.id, name: typeof row.name === "string" ? row.name.trim().slice(0, 120) : "",
         symbol: row.symbol.trim().slice(0, 40), meme: Array.isArray(row.tags) && row.tags.includes("meme"),
-        updatedAt: asTime(row.updatedAt, now), firstPoolAt, liquidityUsd: reportedLiquidity >= 0 ? reportedLiquidity : null,
-        volume1hUsd: buyVolume !== null && sellVolume !== null && buyVolume >= 0 && sellVolume >= 0 ? buyVolume + sellVolume : null,
-        change1hPercent: asNumber(stats?.priceChange),
+        updatedAt: asTime(row.updatedAt, now), firstPoolAt, liquidityUsd: nonnegative(row.liquidity),
+        marketCapUsd: nonnegative(row.mcap), fdvUsd: nonnegative(row.fdv),
+        volume1hUsd: usdVolume(stats), change1hPercent: asNumber(stats?.priceChange),
+        volume24hUsd: usdVolume(row.stats24h), change24hPercent: asNumber(row.stats24h?.priceChange),
       });
     }
     if (rows.length && !tokens.size) return failed("invalid_response");

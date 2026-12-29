@@ -52,7 +52,7 @@ The [bounded acquisition probe](../scripts/probe-alpha-strategy-data.mjs) obtain
 
 Keep Discover as a sortable table of **what appeared, why it qualified and whether the route can quote**. Offer strategy, network, venue/quote asset, freshness and evidence-state filters. Default to time within the selected strategy and show its rule version and coverage. Include token/pool identity, the source-native observation, evidence time, age, status of both legs for the stated size, and the reason a row is watch-only or unmeasured. Use names and artwork for recognition and contracts for disambiguation. Allow a token to appear in several lanes. Preserve first discovery and the latest evidence within each lane.
 
-The detail view aligns the observed event, publication and simulated decisions with exact-pool candles. Use gaps for unavailable candle windows, and distinguish validated quiet intervals from unknown coverage. Show source overlaps by exact identity. Present fixed-horizon paper results with their denominators and a matched control in Signals. Keep mobile filters and sorting keyboard accessible. Enable a profitability rank after matched, cost-adjusted results exist over a fresh holdout.
+The detail view aligns the observed event, publication and simulated decisions with exact-pool candles. Use gaps for unavailable candle windows, and distinguish validated quiet intervals from unknown coverage. Show source overlaps by exact identity. Present fixed-horizon paper results with their denominators and a matched control in Discover’s paper history. Keep mobile filters and sorting keyboard accessible. Enable a profitability rank after matched, cost-adjusted results exist over a fresh holdout.
 
 ## Browser and MCP contract
 

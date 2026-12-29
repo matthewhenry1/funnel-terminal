@@ -3,7 +3,7 @@ import { tendiesFallbackRpcUrl } from "../market/tendies.js";
 import { alphaRpc, blockRequest, blockTag, decodeLaunch, parseBlock, ponsV3, quantity, robinhoodChain, robinhoodChainId } from "../onchain/robinhood-launches.js";
 import { activityFreshMs, activityScheduleMs, collectPoolActivity, emptyPoolActivity, nativeEth, summarizePoolActivity } from "../onchain/robinhood-activity.js";
 import { collectTokenMetadata, emptyAlphaToken, launchContext, metadataMaxAge, tokenMarket } from "../onchain/robinhood-research.js";
-import { marketSnapshotReading, refreshMarketSnapshot } from "../onchain/curated-pool-snapshot.js";
+import { collectLaunchPoolSnapshots, launchPoolSnapshotLimit, launchPoolSnapshotReading, marketSnapshotReading, refreshMarketSnapshot } from "../onchain/curated-pool-snapshot.js";
 import { collectCuratedMarket, curatedMarketDirectory, curatedMarkets, emptyCuratedMarket, marketMaxFinalityLagMs } from "../onchain/curated-markets.js";
 import { publishAlphaBoard } from "../onchain/alpha-board.js";
 import { alphaCandidateHistoryMs, alphaCandidateLookbackMs, alphaCandidates, defaultAlphaCandidateLimit, maxAlphaCandidateLimit } from "../onchain/alpha-candidates.js";
@@ -63,6 +63,7 @@ export class AlphaCollector {
     this.recentSwaps = new RobinhoodTape();
     this.pendingMarkets = new Map();
     this.pendingSnapshots = null;
+    this.launchPoolSnapshots = undefined;
     this.pendingBackfills = new Map();
     this.pendingPoolTapes = new Map();
     this.poolTapeReads = new Map();
@@ -164,14 +165,38 @@ export class AlphaCollector {
   collectPoolSnapshots() {
     const tracked = curatedMarkets.flatMap(market => market.researchVenue ?
       [market, { ...market, ...market.researchVenue }] : [market]);
-    this.pendingSnapshots ??= Promise.all(tracked.map(async market => {
-      const key = "pool-snapshot:" + market.id;
-      const record = this.poolSnapshotRecord(market.id);
-      const next = await refreshMarketSnapshot(market, record, { apiKey: this.coinMarketCapKey });
-      if (next === record) return;
-      this.sql.exec("INSERT OR REPLACE INTO alpha_status VALUES (?, ?)", key, JSON.stringify(next));
-    })).finally(() => { this.pendingSnapshots = null; });
+    this.pendingSnapshots ??= Promise.all([
+      ...tracked.map(async market => {
+        const key = "pool-snapshot:" + market.id;
+        const record = this.poolSnapshotRecord(market.id);
+        const next = await refreshMarketSnapshot(market, record, { apiKey: this.coinMarketCapKey });
+        if (next === record) return;
+        this.sql.exec("INSERT OR REPLACE INTO alpha_status VALUES (?, ?)", key, JSON.stringify(next));
+      }),
+      this.refreshLaunchPoolSnapshots(),
+    ]).finally(() => { this.pendingSnapshots = null; });
     return this.pendingSnapshots;
+  }
+
+  launchPoolSnapshotRecord() {
+    if (this.launchPoolSnapshots === undefined) {
+      const record = this.rows("SELECT payload FROM alpha_status WHERE key = 'launch-pool-snapshots'")[0];
+      this.launchPoolSnapshots = record ? JSON.parse(record.payload) : null;
+    }
+    return this.launchPoolSnapshots;
+  }
+
+  async refreshLaunchPoolSnapshots() {
+    const previous = this.launchPoolSnapshotRecord();
+    if (previous && previous.retryAt > Date.now()) return;
+    const launches = this.rows(`SELECT payload, orphaned_cursor FROM alpha_launches
+      ORDER BY block_time DESC, cursor DESC LIMIT ?`, launchPoolSnapshotLimit)
+      .filter(row => row.orphaned_cursor === null).map(row => JSON.parse(row.payload));
+    const next = await collectLaunchPoolSnapshots(launches, previous);
+    if (next.retrievedAt !== null || next.reason) {
+      this.sql.exec("INSERT OR REPLACE INTO alpha_status VALUES ('launch-pool-snapshots', ?)", JSON.stringify(next));
+    }
+    this.launchPoolSnapshots = next;
   }
 
   collectMarkets() {
@@ -882,7 +907,7 @@ export class AlphaCollector {
       lastSuccessAt: status.lastSuccessAt, finalized: true };
   }
 
-  launches({ limit = 25, since = 0, until = Number.MAX_SAFE_INTEGER, page } = {}) {
+  launches({ limit = 25, since = 0, until = Number.MAX_SAFE_INTEGER, page, includeMarketSnapshots } = {}) {
     const status = this.status();
     const { head, earliestCursor } = this.bounds(status);
     let snapshot = head;
@@ -911,13 +936,17 @@ export class AlphaCollector {
         AND (orphaned_cursor IS NULL OR orphaned_cursor > ?) AND block_time BETWEEN ? AND ?
       ORDER BY block_time DESC, block DESC, cursor DESC LIMIT ?`,
     snapshot, beforeTime, beforeTime, beforeBlock, beforeBlock, before, snapshot, since, until, limit + 1);
+    const marketRecord = includeMarketSnapshots ? this.launchPoolSnapshotRecord() : null;
+    const marketCoverage = includeMarketSnapshots ? launchPoolSnapshotReading(marketRecord) : null;
     const launches = rows.slice(0, limit).map(row => {
       const launch = JSON.parse(row.payload);
-      return { ...launch, identity: this.identity(launch.id, launch.evidenceId) };
+      const snapshot = launch.pool && marketRecord?.snapshots[launch.pool.id];
+      return { ...launch, identity: this.identity(launch.id, launch.evidenceId),
+        ...(snapshot && { marketSnapshot: { ...snapshot, state: marketCoverage.state } }) };
     });
     const edge = rows[limit - 1];
     const nextPage = rows.length > limit ? btoa(JSON.stringify(["alpha-v1", since, until, snapshot, edge.cursor, edge.block_time, edge.block])) : null;
-    return { ...base, revision: snapshot, nextPage, launches };
+    return { ...base, revision: snapshot, nextPage, launches, ...(marketCoverage && { marketCoverage }) };
   }
 
   token({ id }) {

@@ -7,7 +7,7 @@ const market = curatedMarkets[0];
 const now = 1_798_553_000_000;
 const sourcePair = { chainId: "robinhood", pairAddress: market.pool.toUpperCase(),
   baseToken: { address: market.token }, quoteToken: { address: market.quoteToken },
-  priceUsd: "0.002866", priceChange: { h24: -6.91 }, volume: { h24: 0 }, liquidity: { usd: 212810.29 }, fdv: 2727897 };
+  priceUsd: "0.002866", priceChange: { h24: -6.91 }, volume: { h24: 0 }, liquidity: { usd: 212810.29 }, marketCap: 2300000, fdv: 2727897 };
 
 test("published exact pool data preserves zero activity and rejects a different venue or token direction", async () => {
   const fetcher = async url => {
@@ -25,6 +25,7 @@ test("published exact pool data preserves zero activity and rejects a different 
   assert.equal(reading.change24hPercent, -6.91);
   assert.equal(reading.volume24hUsd, 0);
   assert.equal(reading.liquidityUsd, 212810.29);
+  assert.equal(reading.marketCapUsd, 2300000);
   assert.equal(reading.fdvUsd, 2727897);
 });
 
@@ -68,6 +69,7 @@ test("provider throttling uses a bounded CoinMarketCap fallback with exact rever
   assert.equal(first.snapshot.priceUsd, 0.0032);
   assert.equal(first.snapshot.change24hPercent, null);
   assert.equal(first.snapshot.fdvUsd, null);
+  assert.equal(first.snapshot.marketCapUsd ?? null, null);
   assert.equal(first.snapshot.baseAssetMetrics, "provider_pair_reversed");
   assert.equal(first.snapshot.liquidityUsd, 100);
   at += 10 * 60_000;

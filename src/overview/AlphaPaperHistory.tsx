@@ -51,7 +51,7 @@ export function AlphaPaperHistory({ data, error, loading, refresh, previous, nex
 
   return <section className="alpha-paper-history" aria-labelledby="alpha-paper-history-title">
     <div className="alpha-paper-head">
-      <h2 id="alpha-paper-history-title">Signal paper history</h2>
+      <h2 id="alpha-paper-history-title" tabIndex={-1}>Signal paper history</h2>
       <select className="glass-control" aria-label="Paper exit horizon" value={horizon}
         onChange={event => setHorizon(Number(event.currentTarget.value))}>
         {horizons.map(([value, label]) => <option key={value} value={value}>{label} exit</option>)}
