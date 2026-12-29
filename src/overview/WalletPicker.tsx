@@ -21,10 +21,10 @@ type BrowserWallet = {
 const WalletContext = createContext<BrowserWallet | null>(null);
 const brandOrder: Brand[] = ["robinhood", "coinbase", "metamask", "phantom"];
 const brands = {
-  robinhood: { name: "Robinhood Wallet", website: "https://robinhood.com/us/en/support/articles/robinhood-wallet/" },
-  coinbase: { name: "Coinbase Wallet", website: "https://wallet.coinbase.com/" },
-  metamask: { name: "MetaMask", website: "https://metamask.io/download/" },
-  phantom: { name: "Phantom", website: "https://phantom.com/download/" },
+  robinhood: { name: "Robinhood Wallet", rdns: "com.robinhood.wallet", website: "https://robinhood.com/us/en/support/articles/robinhood-wallet/" },
+  coinbase: { name: "Coinbase Wallet", rdns: "com.coinbase.wallet", website: "https://wallet.coinbase.com/" },
+  metamask: { name: "MetaMask", rdns: "io.metamask", website: "https://metamask.io/download/" },
+  phantom: { name: "Phantom", rdns: "app.phantom", website: "https://phantom.com/download/" },
 };
 const networks: Record<Network, { label: string; configuration: WalletNetwork }> = {
   ethereum: { label: "Ethereum", configuration: { chain: "ethereum", chainId: 1 } },
@@ -32,12 +32,24 @@ const networks: Record<Network, { label: string; configuration: WalletNetwork }>
 };
 
 function knownBrand(name: string, rdns?: string) {
+  const announced = brandOrder.find(brand => rdns === brands[brand].rdns);
+  if (announced) return announced;
   const lower = name.toLowerCase().trim();
-  if (/^robinhood(?: wallet)?$/.test(lower) || rdns === "com.robinhood.wallet") return "robinhood";
-  if (/^(?:coinbase(?: wallet)?|base(?: app| account)?)$/.test(lower) || rdns === "com.coinbase.wallet") return "coinbase";
-  if (/^metamask(?: wallet)?$/.test(lower) || rdns === "io.metamask") return "metamask";
-  if (/^phantom(?: wallet)?$/.test(lower) || rdns === "app.phantom") return "phantom";
+  if (/^robinhood(?: wallet)?$/.test(lower)) return "robinhood";
+  if (/^(?:coinbase(?: wallet)?|base(?: app| account)?)$/.test(lower)) return "coinbase";
+  if (/^metamask(?: wallet)?$/.test(lower)) return "metamask";
+  if (/^phantom(?: wallet)?$/.test(lower)) return "phantom";
   return null;
+}
+
+function brandedChoices(choices: WalletChoice[], brand: Brand) {
+  const matching = choices.filter(choice => knownBrand(choice.name, choice.rdns) === brand);
+  // The same wallet may appear as an announced provider and again through window.ethereum.
+  return (["ethereum", "solana"] as const).flatMap(network => {
+    const available = matching.filter(choice => choice.chain === network);
+    const choice = available.find(item => item.rdns === brands[brand].rdns) ?? available[0];
+    return choice ? [choice] : [];
+  });
 }
 
 export function walletDeclined(error: unknown) {
@@ -274,7 +286,7 @@ export function BrowserWalletProvider({ children }: { children: ReactNode }) {
     close();
   }
 
-  const matching = (brand: Brand) => choices.filter(choice => knownBrand(choice.name, choice.rdns) === brand);
+  const matching = (brand: Brand) => brandedChoices(choices, brand);
   const displayedBrands = [...brandOrder].sort((a, b) => Number(matching(b).length > 0) - Number(matching(a).length > 0));
   const unlisted = choices.filter(choice => !knownBrand(choice.name, choice.rdns));
   const details = screen?.kind === "brand" ? brands[screen.brand] : null;
