@@ -17,7 +17,7 @@ Can I find a token in time, confirm what moved and why it matters, and demonstra
 
 The existing half-hour Codex job starts a fresh session for one milestone. Use this plan, Git and the latest local checkpoint as the handoff. Continue the first unfinished milestone that can be verified with the data available. If a forward outcome is still maturing, record its due time and work on the next independent milestone. A missed or unprofitable paper trade is a research result and stays in the sample.
 
-Keep research changes within the measured [Cloudflare storage budget](STORAGE.md). Coordinate releases that change production collection or read volume with the incident follow-up.
+Keep research changes within the measured [Cloudflare storage budget](ARCHITECTURE-LIMITS.md). Coordinate releases that change production collection or read volume with the incident follow-up.
 
 1. Open hosted Alpha and ask a concrete trade-research question. Inspect the corresponding MCP results. Record collection lag, missing fields, quote and depth availability, and where the UI obscures the answer. Start with the next question below.
 2. Compare the closest primary sources and probe a representative exact pool or token. Choose a bounded improvement with a clear success condition. Record the source, contract or mint, the data provenance, and the reason for inclusion.
@@ -55,7 +55,7 @@ A local D1 probe loaded synthetic data for eight signal and eight control decisi
 
 With the index, one additional day wrote 32 decision-table and index rows plus 96 outcome rows. Replaying one identical outcome with a unique key and no-op conflict handling wrote zero rows. These are local D1 counters for the prototype schema and cohort query. Live quote traffic, storage charges, and other datasets are outside this measurement. [D1 row metrics](https://developers.cloudflare.com/d1/platform/pricing/#track-your-d1-usage)
 
-For the next proof, reproduce cursor 723 and its recorded control in the same cohort output. Keep unquoted exits and returns as separate fields. Test duplicate delivery, a correction and interrupted sync. Verify browser and MCP revision parity and row metrics before requesting a production D1 binding. Expand quote capture only when it improves usable coverage within the provider and storage budgets.
+For the next proof, reproduce cursor 723 and its recorded control in the same cohort output. Keep unquoted exits and returns as separate fields. Test duplicate delivery, a correction and interrupted sync. Verify browser and MCP revision parity and row metrics before publishing paper outcomes in production. Expand quote capture only when it improves usable coverage within the provider and storage budgets.
 
 ## Next questions
 

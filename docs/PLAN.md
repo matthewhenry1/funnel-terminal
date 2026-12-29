@@ -51,5 +51,5 @@ For parity, compare a browser snapshot and MCP at the same revision. Replay a du
 | [MCP](MCP.md) | Public research tools, resources, subscriptions and replay |
 | [Sources](SOURCES.md) and [Wire](WIRE-SOURCES.md) | Provider mapping, rights and current coverage gaps |
 | [Verification](VERIFICATION.md) | Reproducible checks and release evidence |
-| [Storage budget](STORAGE.md) | Cloudflare recovery, storage guardrails and the $20 Free/Paid decision |
+| [Architecture limits](ARCHITECTURE-LIMITS.md) | Cloudflare limits, storage boundaries, budgets and incident evidence |
 | [Setup](PERSONAL-SETUP.md) | Local configuration and secrets |

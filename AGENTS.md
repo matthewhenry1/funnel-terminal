@@ -21,6 +21,7 @@ Read [docs/PLAN.md](docs/PLAN.md) first. It defines scope and links to the activ
 
 ## Engineering workflow
 
+- Follow [Architecture limits](docs/ARCHITECTURE-LIMITS.md) for database, collection and polling changes. Measure rows read and written on representative retained data. Keep public reads bounded and check the shared Cloudflare budget before expanding scheduled work.
 - Respect the requested scope and preserve unrelated changes. Inspect branch, status, remotes and diff before changes. Use native Git, repository-relative paths in tracked files and focused commits with explicit staging. Check remote head before any authorized shared history rewrite.
 - Run the same app and prototype features locally and on the hosted domain. Keep provider selection independent of request hostname. Label simulated data and behavior where it appears.
 - Run applicable checks. For UI changes check desktop, mobile, keyboard and both color schemes. Report local tests, GitHub publication and Cloudflare deployment separately.
@@ -34,5 +35,6 @@ Deploy only when requested. Use `cf` exclusively with `cloudflare.config.ts`. Ve
 ```sh
 OVERVIEW_HOSTNAME=terminal.matthewhenry.dev \
   OVERVIEW_WORKER_NAME=funnel-terminal \
+  ALPHA_BOARD_D1_ID="${ALPHA_BOARD_D1_ID:?Set the production Alpha D1 ID from docs/PERSONAL-SETUP.md}" \
   npx cf deploy --secrets-file .dev.vars
 ```

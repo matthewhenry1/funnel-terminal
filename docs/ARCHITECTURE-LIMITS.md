@@ -1,6 +1,13 @@
-# Cloudflare storage budget
+# Architecture limits
 
 **Current state.** Terminal runs on Workers Paid at $5/month with the approved $2 Workers and $3 Durable Objects usage stops enabled. Keep scheduled collectors running. Reduce redundant work per tick and per read and measure those costs independently of the higher limits.
+
+## Guardrails at a glance
+
+- Keep collector checkpoints, ordered evidence, corrections and execution state with their owning Durable Object. Publish compact shared read models to D1 when readers would otherwise rerun collector queries. Use memory for bounded views that can be rebuilt after eviction.
+- Measure rows scanned and written at realistic retention and multiply by polling, background cadence and catch-up. Use indexed ranges, preserve checkpoints and skip unchanged writes. Keep normal collection running while reducing redundant work.
+- Treat Workers, Durable Objects, D1, logs and providers as separate cost meters. The $20 total budget includes the subscription and external costs. The two account stops cover only eligible Workers and Durable Objects overages.
+- Verify health through actual data, including a browser and MCP read at the same revision. Carry the production D1 binding into routine deployments and verify a scheduled publication after release.
 
 ## December 29, 2026 incident
 
@@ -108,7 +115,7 @@ The candidate board is the first cut. The collector already derives it while rec
 
 [Cloudflare D1 limits](https://developers.cloudflare.com/d1/platform/limits/) · [Pricing](https://developers.cloudflare.com/d1/platform/pricing/) · [Binding API](https://developers.cloudflare.com/d1/worker-api/d1-database/) · [Read replication](https://developers.cloudflare.com/d1/best-practices/read-replication/) · [Spend controls](https://developers.cloudflare.com/billing/manage/spend-management/)
 
-Local D1 verification reported one row read, one row written for a changed board, and zero rows written for unchanged or older publications. The integration test verifies the same response in the browser and MCP and no collector calls during reads. The new read path still needs hosted verification after binding the production database.
+Local D1 verification reported one row read, one row written for a changed board, and zero rows written for unchanged or older publications. The integration test verifies the same response in the browser and MCP and no collector calls during reads. Revision `53b9746` went live at 18:14 UTC on December 29 as Worker version `18009230-d812-40cb-9bd4-4c97ad7e9e73`. The first verified scheduled publication was observed through Robinhood Chain block `149236839`. The browser and MCP returned the same board, and the production D1 lookup reported one row read. The same check returned 28 market quotes and 52 NVDA candles.
 
 ## 5. Build for a quota interruption
 
@@ -131,4 +138,4 @@ Cache compact derived state in memory, such as the current pool tape, its retain
 - Publish after the authoritative transaction. Mirror committed snapshots with a monotonic revision, retry idempotently and surface mirror lag. Retain bounded last-good data with its source, observation time, retrieval time, coverage, and expiry. The recovery read path must have zero calls to the failing store. Keep private balances, wallet sessions, confidential provider payloads, and Trade signing or execution out of that public fallback.
 - Exercise the outage before relying on the fallback. Force Durable Object startup errors on a fresh browser session and MCP client, verify they see the same last-good revision and source, then verify stale expiry and live recovery. Separately test a Workers-wide outage on the static status route. For Trade, verify safe rejection or abstention and reconcile delayed replay alarms before resuming. Record the outcome and read/write costs in [Verification](VERIFICATION.md).
 
-**Execution order.** Verify live recovery and collect a full-day baseline. Budget and test the normal scheduled paths at realistic retention and compare warm and cold public reads. Develop an independent last-known snapshot for outage coverage. Prototype D1 specifically for Alpha cohort and paper outcome analysis using the [Alpha review plan](ALPHA-REVIEW.md#d1-paper-research-prototype). Verify usage and projection lag before production activation. Keep raw activity windows and receipts out of the prototype.
+**Remaining work.** Collect a full-day usage baseline and measure the scheduled paths at realistic retention alongside warm and cold public reads. Evaluate an independent last-known snapshot for other research views during an outage. Follow the [Alpha review plan](ALPHA-REVIEW.md#d1-paper-research-prototype) for paper outcome analysis. Verify query costs and projection lag before expanding production coverage. Keep raw activity windows and receipts with their authoritative owners.

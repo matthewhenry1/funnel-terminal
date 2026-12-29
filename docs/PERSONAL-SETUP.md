@@ -68,4 +68,11 @@ npx cf d1 migrations apply "$ALPHA_BOARD_D1_ID" --local
 npm run dev
 ```
 
-For a requested hosted rollout, create or select the intended D1 database with `cf`, use its actual UUID in `ALPHA_BOARD_D1_ID`, and apply the migration without `--local` before deploying. The next scheduled Alpha pass seeds the board. An empty D1 database reports pending collection. Omitting the binding keeps the existing Alpha board read path. See [storage boundaries and limits](STORAGE.md#4-the-alpha-storage-boundary).
+For routine hosted releases, use the existing `funnel-terminal-alpha` database. After confirming the intended account, export its UUID before running the [deployment command](../AGENTS.md#run-and-deploy-terminal).
+
+```sh
+ALPHA_BOARD_D1_ID=$(npx cf d1 list --name funnel-terminal-alpha | jq -er '.[] | select(.name == "funnel-terminal-alpha") | .uuid')
+export ALPHA_BOARD_D1_ID
+```
+
+Apply pending migrations with `npx cf d1 migrations apply "$ALPHA_BOARD_D1_ID"` before deploying a schema change. The next scheduled Alpha pass publishes the board. An empty database reports pending collection. Omitting the binding is a deliberate rollback to the Durable Object board reader. See [architecture limits](ARCHITECTURE-LIMITS.md#4-the-alpha-storage-boundary).
