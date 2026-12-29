@@ -1,5 +1,6 @@
 import { paperQuoteDelayMs, paperQuoteHorizons, paperQuoteInputWei } from "./alpha-paper-quotes.js";
 
+export const paperReviewHalfHourMs = 30 * 60_000;
 export const paperReviewDayMs = 86_400_000;
 export const paperReviewPageLimit = 4;
 const primaryMinutes = 60;
@@ -94,6 +95,61 @@ export function evaluateAlphaPaper(rows, { now, roundTripCostWei = null }) {
     strategies, horizons: paperQuoteHorizons.slice(1).map(minutes => summarizeHorizon(decisions, minutes, now)),
     archiveCandidates: decisions.filter(row => row.archiveReady).map(({ cursor, symbol }) => ({ cursor, symbol })),
     decisions };
+}
+
+function awaitingPrimary(row) {
+  return ["not_due", "pending", "provisional"].includes(row.oneHour.state) ||
+    ["pending", "provisional"].includes(row.entryState);
+}
+
+export async function readAlphaPaperProgress(read, options) {
+  const { now, previous } = options;
+  const latest = await loadAlphaPaperCohort(read, { now, maxPages: 1 });
+  const onPage = new Set(latest.rows.map(row => row.cursor));
+  const offPage = (previous?.publications ?? []).filter(row =>
+    row.publishedAt >= latest.since && !onPage.has(row.cursor) && awaitingPrimary(row));
+  const due = offPage.filter(row => row.oneHour.dueAt <= now)
+    .toSorted((a, b) => (a.lastCheckedAt ?? previous.checkedAt) - (b.lastCheckedAt ?? previous.checkedAt) || a.cursor - b.cursor)[0];
+  let followUp = null;
+  if (due) {
+    const args = { limit: 1, before: due.cursor + 1 };
+    const page = await read(args).catch(() => null);
+    followUp = {
+      cursor: due.cursor,
+      row: page?.state === "available" ? page.rows.find(row => row.cursor === due.cursor) : null,
+    };
+  }
+  return checkAlphaPaperProgress(latest, { ...options, offPage, followUp });
+}
+
+export function checkAlphaPaperProgress(cohort, { now, previous = null, roundTripCostWei = null, offPage = [], followUp = null }) {
+  const { decisions, primaryMinutes, inputWei, quoteUnit, entryDelayMs, wholeCohort } =
+    evaluateAlphaPaper(followUp?.row ? [...cohort.rows, followUp.row] : cohort.rows, { now, roundTripCostWei });
+  const since = previous?.checkedAt ?? now - paperReviewHalfHourMs;
+  const prior = new Map((previous?.publications ?? []).map(row => [row.cursor, row]));
+  const publications = decisions.map(({ cursor, symbol, id, poolId, signal, publishedAt, entryState, entryOffsetMs, exits }) => ({
+    cursor, symbol, id, poolId, signal, publishedAt, entryState, entryOffsetMs, lastCheckedAt: now,
+    oneHour: exits.find(exit => exit.minutes === primaryMinutes),
+  }));
+  const oldest = cohort.rows.at(-1)?.publishedAt ?? null;
+  const changes = publications.filter(row => {
+    const old = prior.get(row.cursor);
+    return old && (old.entryState !== row.entryState || old.oneHour.state !== row.oneHour.state ||
+      old.oneHour.quotePnlWei !== row.oneHour.quotePnlWei ||
+      old.oneHour.paperPnlAfterAssumedCostsWei !== row.oneHour.paperPnlAfterAssumedCostsWei);
+  });
+  const carried = offPage.filter(row => row.cursor !== followUp?.row?.cursor)
+    .map(row => row.cursor === followUp?.cursor ? { ...row, lastCheckedAt: now } : row);
+  return {
+    checkedAt: now, previousCheckedAt: previous?.checkedAt ?? null, since, quoteUnit, inputWei, entryDelayMs,
+    primaryMinutes, roundTripCostWei, retainedWindowCovered: cohort.complete || (oldest !== null && oldest <= since),
+    newPublications: publications.filter(row => row.publishedAt > since),
+    changedPublications: changes,
+    awaitingOneHour: publications.filter(awaitingPrimary).length + carried.length,
+    awaitingOffPageRefresh: carried.length,
+    olderExitCheck: followUp && { cursor: followUp.cursor, found: Boolean(followUp.row) },
+    oneHour: wholeCohort.primary, publications: [...publications, ...carried],
+  };
 }
 
 export async function loadAlphaPaperCohort(read, { now, maxPages = paperReviewPageLimit }) {

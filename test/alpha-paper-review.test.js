@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { evaluateAlphaPaper, loadAlphaPaperCohort, paperReviewDayMs } from "../src/onchain/alpha-paper-review.js";
+import { checkAlphaPaperProgress, evaluateAlphaPaper, loadAlphaPaperCohort, paperReviewDayMs, paperReviewHalfHourMs, readAlphaPaperProgress } from "../src/onchain/alpha-paper-review.js";
 import { paperExitResults, paperQuoteDelayMs, paperQuoteInputWei } from "../src/onchain/alpha-paper-quotes.js";
 
 const now = 1_798_580_000_000;
@@ -76,4 +76,40 @@ test("paper review bounds history reads and exposes truncated or invalid cursor 
   assert.equal(truncated.complete, false);
   await assert.rejects(loadAlphaPaperCohort(async () => first, { now }), /alpha_paper_cursor_order_invalid/);
   await assert.rejects(loadAlphaPaperCohort(async () => ({ state: "unavailable" }), { now }), /alpha_paper_history_unavailable/);
+});
+
+
+test("half-hour check reports new launches and a later finalized return on an existing publication", () => {
+  const before = now - paperReviewHalfHourMs;
+  const pending = publication(7, { exitState: "provisional", output: null });
+  const previous = checkAlphaPaperProgress({ rows: [pending], complete: true }, { now: before });
+  assert.equal(previous.awaitingOneHour, 1);
+  const fresh = publication(8, { hours: 0.25, sampleState: "not_sampled" });
+  const progress = checkAlphaPaperProgress({ rows: [fresh, publication(7)], complete: false }, { now, previous });
+  assert.equal(progress.retainedWindowCovered, true);
+  assert.deepEqual(progress.newPublications.map(row => row.cursor), [8]);
+  assert.equal(progress.changedPublications[0].oneHour.quoteProfitable, true);
+  assert.equal(progress.oneHour.measured, 1);
+  assert.equal(progress.awaitingOneHour, 0);
+  const partial = checkAlphaPaperProgress({ rows: [fresh], complete: false }, { now, previous });
+  assert.equal(partial.retainedWindowCovered, false);
+});
+
+test("half-hour follow-up keeps due entries that fell off the newest page and bounds older reads", async () => {
+  const before = now - paperReviewHalfHourMs;
+  const pending = [publication(7, { exitState: "provisional" }), publication(6, { exitState: "provisional" })];
+  const previous = checkAlphaPaperProgress({ rows: pending, complete: true }, { now: before });
+  const newest = publication(8, { hours: 0.25, sampleState: "not_sampled" });
+  const calls = [];
+  const review = await readAlphaPaperProgress(async query => {
+    calls.push(query);
+    return query.before ? { state: "available", rows: [publication(6)], nextBefore: null } :
+      { state: "available", rows: [newest], nextBefore: 8 };
+  }, { now, previous });
+  assert.deepEqual(calls, [{ limit: 25 }, { limit: 1, before: 7 }]);
+  assert.deepEqual(review.olderExitCheck, { cursor: 6, found: true });
+  assert.equal(review.changedPublications[0].oneHour.quoteProfitable, true);
+  assert.equal(review.awaitingOffPageRefresh, 1);
+  assert.ok(review.publications.some(row => row.cursor === 7 && row.lastCheckedAt === before));
+  assert.equal(review.retainedWindowCovered, false);
 });
