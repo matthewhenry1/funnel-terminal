@@ -39,6 +39,7 @@ const paperSampleInterval = 86_400_000;
 const paperSampleRetention = 7 * paperSampleInterval;
 const paperRetryInterval = 45_000;
 const paperQuoteTransportErrors = new Set(["rpc_rate_limited", "rpc_unavailable", "rpc_incomplete"]);
+const needsPaperFinality = item => item.state === "provisional" || item.finality === "provisional";
 
 function retainMarketSwaps(previous, next) {
   if (!previous?.history || !next.history || (previous.anchor.position === next.anchor.position &&
@@ -735,11 +736,11 @@ export class AlphaCollector {
     return this.pendingPaperSamples;
   }
 
-  async capturePaperObservation(key, zeroForOne, amount, dueAt, useBackup) {
-    const backup = { rpc: fallbackScanRpc, source: "Pinax Robinhood Chain RPC" };
+  async capturePaperObservation({ key, poolId }, zeroForOne, amount, dueAt, useBackup) {
+    const backup = { poolId, rpc: fallbackScanRpc, source: "Pinax Robinhood Chain RPC" };
     if (useBackup) return observePonsPaperQuote(key, zeroForOne, amount, dueAt, backup);
     try {
-      return await observePonsPaperQuote(key, zeroForOne, amount, dueAt);
+      return await observePonsPaperQuote(key, zeroForOne, amount, dueAt, { poolId });
     } catch (error) {
       if (!paperQuoteTransportErrors.has(error.message) && error.name !== "TimeoutError" && !(error instanceof TypeError)) throw error;
       return observePonsPaperQuote(key, zeroForOne, amount, dueAt, backup);
@@ -762,14 +763,17 @@ export class AlphaCollector {
           if (!amount || entry.state === "orphaned") Object.assign(step, { state: "unavailable", reason: "entry_quote_unavailable" });
           else if (now >= step.dueAt + paperQuoteGraceMs) Object.assign(step, { state: "missed", reason: "capture_window_elapsed" });
           else {
-            const observation = await this.capturePaperObservation(job.key, step.minutes === 0, amount, step.dueAt, useBackup);
+            const observation = await this.capturePaperObservation(job, step.minutes === 0, amount, step.dueAt, useBackup);
             if (observation) Object.assign(step, observation);
             else step.lastAttemptReason = "quote_head_behind";
           }
         }
-        const provisional = job.observations.find(item => item.state === "provisional" && head && item.block <= head.number);
-        if (provisional) Object.assign(provisional, await confirmPonsPaperQuote(provisional, head, useBackup ? fallbackScanRpc : alphaRpc));
-        if (["unavailable", "missed", "orphaned"].includes(entry.state)) {
+        const provisionalIndex = job.observations.findIndex(item => needsPaperFinality(item) && head && item.block <= head.number);
+        if (provisionalIndex >= 0) {
+          job.observations[provisionalIndex] = await confirmPonsPaperQuote(job.observations[provisionalIndex], head,
+            useBackup ? fallbackScanRpc : alphaRpc);
+        }
+        if (["unavailable", "missed", "orphaned"].includes(job.observations[0].state)) {
           for (const pending of job.observations.filter(item => item.state === "pending")) {
             Object.assign(pending, { state: "unavailable", reason: "entry_quote_unavailable" });
           }
@@ -779,7 +783,7 @@ export class AlphaCollector {
         if (step?.state === "pending") step.lastAttemptReason = reason;
         console.warn("Alpha paper capture deferred", reason);
       }
-      const active = job.observations.filter(item => item.state === "pending" || item.state === "provisional");
+      const active = job.observations.filter(item => item.state === "pending" || needsPaperFinality(item));
       const nextAt = active.length ? Math.min(...active.map(item =>
         item.state === "pending" ? Math.max(now + paperRetryInterval, item.dueAt) : now + paperRetryInterval)) : null;
       this.sql.exec("UPDATE alpha_paper_quotes SET payload = ?, next_at = ? WHERE cursor = ? AND corrected_at IS NULL",
@@ -891,7 +895,7 @@ export class AlphaCollector {
     const reason = status.reason ?? (now - status.checkedAt > 3 * schedule ? "collection_overdue" : "limited_protocol_coverage");
     const paperOutcome = launch.pool ? this.paperOutcome(id, launch.pool.id) : null;
     const paperRevision = paperOutcome ? [paperOutcome.cursor, paperOutcome.correctedAt,
-      ...paperOutcome.observations.map(item => item.state)].join("/") : null;
+      ...paperOutcome.observations.map(item => item.finality ? item.state + "-" + item.finality : item.state)].join("/") : null;
     return { ...emptyAlphaToken(id), state: "partial", reason, launch, coverage, market, evidenceCursor: row.cursor,
       ...(paperOutcome && { paperOutcome }),
       metadata: metadata ? { ...metadata, isStale: metadataIsStale } : null, context: launchContext(launch),

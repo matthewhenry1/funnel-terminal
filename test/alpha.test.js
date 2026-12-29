@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import bs58 from "bs58";
-import { encodeAbiParameters, parseAbiParameters, toFunctionSelector } from "viem";
+import { decodeFunctionData, encodeAbiParameters, encodeErrorResult, parseAbi, parseAbiParameters, toFunctionSelector } from "viem";
 import { AlphaCollector } from "../src/events/alpha-collector.js";
 import worker from "../src/index.js";
 import { curatedMarkets } from "../src/onchain/curated-markets.js";
@@ -321,6 +321,13 @@ test("scheduled Alpha paper quotes retain only on-time read-only samples and ver
   let now = publishedAt;
   let quoted = 0;
   let backupCalls = 0;
+  let exitPool = launch.pool.id;
+  let canonicalHash;
+  const quoterAbi = parseAbi([
+    "function quoteExactInputSingle(((address currency0,address currency1,uint24 fee,int24 tickSpacing,address hooks) poolKey,bool zeroForOne,uint128 exactAmount,bytes hookData) params) returns (uint256 amountOut,uint256 gasEstimate)",
+    "error UnexpectedRevertBytes(bytes revertData)",
+    "error NotEnoughLiquidity(bytes32 poolId)",
+  ]);
   const blockNo = launchBlock + 100;
   const hash = number => "0x" + word(number);
   const block = (number, blockHash) => ({ number: blockTag(number), timestamp: blockTag(Math.trunc(now / 1_000)),
@@ -330,13 +337,24 @@ test("scheduled Alpha paper quotes retain only on-time read-only samples and ver
     const batch = JSON.parse(options.body);
     const viaBackup = new URL(url).hostname === "robinhood.rpc.pinax.network";
     if (viaBackup) backupCalls++;
-    if (!viaBackup && batch.some(request => request.method === "eth_chainId")) return new Response(null, { status: 429 });
+    if (!viaBackup && quoted === 0 && batch.some(request => request.method === "eth_chainId")) {
+      return new Response(null, { status: 429 });
+    }
     return Response.json(batch.map(({ id, method, params }) => {
       if (method === "eth_chainId") return { id, result: "0x1237" };
-      if (method === "eth_getBlockByNumber") return { id, result: block(blockNo, hash(blockNo)) };
+      if (method === "eth_getBlockByNumber") return { id, result: block(blockNo, canonicalHash ?? hash(blockNo)) };
       assert.equal(method, "eth_call");
       assert.equal(params[0].to, ponsQuoter);
       assert.deepEqual(params[1], { blockHash: hash(blockNo), requireCanonical: true });
+      const { args: [quote] } = decodeFunctionData({ abi: quoterAbi, data: params[0].data });
+      if (!quote.zeroForOne) {
+        assert.equal(quote.exactAmount, 2_000_000n);
+        if (!viaBackup) return { id, error: { code: -32000, message: "historical state is not available" } };
+        const cause = encodeErrorResult({ abi: quoterAbi, errorName: "NotEnoughLiquidity", args: [exitPool] });
+        const data = encodeErrorResult({ abi: quoterAbi, errorName: "UnexpectedRevertBytes", args: [cause] });
+        quoted++;
+        return { id, error: { code: 3, message: "execution reverted", data } };
+      }
       quoted++;
       return { id, result: "0x" + word(2_000_000) + word(120_000) };
     }));
@@ -367,15 +385,52 @@ test("scheduled Alpha paper quotes retain only on-time read-only samples and ver
     fetch: (input, init) => worker.fetch(new Request(input, init), env),
   }));
   t.after(() => client.close());
-  const browser = await (await worker.fetch(new Request(origin + "/api/alpha/token?id=" + launch.id), env)).json();
-  const mcp = await client.callTool({ name: "get_alpha_token", arguments: { id: launch.id } });
-  assert.equal(mcp.isError, undefined, JSON.stringify(mcp.content));
-  assert.deepEqual(browser.paperOutcome, mcp.structuredContent.paperOutcome);
   assert.equal(quoted, 1);
   now = publishedAt + paperQuoteDelayMs + 5 * 60_000 + paperQuoteGraceMs;
   await tick();
   assert.equal(stored().observations[1].state, "missed");
   assert.equal(quoted, 1);
+
+  // Finality advances independently of the provisional quote captures.
+  collector.save({ ...collector.status(), head: null });
+  now = publishedAt + paperQuoteDelayMs + 15 * 60_000;
+  await tick();
+  const exit = stored().observations[2];
+  assert.equal(exit.state, "unavailable");
+  assert.equal(exit.reason, "insufficient_pool_liquidity");
+  assert.equal(exit.source, "Pinax Robinhood Chain RPC");
+  assert.equal(exit.finality, "provisional");
+  assert.equal(exit.amountOut, undefined);
+  const readBrowser = async () => (await worker.fetch(new Request(origin + "/api/alpha/token?id=" + launch.id), env)).json();
+  const beforeFinality = await readBrowser();
+  collector.save({ ...collector.status(), head: { number: blockNo, hash: hash(blockNo) } });
+  now += 60_000;
+  await tick();
+  const browser = await readBrowser();
+  assert.notEqual(browser.revision, beforeFinality.revision);
+  assert.equal(browser.paperOutcome.observations[2].finality, "finalized");
+  const mcp = await client.callTool({ name: "get_alpha_token", arguments: { id: launch.id } });
+  assert.equal(mcp.isError, undefined, JSON.stringify(mcp.content));
+  assert.deepEqual(browser.paperOutcome, mcp.structuredContent.paperOutcome);
+
+  exitPool = hash(blockNo);
+  now = publishedAt + paperQuoteDelayMs + 60 * 60_000;
+  await tick();
+  assert.equal(stored().observations[3].reason, "quote_unavailable");
+  assert.equal(stored().observations[3].finality, undefined);
+
+  exitPool = launch.pool.id;
+  collector.save({ ...collector.status(), head: null });
+  now = publishedAt + paperQuoteDelayMs + 360 * 60_000;
+  await tick();
+  assert.equal(stored().observations[4].finality, "provisional");
+  canonicalHash = hash(blockNo + 1);
+  collector.save({ ...collector.status(), head: { number: blockNo, hash: canonicalHash } });
+  now += 60_000;
+  await tick();
+  assert.equal(stored().observations[4].state, "orphaned");
+  assert.equal(stored().observations[4].reason, "block_reorganized");
+  assert.equal(stored().observations[4].finality, undefined);
 });
 
 test("Alpha wallet activity reconciles exact token transfers across retained pools and keeps ambiguous receipts out", async t => {

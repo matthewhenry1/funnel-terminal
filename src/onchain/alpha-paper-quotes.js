@@ -1,4 +1,4 @@
-import { decodeEventLog, decodeFunctionResult, encodeFunctionData, parseAbi, zeroAddress } from "viem";
+import { decodeErrorResult, decodeEventLog, decodeFunctionResult, encodeFunctionData, parseAbi, zeroAddress } from "viem";
 import { alphaRpc, blockRequest, parseBlock, robinhoodChainId } from "./robinhood-launches.js";
 
 // https://developers.uniswap.org/docs/protocols/v4/deployments#robinhood-chain-4663
@@ -9,6 +9,8 @@ const initializeAbi = parseAbi([
 ]);
 const quoteAbi = parseAbi([
   "function quoteExactInputSingle(((address currency0,address currency1,uint24 fee,int24 tickSpacing,address hooks) poolKey,bool zeroForOne,uint128 exactAmount,bytes hookData) params) returns (uint256 amountOut,uint256 gasEstimate)",
+  "error UnexpectedRevertBytes(bytes revertData)",
+  "error NotEnoughLiquidity(bytes32 poolId)",
 ]);
 const functionName = "quoteExactInputSingle";
 
@@ -32,8 +34,20 @@ export const paperQuoteDelayMs = 60_000;
 export const paperQuoteGraceMs = 100_000;
 export const paperQuoteInputWei = "10000000000000000";
 
+function isPoolLiquidityRevert(data, poolId) {
+  if (typeof data !== "string") return false;
+  try {
+    const outer = decodeErrorResult({ abi: quoteAbi, data });
+    const error = outer.errorName === "UnexpectedRevertBytes"
+      ? decodeErrorResult({ abi: quoteAbi, data: outer.args[0] }) : outer;
+    return error.errorName === "NotEnoughLiquidity" && error.args[0].toLowerCase() === poolId;
+  } catch {
+    return false;
+  }
+}
+
 export async function observePonsPaperQuote(poolKey, zeroForOne, amount, dueAt,
-  { rpc = alphaRpc, source = "Robinhood Chain RPC", now = Date.now } = {}) {
+  { poolId, rpc = alphaRpc, source = "Robinhood Chain RPC", now = Date.now }) {
   const [chain, latest] = await rpc([{ method: "eth_chainId", params: [] }, blockRequest("latest")]);
   if (Number(chain) !== robinhoodChainId) throw new Error("invalid_quote_chain");
   const block = parseBlock(latest);
@@ -43,11 +57,14 @@ export async function observePonsPaperQuote(poolKey, zeroForOne, amount, dueAt,
     poolKey, zeroForOne, exactAmount: BigInt(amount), hookData: "0x",
   }] });
   const [result] = await rpc([{
-    method: "eth_call", params: [{ to: ponsQuoter, data }, { blockHash: block.hash, requireCanonical: true }], allowFailure: true,
+    method: "eth_call", params: [{ to: ponsQuoter, data }, { blockHash: block.hash, requireCanonical: true }], returnRevert: true,
   }]);
   const observed = { source, block: block.number, blockHash: block.hash, blockAt: block.at, receivedAt: now(),
     sourceUrl: "https://robinhoodchain.blockscout.com/block/" + block.number };
-  if (!result || result === "0x") return { state: "unavailable", reason: "quote_unavailable", ...observed };
+  if (isPoolLiquidityRevert(result?.revertData, poolId)) {
+    return { state: "unavailable", reason: "insufficient_pool_liquidity", finality: "provisional", ...observed };
+  }
+  if (typeof result !== "string" || result === "0x") return { state: "unavailable", reason: "quote_unavailable", ...observed };
   const [amountOut, gasUnits] = decodeFunctionResult({ abi: quoteAbi, functionName, data: result });
   return amountOut > 0n ? { state: "provisional", amountOut: amountOut.toString(), gasUnits: gasUnits.toString(), ...observed }
     : { state: "unavailable", reason: "zero_quote", ...observed };
@@ -57,6 +74,9 @@ export async function confirmPonsPaperQuote(quote, finalized, rpc = alphaRpc) {
   if (quote.block > finalized.number) return quote;
   const [raw] = await rpc([blockRequest(quote.block)]);
   const block = parseBlock(raw);
-  return block.hash === quote.blockHash ? { ...quote, state: "finalized" }
-    : { ...quote, state: "orphaned", reason: "block_reorganized" };
+  if (block.hash === quote.blockHash) {
+    return quote.finality ? { ...quote, finality: "finalized" } : { ...quote, state: "finalized" };
+  }
+  const { finality, ...observation } = quote;
+  return { ...observation, state: "orphaned", reason: "block_reorganized" };
 }

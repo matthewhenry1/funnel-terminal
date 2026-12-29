@@ -58,6 +58,10 @@ export async function alphaRpc(requests, fetcher = fetch, endpoint = tendiesRpcU
     const replies = new Map(rows.map(row => [row.id, row]));
     for (const { id, method } of batch) {
       const row = replies.get(id);
+      if (method === "eth_call" && entries[id].returnRevert && row?.error?.code === 3) {
+        results.push({ revertData: row.error.data });
+        continue;
+      }
       if (row?.error && method === "eth_call" && entries[id].allowFailure) {
         results.push(null);
         continue;

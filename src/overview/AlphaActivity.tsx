@@ -208,6 +208,8 @@ function PaperQuoteOutcomes({ outcome }: { outcome: NonNullable<Token["paperOutc
   const entryDelay = entry.blockAt ? Math.round((entry.blockAt - outcome.publishedAt) / 1000) : null;
   const stateLabel = { pending: "Awaiting sample", unavailable: "Quote unavailable", missed: "Capture window elapsed",
     orphaned: "Block reorganized", finalized: "Finalized quote", provisional: "Provisional quote" };
+  const label = (quote: typeof entry) => quote.reason === "insufficient_pool_liquidity"
+    ? "Insufficient liquidity at size" : stateLabel[quote.state];
   const percentage = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 2, signDisplay: "exceptZero" });
   return <section className="alpha-sheet-section" aria-label="Paper quote follow-through">
     <details className="alpha-proof">
@@ -216,15 +218,16 @@ function PaperQuoteOutcomes({ outcome }: { outcome: NonNullable<Token["paperOutc
         <p className="alpha-muted">{eth(outcome.inWei)} input · Uniswap v4 simulation · Before transaction gas</p>
         <dl>
           <div><dt>{entryDelay !== null ? "Entry +" + entryDelay + "s" : "Entry target +60s"}</dt><dd>{entry.sourceUrl ?
-            <a href={entry.sourceUrl} title={entry.blockAt ? stamp.format(entry.blockAt) : undefined} target="_blank" rel="noreferrer">{stateLabel[entry.state]} ↗</a> : stateLabel[entry.state]}</dd></div>
+            <a href={entry.sourceUrl} title={entry.blockAt ? stamp.format(entry.blockAt) : undefined} target="_blank" rel="noreferrer">{label(entry)} ↗</a> : label(entry)}
+            {entry.finality === "provisional" ? " · Provisional" : ""}</dd></div>
           {exits.map(exit => {
             const valid = (entry.state === "finalized" || entry.state === "provisional") &&
               (exit.state === "finalized" || exit.state === "provisional") ? exit.amountOut : undefined;
-            const text = valid ? eth(valid) + " · " + percentage.format(Number(valid) / Number(outcome.inWei) - 1) : stateLabel[exit.state];
+            const text = valid ? eth(valid) + " · " + percentage.format(Number(valid) / Number(outcome.inWei) - 1) : label(exit);
             const horizon = exit.minutes >= 60 ? (exit.minutes / 60) + "h" : exit.minutes + "m";
             return <div key={exit.minutes}><dt>{horizon} exit</dt><dd>
               {exit.sourceUrl ? <a href={exit.sourceUrl} title={exit.blockAt ? stamp.format(exit.blockAt) : undefined} target="_blank" rel="noreferrer">{text} ↗</a> : text}
-              {valid && (entry.state === "provisional" || exit.state === "provisional") ? " · Provisional" : ""}
+              {exit.finality === "provisional" || (valid && (entry.state === "provisional" || exit.state === "provisional")) ? " · Provisional" : ""}
             </dd></div>;
           })}
         </dl>
