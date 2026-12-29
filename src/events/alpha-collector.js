@@ -74,6 +74,7 @@ export class AlphaCollector {
       cursor INTEGER PRIMARY KEY, token_id TEXT NOT NULL, published_at INTEGER NOT NULL,
       next_at INTEGER, corrected_at INTEGER, payload TEXT NOT NULL
     )`);
+    this.sql.exec("CREATE INDEX IF NOT EXISTS alpha_events_received_at ON alpha_events(received_at)");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS alpha_launches (
       cursor INTEGER PRIMARY KEY, block INTEGER NOT NULL, block_time INTEGER NOT NULL,
       raw TEXT NOT NULL, payload TEXT NOT NULL, orphaned_cursor INTEGER
@@ -83,9 +84,12 @@ export class AlphaCollector {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS alpha_activity_windows (
       observed_at INTEGER PRIMARY KEY, through_block INTEGER NOT NULL, payload TEXT NOT NULL
     )`);
+    this.sql.exec(`CREATE INDEX IF NOT EXISTS alpha_activity_complete_head ON alpha_activity_windows(through_block DESC, observed_at DESC)
+      WHERE json_extract(payload, '$.complete') = 1 AND json_extract(payload, '$.status') = 'observed'`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS alpha_activity_evidence (
       evidence_id TEXT PRIMARY KEY, block INTEGER NOT NULL, observed_at INTEGER NOT NULL, payload TEXT NOT NULL
     )`);
+    this.sql.exec("CREATE INDEX IF NOT EXISTS alpha_activity_evidence_observed_at ON alpha_activity_evidence(observed_at)");
     this.sql.exec("CREATE INDEX IF NOT EXISTS alpha_activity_pool ON alpha_activity_evidence(json_extract(payload, '$.raw.log.topics[1]'), block DESC)");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS alpha_signal_episodes (
       episode INTEGER PRIMARY KEY, token_id TEXT NOT NULL, pool_id TEXT NOT NULL, signal TEXT NOT NULL,
@@ -274,11 +278,14 @@ export class AlphaCollector {
       const day = 86_400_000;
       const from = market.price?.at ?? market.anchor.at;
       const changes = [day, 7 * day].map(period => {
+        if (market.state !== "observed" || !market.price || market.price.basis === "last_sampled_swap") return null;
         const target = from - period;
+        const earliest = target - 10 * 60_000;
+        const latest = target + 10 * 60_000;
         const prior = this.rows(`SELECT payload FROM alpha_pool_prices WHERE id = ?
-          AND bucket >= ? AND observed_at BETWEEN ? AND ? ORDER BY ABS(observed_at - ?) LIMIT 1`,
-          marketId, target - 25 * 60_000, target - 10 * 60_000, target + 10 * 60_000, target)[0];
-        if (market.state !== "observed" || !prior || !market.price || market.price.basis === "last_sampled_swap") return null;
+          AND bucket BETWEEN ? AND ? AND observed_at BETWEEN ? AND ? ORDER BY ABS(observed_at - ?) LIMIT 1`,
+          marketId, Math.floor(earliest / priceBucket) * priceBucket, latest, earliest, latest, target)[0];
+        if (!prior) return null;
         const point = JSON.parse(prior.payload);
         return { percent: (market.price.value / point.value - 1) * 100, from: point.at, to: market.price.at };
       });
@@ -447,7 +454,9 @@ export class AlphaCollector {
       }
       const cutoff = now - retention;
       this.sql.exec("DELETE FROM alpha_signal_episodes WHERE last_qualified_at < ?", cutoff);
-      const pruned = this.rows("SELECT MAX(cursor) AS cursor FROM alpha_events WHERE received_at < ?", cutoff)[0].cursor;
+      // Use the retention index even when SQLite favors walking cursors backward.
+      const pruned = this.rows(`SELECT MAX(cursor) AS cursor FROM alpha_events
+        INDEXED BY alpha_events_received_at WHERE received_at < ?`, cutoff)[0].cursor;
       const floor = Math.max(prior.floor, pruned ?? 0);
       if (floor > prior.floor) {
         this.sql.exec("DELETE FROM alpha_launches WHERE cursor <= ?", floor);
