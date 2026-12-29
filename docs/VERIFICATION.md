@@ -48,6 +48,23 @@ Chrome verified the same borderless GeckoTerminal chart for TENDIES in Pools and
 
 The initial Terminal score mixed relative momentum with published Bitcoin sentiment. The published-indicator view supersedes it and preserves raw source values and native units. The Wallets view matched browser and MCP coverage, showing the latest complete window as delayed while the collector hit its limit. Local fixtures verified nonempty wallet rows and receipt expansion. [Published indicators](ALPHA.md#published-indicators)
 
+### Exact-pool recovery, 2026-12-29 14:37 UTC
+
+The production DEX Screener collector received HTTP 429 for all four pools. Release `88862ef` deployed Worker version `a91dff00-cbf3-4433-b55f-78cf81a481b7`. The bounded CoinMarketCap fallback populated all four exact pools after the next scheduled refresh. Three pools returned all five columns. TENDIES returned price, liquidity and 24-hour turnover. CoinMarketCap reports the change and FDV for WETH on that reversed pair. Thirty hosted API requests and three MCP reads returned one shared snapshot revision and consumed zero additional CoinMarketCap credits. Headless Chrome verified the table at 320, 390 and 1440 CSS pixels in light and dark schemes, including provider attribution, keyboard sort and TENDIES navigation. [Provider limits and field definitions](SOURCES.md#coinmarketcap-api-selection-and-budget)
+
+### Exact-pool quote pilot, 2026-12-29 UTC
+
+Read-only Uniswap v4 calls at the same hash-pinned provisional block at 14:35:13 UTC quoted entry and return legs independently at 0.01 ETH and 0.05 ETH. The eight inputs covered immutable signal publications 704–707. Every buy quoted. Five sells quoted and three were unavailable. The quote-to-quote round trips that returned both legs lost 2.35% to 9.58% before transaction gas. The finalized RPC head at the preceding 14:33 check was still at 14:13:41 UTC, before all four publications. Use explicit finality in any time-sensitive research. These same-state quotes estimate the cost of entering and exiting a pool at the stated size. A time-separated replay and all-in costs are needed to estimate the performance of following the signals. [Uniswap Quoter](https://developers.uniswap.org/docs/sdks/v4/guides/swapping/quoting) · [Pons quote-side fees](https://docs.ponsfamily.com/v3/trading)
+
+| Signal | Publication cursor | 0.01 ETH round trip | 0.05 ETH round trip |
+| --- | ---: | ---: | ---: |
+| VME | 704 | −8.19% | −9.58% |
+| ARMET | 705 | −6.27% | Unavailable |
+| SPRYLO | 706 | Unavailable | Unavailable |
+| EPOD | 707 | −2.35% | −3.80% |
+
+Run the [point-in-time quote probe](../scripts/probe-alpha-pool-quotes.mjs) against the journal to track separate entry and exit blocks. It applies a 60-second decision delay and reports 5-, 15- and 60-minute outcomes where the RPC returns quotes. Quoter gas units come from the simulation. Include a router execution estimate with Robinhood's parent-chain data fee and match a baseline before treating returns as cost-adjusted.
+
 ### Open Weight Model follow-through, 2026-12-29 UTC
 
 The signal was visible in the 13:12 UTC interface review. The 8.846 nETH finalized mark on the card came from the earlier evidence window. The exact same pool printed a buy at 20.984 nETH at 13:13:10 UTC and a sell at 36.425 nETH at 13:15:09 UTC. Both transactions matched canonical finalized receipts through block 149,084,780. The second observed unit price was about 74% above the first, across two different trade sizes. This is price follow-through for one signal. Entry at the earlier finalized mark, a matched-size exit, fees and realized return remain unmeasured. [Observed buy](https://robinhoodchain.blockscout.com/tx/0x40336f650cabcaa5b282f4657425ada80de7268e5e72676feab541c1b51eeced) · [Observed sell](https://robinhoodchain.blockscout.com/tx/0x8237a0447d580fe9b44fb1b26fb751e3986760fbe7bbdde3ec766a5fb8e0b1ce)

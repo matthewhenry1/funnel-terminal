@@ -20,6 +20,10 @@ Can I find a token in time, confirm what moved and why it matters, and demonstra
 3. Implement the smallest complete change through the normal browser and MCP entry points. Run the relevant tests and the [Alpha probe](../scripts/probe-alpha.mjs). Review actual screen states at mobile and desktop, in light and dark modes, using keyboard navigation. Check that outages, stale observations and missing outcomes remain clear.
 4. Commit each verified milestone to GitHub `main`, push, deploy the exact revision to Cloudflare through `cf` and `cloudflare.config.ts`, then repeat the hosted checks. Preserve unrelated working-tree changes. If a check fails, investigate and retry within scope. Leave the next question here and reproducible outcome evidence in [verification](VERIFICATION.md).
 
+## Current checkpoint
+
+CoinMarketCap covers all four exact pools when DEX Screener is throttled. The deployed fallback shares a collector between browser and MCP. Browser refreshes do not consume upstream credits. The quote pilot verified eight entry quotes on four recent signals. Three corresponding sells were unavailable. The five same-state round trips ranged from −2.35% to −9.58% before transaction gas. [Hosted checks and quote evidence](VERIFICATION.md#exact-pool-recovery-2026-12-29-1437-utc)
+
 ## Next questions
 
 1. Is the selected research pool representative? Compare same-token pools by observed liquidity and recent turnover. The tracked FARTCOIN PumpSwap pool reported around $4.5K in liquidity versus about $3.9M at the observed Raydium FARTCOIN/SOL pool. Check temporally matched data and exact mint, then surface a stronger research venue as evidence while preserving the existing trade route.
