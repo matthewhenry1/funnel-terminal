@@ -293,7 +293,9 @@ export class AlphaCollector {
       ORDER BY block_time DESC, block DESC, cursor DESC LIMIT 64
     ) recent LEFT JOIN alpha_token_metadata metadata
       ON metadata.token_id = json_extract(recent.payload, '$.id') AND metadata.launch_evidence_id = json_extract(recent.payload, '$.evidenceId')
-    WHERE metadata.observed_at IS NULL OR metadata.observed_at < ? LIMIT 4`, now - metadataMaxAge)
+    WHERE metadata.observed_at IS NULL OR metadata.observed_at < ?
+      OR (json_extract(recent.payload, '$.protocol') = ? AND json_type(metadata.payload, '$.profile') IS NULL)
+    LIMIT 4`, now - metadataMaxAge, ponsV3.version)
       .map(row => JSON.parse(row.payload));
     let retryAt = now + metadataSchedule;
     try {
@@ -319,7 +321,8 @@ export class AlphaCollector {
 
   identity(id, evidenceId) {
     const metadata = this.metadata(id, evidenceId);
-    return metadata ? { name: metadata.name, symbol: metadata.symbol, observedAt: metadata.observedAt, sourceUrl: metadata.sourceUrl } : null;
+    return metadata ? { name: metadata.name, symbol: metadata.symbol, observedAt: metadata.observedAt, sourceUrl: metadata.sourceUrl,
+      ...(metadata.profile?.imageUrl && { imageUrl: metadata.profile.imageUrl }) } : null;
   }
 
   async collectActivity() {

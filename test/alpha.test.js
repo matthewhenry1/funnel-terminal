@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { encodeAbiParameters, parseAbiParameters, toFunctionSelector } from "viem";
 import { AlphaCollector } from "../src/events/alpha-collector.js";
 import worker from "../src/index.js";
 import { curatedMarkets } from "../src/onchain/curated-markets.js";
@@ -361,6 +362,11 @@ test("Alpha serves retained launches and replay through HTTP and MCP across dupl
   const hash = n => n === launchBlock ? (!reorganized ? log.blockHash : normalHash(n * 2)) : normalHash(n);
   const block = n => ({ number: blockTag(n), timestamp: blockTag(at / 1000 + Math.sign(n - launchBlock)),
     hash: hash(n), parentHash: hash(n - 1) });
+  const logoCid = "bafkreigfxgxza4zvfrvwl37vfbgp3lfnxjb2yekvddqlqim67meghgvwgq";
+  const profile = { imageUrl: `https://gateway.pinata.cloud/ipfs/${logoCid}`,
+    links: [{ platform: "X", url: "https://x.com/fixturecoin" }] };
+  const socialGetter = encodeAbiParameters(parseAbiParameters("string, string, string, string, string"),
+    ["https://x.com/fixturecoin?tracking=1", "https://t.me.example.net/fixturecoin", "javascript:alert(1)", "https://127.0.0.1/path", ""]);
   t.mock.method(Date, "now", () => now);
   t.mock.method(globalThis, "fetch", async (url, options) => {
     upstream++;
@@ -376,6 +382,7 @@ test("Alpha serves retained launches and replay through HTTP and MCP across dupl
         result = {
           "0x06fdde03": textResult("Fixture\u202E Coin"), "0x95d89b41": textResult("FC"),
           "0x313ce567": "0x" + word(18), "0x18160ddd": "0x" + word(1_000_000_000n * 10n ** 18n),
+          [toFunctionSelector("logo()")]: textResult(`ipfs://${logoCid}`), [toFunctionSelector("socials()")]: socialGetter,
         }[params[0].data];
       }
       if (method === "eth_getLogs") {
@@ -443,6 +450,8 @@ test("Alpha serves retained launches and replay through HTTP and MCP across dupl
   assert.equal(token.isError, undefined, JSON.stringify(token.content));
   assert.deepEqual(token.structuredContent, await api("token", tokenQuery));
   assert.equal(token.structuredContent.metadata.symbol, "FC");
+  assert.deepEqual(token.structuredContent.metadata.profile, profile);
+  assert.equal(list.launches[0].identity.imageUrl, profile.imageUrl);
   assert.equal(token.structuredContent.metadata.finality, "safe");
   assert.equal(token.structuredContent.metadata.blockHash, log.blockHash);
   assert.equal(token.structuredContent.evidenceCursor, list.revision);

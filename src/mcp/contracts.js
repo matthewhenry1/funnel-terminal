@@ -138,7 +138,7 @@ const address = z.string().regex(/^0x[0-9a-f]{40}$/);
 const hash = z.string().regex(/^0x[0-9a-f]{64}$/);
 const alphaId = z.string().regex(/^4663:0x[0-9a-f]{40}$/);
 const alphaIdentity = z.strictObject({ name: z.string().nullable(), symbol: z.string().nullable(),
-  observedAt: epoch, sourceUrl: z.url() });
+  observedAt: epoch, sourceUrl: z.url(), imageUrl: z.url().optional() });
 const launch = z.strictObject({
   id: z.string(), contract: address, protocol: z.enum(["pons-v3", "pons-v2"]), emitter: address,
   deployer: address, quoteAddress: address, curve: address.nullable(),
@@ -236,7 +236,10 @@ export const alphaToken = z.strictObject({
   state, reason: z.string(), revision: z.string(), evidenceCursor: count.nullable(), launch: launch.nullable(),
   metadata: alphaIdentity.extend({ tokenId: alphaId, launchEvidenceId: z.string(), decimals: count.nullable(),
     totalSupplyRaw: z.string().regex(/^\d+$/).nullable(), source: alphaRpcSource, block: count, blockHash: hash,
-    blockAt: epoch, finality: z.literal("safe"), isStale: z.boolean() }).nullable(),
+    blockAt: epoch, finality: z.literal("safe"), isStale: z.boolean(),
+    profile: z.strictObject({ imageUrl: z.url().nullable(), links: z.array(z.strictObject({
+      platform: z.enum(["X", "Telegram", "Discord", "Website", "Farcaster"]), url: z.url(),
+    })).max(5) }).nullable().optional() }).nullable(),
   market: z.strictObject({ unit: z.literal("ETH").nullable(), series: z.array(alphaPricePoint), opening: alphaPricePoint.nullable(),
     latest: alphaPricePoint.nullable(), estimatedFdv: z.strictObject({ value: z.number().positive(), unit: z.literal("ETH"),
       basis: z.literal("reported_total_supply_times_pool_mark"), priceAt: epoch, supplyAt: epoch,

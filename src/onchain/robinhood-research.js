@@ -1,8 +1,13 @@
+import { decodeAbiParameters, parseAbiParameters, toFunctionSelector } from "viem";
 import { tendiesFallbackRpcUrl } from "../market/tendies.js";
 import { nativeEth } from "./robinhood-activity.js";
 import { alphaRpc, blockRequest, explorer, parseBlock, ponsV3, quantity, robinhoodChain, robinhoodChainId } from "./robinhood-launches.js";
 
 export const erc20IdentitySelectors = ["0x06fdde03", "0x95d89b41", "0x313ce567", "0x18160ddd"];
+const profileSelectors = [toFunctionSelector("logo()"), toFunctionSelector("socials()")];
+const socialOutputs = parseAbiParameters("string, string, string, string, string");
+const socialPlatforms = ["X", "Telegram", "Discord", "Website", "Farcaster"];
+const cid = /^(?:b[a-z2-7]{32,120}|Qm[1-9A-HJ-NP-Za-km-z]{44})$/;
 const rpcSource = "Robinhood Chain RPC";
 const fallbackSource = "Pinax Robinhood Chain RPC";
 const poolInitialize = "0xdd466e674ea557f56295e2d0218a125ea4b4f0f6f3307b95f85e6110838d6438";
@@ -42,6 +47,58 @@ export function decodeErc20Identity([nameRaw, symbolRaw, decimalsRaw, supplyRaw]
   };
 }
 
+function httpsUrl(text) {
+  if (typeof text !== "string" || text.length > 512 || !/^https:\/\//i.test(text) || /[\s\\]/.test(text)) return null;
+  try {
+    const url = new URL(text);
+    const publicHost = /\.[a-z]{2,}$/i.test(url.hostname) && !/\.(?:localhost|local|internal|test|invalid)$/i.test(url.hostname);
+    return publicHost && !url.username && !url.password && !url.port ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+function profileImage(value) {
+  const reference = tokenText(value, 256);
+  if (!reference) return null;
+  const url = httpsUrl(reference);
+  const path = reference.startsWith("ipfs://") ? reference.slice(7).replace(/^ipfs\//, "") :
+    url?.pathname.match(/^\/ipfs\/([^/]+)\/?$/)?.[1];
+  return path && cid.test(path) ? `https://gateway.pinata.cloud/ipfs/${path}` : null;
+}
+
+function projectLink(platform, text) {
+  const url = httpsUrl(text);
+  if (!url) return null;
+  const host = url.hostname.replace(/^www\./, "");
+  const path = url.pathname.replace(/\/$/, "");
+  const accepted = {
+    X: ["x.com", "twitter.com"].includes(host) && /^\/[a-z\d_]{1,15}$/i.test(path),
+    Telegram: host === "t.me" && /^\/[a-z\d_]{5,32}$/i.test(path),
+    Discord: (host === "discord.gg" && /^\/[a-z\d-]+$/i.test(path)) ||
+      (host === "discord.com" && /^\/invite\/[a-z\d-]+$/i.test(path)),
+    Website: true,
+    Farcaster: ["farcaster.xyz", "warpcast.com"].includes(host) && /^\/@?[a-z\d_][a-z\d_.-]*$/i.test(path),
+  };
+  if (!accepted[platform]) return null;
+  if (platform !== "Website") { url.search = ""; url.hash = ""; }
+  return { platform, url: url.href };
+}
+
+export function decodePonsProfile([logo, socials]) {
+  const imageUrl = profileImage(logo);
+  let links = [];
+  if (typeof socials === "string" && /^0x(?:[0-9a-f]{64}){5,90}$/i.test(socials)) {
+    try {
+      links = decodeAbiParameters(socialOutputs, socials).flatMap((value, index) => {
+        const link = projectLink(socialPlatforms[index], value);
+        return link ? [link] : [];
+      });
+    } catch { /* A missing or malformed metadata getter must not hide the token. */ }
+  }
+  return imageUrl || links.length ? { imageUrl, links } : null;
+}
+
 export async function readTokenMetadata(launches, observedAt, rpc = alphaRpc, source = rpcSource) {
   // Some public nodes serve the safe tag but prune numeric-block state queries.
   // Read the tag on both sides of the calls so changed anchors never acquire a citation.
@@ -50,20 +107,25 @@ export async function readTokenMetadata(launches, observedAt, rpc = alphaRpc, so
   const head = parseBlock(rawHead);
   const eligible = launches.filter(launch => launch.block <= head.number);
   if (head.at > observedAt + 30_000 || !eligible.length) return [];
-  const reads = eligible.flatMap(launch => erc20IdentitySelectors.map(data => ({
+  const selectors = launch => launch.protocol === ponsV3.version ? [...erc20IdentitySelectors, ...profileSelectors] : erc20IdentitySelectors;
+  const reads = eligible.flatMap(launch => selectors(launch).map(data => ({
     method: "eth_call", params: [{ to: launch.contract, data }, "safe"], allowFailure: true,
   })));
   const results = await rpc(reads);
   if (!results.some(Boolean)) throw new Error("metadata_state_unavailable");
   const confirmation = parseBlock((await rpc([blockRequest("safe")]))[0]);
   if (confirmation.hash !== head.hash || confirmation.number !== head.number) throw new Error("metadata_block_changed");
-  return eligible.flatMap((launch, index) => {
-    const size = erc20IdentitySelectors.length;
-    const { name, symbol, decimals, totalSupplyRaw } = decodeErc20Identity(results.slice(index * size, (index + 1) * size));
+  let offset = 0;
+  return eligible.flatMap(launch => {
+    const size = selectors(launch).length;
+    const values = results.slice(offset, offset + size);
+    offset += size;
+    const { name, symbol, decimals, totalSupplyRaw } = decodeErc20Identity(values);
     if (name == null && symbol == null && decimals == null && totalSupplyRaw == null) return [];
+    const profile = size > erc20IdentitySelectors.length ? { profile: decodePonsProfile(values.slice(erc20IdentitySelectors.length)) } : {};
     return [{ tokenId: launch.id, launchEvidenceId: launch.evidenceId, name, symbol, decimals, totalSupplyRaw, source,
       sourceUrl: explorer + "/address/" + launch.contract, block: head.number, blockHash: head.hash, blockAt: head.at,
-      observedAt, finality: "safe" }];
+      observedAt, finality: "safe", ...profile }];
   });
 }
 
