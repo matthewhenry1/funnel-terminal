@@ -1142,7 +1142,7 @@ function App() {
       onClose={closeSearch} onSelect={id => { setSearchOpen(false); focusInstrument(id); }}/> }
     {openedAlpha && <div style={{ display: "contents" }} hidden={view !== "alpha"}>
       <Suspense fallback={<main className="workspace"><p role="status">Loading Alpha…</p></main>}>
-        <AlphaResearch tokenId={alphaToken} onSelectToken={id => navigate({ ...route, view: "alpha", alphaToken: id })}/>
+        <AlphaResearch active={view === "alpha"} tokenId={alphaToken} onSelectToken={id => navigate({ ...route, view: "alpha", alphaToken: id })}/>
       </Suspense>
     </div>}
     {openedTrade && <div style={{ display: "contents" }} hidden={view !== "trade"}>

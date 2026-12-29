@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider, skipToken, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import type { MouseEvent } from "react";
 import type { z } from "zod";
@@ -47,32 +48,17 @@ const counts = new Intl.NumberFormat();
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 const change = (value: number) => signedChange.format(value) + "%";
 
-export function useAlphaData<T>(key: string | null, interval = 60_000) {
-  const [snapshot, setSnapshot] = useState<{ key: string; data: T } | null>(null);
-  const [errorKey, setErrorKey] = useState<string | null>(null);
-  useEffect(() => {
-    if (!key) return;
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    async function refresh() {
-      try {
-        const response = await fetch(key!, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]) });
-        if (!response.ok) throw new Error("Alpha response unavailable");
-        const data: T = await response.json();
-        if (!controller.signal.aborted) {
-          setSnapshot({ key: key!, data });
-          setErrorKey(null);
-        }
-      } catch {
-        if (!controller.signal.aborted) setErrorKey(key);
-      } finally {
-        if (interval && !controller.signal.aborted) timer = setTimeout(refresh, interval);
-      }
-    }
-    void refresh();
-    return () => { controller.abort(); clearTimeout(timer); };
-  }, [key, interval]);
-  return { data: snapshot?.key === key ? snapshot?.data ?? null : null, error: key != null && errorKey === key };
+function useAlphaData<T>(key: string | null, interval = 60_000) {
+  const { data, isError } = useQuery<T>({
+    queryKey: ["alpha", key],
+    queryFn: key === null ? skipToken : async ({ signal }) => {
+      const response = await fetch(key, { signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]) });
+      if (!response.ok) throw new Error("Alpha response unavailable");
+      return response.json();
+    },
+    refetchInterval: interval || false,
+  });
+  return { data: data ?? null, error: isError };
 }
 
 function coverageLabel(catalog: Catalog | null, activity: Activity | null, tab: View) {
@@ -147,7 +133,28 @@ function plainClick(event: MouseEvent<HTMLAnchorElement>) {
   return !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
 }
 
-export function Alpha({ tokenId, onSelectToken }: { tokenId?: string | null; onSelectToken?: (id: string | null) => void }) {
+type AlphaProps = {
+  active: boolean;
+  tokenId?: string | null;
+  onSelectToken?: (id: string | null) => void;
+};
+
+export function Alpha(props: AlphaProps) {
+  const [client] = useState(() => new QueryClient({
+    defaultOptions: {
+      queries: {
+        networkMode: "always",
+        retry: false,
+        refetchOnWindowFocus: false,
+        refetchOnReconnect: false,
+        refetchIntervalInBackground: false,
+      },
+    },
+  }));
+  return <QueryClientProvider client={client}><AlphaWorkspace {...props}/></QueryClientProvider>;
+}
+
+function AlphaWorkspace({ active, tokenId, onSelectToken }: AlphaProps) {
   const [tab, setTab] = useState<View>(() =>
     tokenId ? "New" : new URLSearchParams(window.location.search).get("alphaPreview") === "1" ? "Preview" : "Markets");
   const [poolId, setPoolId] = useState(() => new URLSearchParams(location.search).get("pool"));
@@ -161,12 +168,13 @@ export function Alpha({ tokenId, onSelectToken }: { tokenId?: string | null; onS
   const [sampleId, setSampleId] = useState<string | null>(null);
   const demo = tab === "Preview" && !tokenId;
   const curated = tab === "Markets" && !tokenId;
-  const marketRead = useAlphaData<z.infer<typeof curatedMarketDirectorySchema>>(curated ? "/api/alpha/markets" : null);
+  const marketRead = useAlphaData<z.infer<typeof curatedMarketDirectorySchema>>(active && curated ? "/api/alpha/markets" : null);
   const market = curated && poolId ? marketRead.data?.markets.find(item => item.id === poolId) : undefined;
   const windowIndex = activityWindows.indexOf(activityWindow);
   const pageQuery = "?" + new URLSearchParams({ limit: "100", ...(page ? { page } : {}) });
-  const catalogResult = useAlphaData<Catalog>(demo || curated ? null : "/api/alpha/launches" + pageQuery, page ? 0 : 60_000);
-  const activityResult = useAlphaData<Activity>(demo || curated ? null : "/api/alpha/activity");
+  const readLaunches = active && !demo && !curated;
+  const catalogResult = useAlphaData<Catalog>(readLaunches ? "/api/alpha/launches" + pageQuery : null, page ? 0 : 60_000);
+  const activityResult = useAlphaData<Activity>(readLaunches ? "/api/alpha/activity" : null);
   const { data: catalog } = catalogResult;
   const { data: activity } = activityResult;
   const flowById = new Map(activity?.rows.map(row => [row.token, row]));
@@ -204,7 +212,7 @@ export function Alpha({ tokenId, onSelectToken }: { tokenId?: string | null; onS
   if (activeSort) rows.sort((a, b) => compareRows(a, b, activeSort, windowIndex));
 
   const selectedRow = tokenId ? [...recent, ...flows].find(row => row.id === tokenId) : undefined;
-  const detail = useAlphaData<Token>(tokenId ? "/api/alpha/token?" + new URLSearchParams({ id: tokenId }) : null);
+  const detail = useAlphaData<Token>(active && tokenId ? "/api/alpha/token?" + new URLSearchParams({ id: tokenId }) : null);
   const sample = demo && sampleId ? previewMarkets.find(row => row.id === sampleId) : undefined;
   const throughAt = tab === "Pool activity" ? activity?.throughAt : catalog?.coverage?.throughAt;
   const now = Date.now();
