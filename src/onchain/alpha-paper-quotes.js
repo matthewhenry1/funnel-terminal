@@ -55,19 +55,19 @@ export async function observePonsPaperQuote(poolKey, zeroForOne, amount, dueAt,
   if (block.at >= dueAt + paperQuoteGraceMs) return { state: "missed", reason: "capture_window_elapsed" };
   const observed = { source, block: block.number, blockHash: block.hash, blockAt: block.at, receivedAt: now(),
     sourceUrl: "https://robinhoodchain.blockscout.com/block/" + block.number };
-  const quote = await readPoolQuote(poolKey, poolId, zeroForOne, amount, block.hash, rpc);
+  const quote = await readPonsPoolQuote(poolKey, poolId, zeroForOne, amount, block.hash, rpc);
   if (!quote.amountOut) {
     return { state: "unavailable", ...quote, ...observed,
       ...(quote.reason === "insufficient_pool_liquidity" ? { finality: "provisional" } : {}) };
   }
   if (!zeroForOne) return { state: "provisional", ...quote, ...observed };
-  const reverse = await readPoolQuote(poolKey, poolId, false, quote.amountOut, block.hash, rpc);
+  const reverse = await readPonsPoolQuote(poolKey, poolId, false, quote.amountOut, block.hash, rpc);
   if (reverse.amountOut) return { state: "provisional", ...quote, ...observed, reverseQuote: reverse };
   return { state: "unavailable", ...quote, ...observed, finality: "provisional",
     reason: reverse.reason === "insufficient_pool_liquidity" ? "entry_exit_insufficient_liquidity" : "entry_exit_quote_unavailable" };
 }
 
-async function readPoolQuote(poolKey, poolId, zeroForOne, amount, blockHash, rpc) {
+export async function readPonsPoolQuote(poolKey, poolId, zeroForOne, amount, blockHash, rpc) {
   const data = encodeFunctionData({ abi: quoteAbi, functionName, args: [{
     poolKey, zeroForOne, exactAmount: BigInt(amount), hookData: "0x",
   }] });

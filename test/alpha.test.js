@@ -13,6 +13,7 @@ import { alphaRpc, blockTag, decodeLaunch, ponsV3 } from "../src/onchain/robinho
 import { activityMethod, activityWindowMs, decodePoolSwap, scanPoolActivity, summarizePoolActivity, v4Swap } from "../src/onchain/robinhood-activity.js";
 import { alphaCandidates } from "../src/onchain/alpha-candidates.js";
 import { paperQuoteDelayMs, paperQuoteGraceMs, paperQuoteInputWei, ponsQuoter } from "../src/onchain/alpha-paper-quotes.js";
+import { replayPaperPair, selectLaunchRecencyControl } from "../src/onchain/alpha-paper-replay.js";
 import { marketMaxAge, tokenMarket } from "../src/onchain/robinhood-research.js";
 import { RobinhoodTape } from "../src/onchain/robinhood-tape.js";
 
@@ -641,6 +642,84 @@ test("paper history joins exact publication cursors and preserves coverage gaps 
   const result = await client.callTool({ name: "get_alpha_paper_history", arguments: { limit: 3 } });
   assert.equal(result.isError, undefined, JSON.stringify(result.content));
   assert.deepEqual(result.structuredContent, current);
+});
+
+test("historical paper replay excludes future launches and compares the exact finalized anchors", async () => {
+  const launch = decodeLaunch(log, { number: launchBlock, hash: log.blockHash, at }, receiptLogs);
+  const publishedAt = at + 60_000;
+  const signalLaunch = { ...launch, receivedAt: at + 1_000 };
+  const controlContract = "0x" + "a".repeat(40);
+  const controlPool = "0x" + word(20);
+  const controlTx = "0x" + word(21);
+  const control = { ...signalLaunch, id: "4663:" + controlContract, contract: controlContract,
+    pool: { ...signalLaunch.pool, id: controlPool }, transaction: controlTx };
+  const future = { ...control, receivedAt: publishedAt + 1 };
+  const candidate = { id: launch.id, poolId: launch.pool.id, window: { throughAt: at }, identity: { symbol: "SIGNAL" } };
+  const catalog = { state: "partial", coverage: { fromAt: publishedAt - 3_600_000, throughAt: publishedAt },
+    launches: [signalLaunch, future, control] };
+  assert.equal(selectLaunchRecencyControl(catalog, candidate, publishedAt).launch, control);
+  assert.equal(selectLaunchRecencyControl({ ...catalog, launches: [future], nextPage: "older" }, candidate, publishedAt).reason,
+    "catalog_coverage_incomplete");
+
+  const rawBlock = (number, time) => ({ number: blockTag(number), hash: "0x" + word(number),
+    timestamp: blockTag(time / 1_000), parentHash: "0x" + word(number - 1) });
+  const dueAt = publishedAt + paperQuoteDelayMs;
+  const entry = { minutes: 0, state: "finalized", dueAt, blockAt: dueAt, block: launchBlock + 100 };
+  const exit = { minutes: 60, state: "finalized", dueAt: dueAt + 3_600_000, blockAt: dueAt + 3_600_000,
+    block: launchBlock + 200 };
+  const [entryBlock, exitBlock] = [entry, exit].map(anchor => rawBlock(anchor.block, anchor.blockAt));
+  entry.blockHash = entryBlock.hash;
+  exit.blockHash = exitBlock.hash;
+  const publication = { cursor: 42, receivedAt: publishedAt, evidence: { candidate } };
+  const sample = { cursor: 42, poolId: launch.pool.id, publishedAt, inWei: paperQuoteInputWei, correctedAt: null,
+    observations: [entry, exit] };
+  const controlLogs = retainedLaunchLogs.filter(log => log.topics?.[1] === launch.pool.id).map(log =>
+    ({ ...log, transactionHash: controlTx, topics: [log.topics[0], controlPool, log.topics[2], "0x" + word(controlContract)] }));
+  const receipt = logs => ({ status: "0x1", blockHash: launch.blockHash, logs });
+  const abi = parseAbi([
+    "function quoteExactInputSingle(((address currency0,address currency1,uint24 fee,int24 tickSpacing,address hooks) poolKey,bool zeroForOne,uint128 exactAmount,bytes hookData) params) returns (uint256 amountOut,uint256 gasEstimate)",
+    "error NotEnoughLiquidity(bytes32 poolId)",
+  ]);
+  let illiquid = false;
+  let reorg = false;
+  const quoteCalls = [];
+  const rpc = async requests => {
+    if (requests.length === 6) return ["0x1237", exitBlock, entryBlock,
+      reorg ? { ...exitBlock, hash: "0x" + word(7) } : exitBlock, receipt(retainedLaunchLogs), receipt(controlLogs)];
+    const [request] = requests;
+    assert.equal(request.method, "eth_call");
+    assert.equal(request.params[0].to, ponsQuoter);
+    const { args: [quote] } = decodeFunctionData({ abi, data: request.params[0].data });
+    const isControl = quote.poolKey.currency1.toLowerCase() === controlContract;
+    const blockHash = quote.zeroForOne ? entry.blockHash : exit.blockHash;
+    assert.deepEqual(request.params[1], { blockHash, requireCanonical: true });
+    quoteCalls.push(quote.exactAmount);
+    if (!quote.zeroForOne && illiquid && isControl) {
+      return [{ revertData: encodeErrorResult({ abi, errorName: "NotEnoughLiquidity", args: [controlPool] }) }];
+    }
+    const amount = quote.zeroForOne ? isControl ? 2000n : 1000n :
+      BigInt(paperQuoteInputWei) * (isControl ? 95n : 102n) / 100n;
+    return ["0x" + word(amount) + word(120_000)];
+  };
+  const compare = () => replayPaperPair({ publication, signalLaunch, sample, catalog, rpc });
+  const measured = await compare();
+  assert.equal(measured.status, "measured");
+  assert.deepEqual(measured.forwardSample, {
+    entry: { state: "finalized", reason: null }, exit: { state: "finalized", reason: null },
+  });
+  assert.equal(measured.signal.profitableBeforeTransactionCosts, true);
+  assert.equal(measured.control.profitableBeforeTransactionCosts, false);
+  assert.equal(measured.pairedDeltaPercentagePoints, 7);
+  assert.deepEqual(quoteCalls, [BigInt(paperQuoteInputWei), 1000n, BigInt(paperQuoteInputWei), 2000n]);
+  illiquid = true;
+  const insufficient = await compare();
+  assert.equal(insufficient.control.exit.status, "insufficient_pool_liquidity");
+  assert.equal(insufficient.control.profitableBeforeTransactionCosts, null);
+  assert.equal(insufficient.pairedDeltaPercentagePoints, null);
+  reorg = true;
+  const previousCalls = quoteCalls.length;
+  assert.equal((await compare()).reason, "retained_anchor_changed");
+  assert.equal(quoteCalls.length, previousCalls);
 });
 
 test("Alpha wallet activity reconciles exact token transfers across retained pools and keeps ambiguous receipts out", async t => {
