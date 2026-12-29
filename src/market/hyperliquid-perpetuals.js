@@ -33,13 +33,13 @@ async function readContext({ coin, dex }) {
   return { mark, oracle: positive(market.oraclePx), fundingRate: finite(market.funding), receivedAt: Date.now() };
 }
 
-async function readBook({ coin }) {
-  const book = await info({ type: "l2Book", coin });
+export function normalizeBook(book, coin, now = Date.now(), skew = 0) {
   const bid = positive(book?.levels?.[0]?.[0]?.px);
   const ask = positive(book?.levels?.[1]?.[0]?.px);
   if (book?.coin !== coin || !Number.isSafeInteger(book.time) || book.time <= 0 ||
-      book.time > Date.now() || bid === null || ask === null || bid > ask) throw new Error("Hyperliquid book unavailable");
+      book.time > now + skew || bid === null || ask === null || bid > ask) return null;
   function depth(rows, direction) {
+    if (!Array.isArray(rows) || rows.length > 20) return null;
     const levels = new Map();
     for (const row of rows) {
       const price = positive(row?.px);
@@ -55,6 +55,12 @@ async function readBook({ coin }) {
     bid, ask, observedAt: book.time,
     ...(bids?.[0]?.price === bid && asks?.[0]?.price === ask ? { bids, asks } : {}),
   };
+}
+
+async function readBook({ coin }) {
+  const book = normalizeBook(await info({ type: "l2Book", coin }), coin);
+  if (!book) throw new Error("Hyperliquid book unavailable");
+  return book;
 }
 
 async function readCandles({ coin }, interval, duration, start, end) {

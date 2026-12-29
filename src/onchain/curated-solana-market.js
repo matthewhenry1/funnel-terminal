@@ -9,8 +9,8 @@ const base58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 const poolPrefix = [241, 154, 109, 4, 17, 177, 109, 188];
 const buyPrefix = [103, 244, 82, 31, 44, 245, 119, 119];
 const sellPrefix = [62, 47, 55, 10, 165, 3, 220, 42];
-const signatureLimit = 8;
-const transactionLimit = 6;
+const signatureLimit = 16;
+const transactionLimit = 8;
 
 function keyBytes(key) {
   if (typeof key !== "string" || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(key)) throw new Error("invalid_solana_key");
@@ -126,7 +126,7 @@ export async function solanaMarketRpc(endpoint, method, params, fetcher = fetch)
   return reply.result;
 }
 
-async function sampleSolanaSwaps(market, rpc, slot, decimals) {
+async function sampleSolanaSwaps(market, rpc, slot, decimals, retained) {
   const blank = { basis: "finalized_signatures", fromAt: null, throughAt: null, scanned: null, swaps: [] };
   try {
     const list = await rpc("getSignaturesForAddress", [market.pool, { commitment: "finalized", limit: signatureLimit }]);
@@ -136,6 +136,9 @@ async function sampleSolanaSwaps(market, rpc, slot, decimals) {
       item.confirmationStatus === "finalized").map(item => [item.signature, item])).values()];
     const successful = signatures.filter(item => item.err === null);
     const samples = await Promise.allSettled(successful.slice(0, transactionLimit).reverse().map(async item => {
+      const saved = retained.filter(swap => swap.transaction === item.signature &&
+        swap.position === item.slot && swap.at === item.blockTime * 1000);
+      if (saved.length) return saved;
       const receipt = await rpc("getTransaction", [item.signature, {
         commitment: "finalized", encoding: "jsonParsed", maxSupportedTransactionVersion: 1,
       }]);
@@ -146,13 +149,14 @@ async function sampleSolanaSwaps(market, rpc, slot, decimals) {
       .sort((a, b) => a.position - b.position || a.at - b.at);
     const times = signatures.map(item => item.blockTime * 1000);
     return { ...blank, fromAt: times.length ? Math.min(...times) : null, throughAt: times.length ? Math.max(...times) : null,
-      scanned: signatures.length, swaps, reason: samples.some(sample => sample.status === "rejected") ? "unresolved_swaps" : "bounded_sample" };
-  } catch {
-    return { ...blank, reason: "history_unavailable" };
+      scanned: signatures.length, swaps, reason: samples.some(sample => sample.status === "rejected" && sample.reason?.message === "rpc_rate_limited")
+        ? "history_rate_limited" : samples.some(sample => sample.status === "rejected") ? "unresolved_swaps" : "bounded_sample" };
+  } catch (error) {
+    return { ...blank, reason: error.message === "rpc_rate_limited" ? "history_rate_limited" : "history_unavailable" };
   }
 }
 
-export async function readCuratedSolanaMarket(market, rpc = (method, params) => solanaMarketRpc(market.endpoint, method, params)) {
+export async function readCuratedSolanaMarket(market, rpc = (method, params) => solanaMarketRpc(market.endpoint, method, params), retained = []) {
   const [chain, result] = await Promise.all([
     rpc("getGenesisHash", []), rpc("getMultipleAccounts", [[market.pool, market.token, market.metadata,
       market.baseVault, market.quoteVault, market.quoteToken], { encoding: "base64", commitment: "finalized" }]),
@@ -180,7 +184,7 @@ export async function readCuratedSolanaMarket(market, rpc = (method, params) => 
     try { profileFields = readMetaplexIdentity(profile, market.token); }
     catch { /* An unavailable identity does not invalidate the verified pool or mint. */ }
   }
-  const [seconds, history] = await Promise.all([rpc("getBlockTime", [slot]), sampleSolanaSwaps(market, rpc, slot, decimals)]);
+  const [seconds, history] = await Promise.all([rpc("getBlockTime", [slot]), sampleSolanaSwaps(market, rpc, slot, decimals, retained)]);
   const at = seconds * 1000;
   if (!Number.isSafeInteger(seconds) || at <= 0 || at > Date.now() + 30_000) throw new Error("invalid_slot_time");
   const mark = history.swaps.at(-1);

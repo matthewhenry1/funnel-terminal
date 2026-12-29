@@ -19,7 +19,7 @@ function styleArea(series: ISeriesApi<"Area">, styles: CSSStyleDeclaration) {
   });
 }
 
-export function HistoryPlot({ points, candles, daily, preview, formatPrice, unit, formatTime }: {
+export function HistoryPlot({ points, candles, daily, preview, formatPrice, unit, formatTime, priceTick }: {
   points: Observation[];
   candles?: Candle[];
   daily: boolean;
@@ -27,6 +27,7 @@ export function HistoryPlot({ points, candles, daily, preview, formatPrice, unit
   formatPrice: (price: number) => string;
   unit: string;
   formatTime: (at: number) => string;
+  priceTick?: number;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const api = useRef<ChartInstance | null>(null);
@@ -101,12 +102,12 @@ export function HistoryPlot({ points, candles, daily, preview, formatPrice, unit
     if (!instance) return;
     const { chart, series } = instance;
     const priorCount = series.data().length;
-    const weth = unit === " WETH";
+    const weth = priceTick === undefined && unit === " WETH";
     series.applyOptions({
       priceFormat: {
         type: "custom",
         formatter: weth ? (price: number) => wethAxis.format(Math.abs(price) < wethTick / 2 ? 0 : price) : formatPrice,
-        minMove: weth ? wethTick : 0.01,
+        minMove: priceTick ?? (weth ? wethTick : 0.01),
       },
     });
     if (instance.type === "candles" && candles) {
@@ -118,7 +119,7 @@ export function HistoryPlot({ points, candles, daily, preview, formatPrice, unit
     }
     if (!priorCount || (wasPreview.current && !preview)) chart.timeScale().fitContent();
     wasPreview.current = preview;
-  }, [daily, points, candles, preview, formatPrice, unit]);
+  }, [daily, points, candles, preview, formatPrice, unit, priceTick]);
 
   function inspect(point: Observation) {
     setInspectedAt(point.at);

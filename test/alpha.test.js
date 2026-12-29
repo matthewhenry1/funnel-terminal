@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import bs58 from "bs58";
 import { encodeAbiParameters, parseAbiParameters, toFunctionSelector } from "viem";
 import { AlphaCollector } from "../src/events/alpha-collector.js";
 import worker from "../src/index.js";
@@ -26,8 +27,8 @@ function textResult(value) {
 }
 
 test("PumpSwap receipts bind native trade amounts to the verified pool and invoking program", () => {
-  const market = curatedMarkets.find(entry => entry.id === "troll-solana");
-  const account = Buffer.from("3a6a41b14153f8720e8b8ef112fe2be81c3fbfe8e04e30a1cdf02289d5ed0efd", "hex");
+  const market = curatedMarkets.find(entry => entry.id === "neet-solana");
+  const account = Buffer.from(bs58.decode(market.pool));
   const event = Buffer.alloc(152);
   Buffer.from([103, 244, 82, 31, 44, 245, 119, 119]).copy(event);
   account.copy(event, 120);
@@ -167,6 +168,8 @@ test("covered pools share finalized snapshots through HTTP and MCP across RPC fa
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
   const state = durableState(db);
+  const refreshes = [];
+  state.waitUntil = promise => refreshes.push(promise);
   let collector = new AlphaCollector(state);
   const env = { ALPHA_COLLECTOR: { getByName: () => ({
     fetch: (input, options) => collector.fetch(new Request(input, options)),
@@ -241,11 +244,27 @@ test("covered pools share finalized snapshots through HTTP and MCP across RPC fa
   const backup = await read();
   assert.deepEqual(backup.markets[0], { ...snapshot.markets[0], source: market.fallback.source, receivedAt: now });
   assert.deepEqual(await readMcp(), backup);
+  const getLive = () => worker.fetch(new Request(`${origin}/api/alpha/market-live?id=${market.id}`), env).then(response => response.json());
+  const beforeLive = upstream;
+  await getLive();
+  await Promise.all(refreshes.splice(0));
+  assert.equal(upstream, beforeLive);
+  now += 20_001;
+  const [first, second] = await Promise.all([getLive(), getLive()]);
+  assert.deepEqual(first, backup);
+  assert.deepEqual(second, backup);
+  const queued = refreshes.splice(0);
+  assert.equal(queued[0], queued[1]);
+  await Promise.all(queued);
+  const refreshed = await read();
+  assert.equal(refreshed.markets[0].receivedAt, now);
+  assert.deepEqual(refreshed.markets[0].history.swaps, backup.markets[0].history.swaps);
+  assert.deepEqual(await readMcp(), refreshed);
   now += 300_001;
   endpoints.delete(market.fallback.endpoint);
   await collector.collectMarkets();
   const retained = await read();
-  assert.deepEqual(retained.markets[0], { ...backup.markets[0], state: "stale", reason: "rpc_rate_limited" });
+  assert.deepEqual(retained.markets[0], { ...refreshed.markets[0], state: "stale", reason: "rpc_rate_limited" });
   assert.deepEqual(await readMcp(), retained);
 });
 

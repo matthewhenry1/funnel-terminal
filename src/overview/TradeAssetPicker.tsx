@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import bs58 from "bs58";
 import { accountNetworks } from "../onchain/account-networks.js";
 import { ethereumMainnetId, ethereumSepoliaId, solanaMainnetId } from "../onchain/network-ids.js";
-import { AssetMark, assetName } from "./AssetMark.js";
+import { assetName } from "./AssetMark.js";
+import { TokenArtwork } from "./TokenArtwork.js";
 import { ChoiceDialog } from "./ChoiceDialog.js";
 import { tendies } from "../market/instruments.js";
 import { SearchIcon } from "./TickerSearch.js";
@@ -80,7 +81,7 @@ export function TradeAssetPicker({ side, selected, routes, disabled, onSelect }:
   const result = lookupKey && lookup?.key === lookupKey ? lookup : null;
   const pending = Boolean(lookupKey && !result);
   return <ChoiceDialog title={isSell ? "Select a token to sell" : "Select a token to buy"} disabled={disabled}
-    triggerLabel={<span className="trade-asset"><AssetMark id={selected[side].symbol}/>{selected.testnet ? "Test " : ""}{selected[side].symbol}
+    triggerLabel={<span className="trade-asset"><TokenArtwork chain={selected.chain} address={selected[side].address} symbol={selected[side].symbol}/>{selected.testnet ? "Test " : ""}{selected[side].symbol}
       <span aria-hidden="true">▾</span></span>}
     onDismiss={() => { setQuery(""); setNetwork(""); setLookup(null); }}>
     {close => {
@@ -109,7 +110,7 @@ export function TradeAssetPicker({ side, selected, routes, disabled, onSelect }:
             const token = route[side];
             const active = route.id === selected.id;
             return <li key={route.id}><button type="button" aria-pressed={active} onClick={() => choose(route)}>
-              <span className="choice-mark"><AssetMark id={token.symbol}/></span>
+              <span className="choice-mark"><TokenArtwork chain={route.chain} address={token.address} symbol={token.symbol}/></span>
               <span className="choice-identity"><strong>{token.name ?? assetName(token.symbol)}</strong>
                 <small>{token.symbol} · {swapNetworkName(route.chain)}</small></span>
               <span className="choice-pair">{isSell ? "Buy" : "Sell"} {route[otherSide].symbol}</span>
@@ -118,16 +119,16 @@ export function TradeAssetPicker({ side, selected, routes, disabled, onSelect }:
           })}</ul>}
           {testnet.length > 0 && <ul className="choice-list choice-tests" aria-label="Test routes">{testnet.map(route =>
             <li key={route.id}><button type="button" aria-pressed={route.id === selected.id} onClick={() => choose(route)}>
-              <span className="choice-mark"><AssetMark id={route[side].symbol}/></span>
+              <span className="choice-mark"><TokenArtwork chain={route.chain} address={route[side].address} symbol={route[side].symbol}/></span>
               <span className="choice-identity"><strong>{swapNetworkName(route.chain)}</strong>
                 <small>Test {route.input.symbol} → Test {route.output.symbol}</small></span>
               {route.id === selected.id && <span className="choice-check" aria-hidden="true">✓</span>}
             </button></li>)}</ul>}
           {result && result.tokens.length > 0 && <ul className="choice-list" aria-label="Onchain matches">
             {result.tokens.map(token => <li key={token.chain + token.address} className="choice-token-result">
-              <span className="choice-mark"><AssetMark id={token.symbol ?? "?"}/></span>
-              <span className="choice-identity"><strong>{token.name ?? token.symbol ?? "Token mint"}</strong>
-                <small>{token.symbol && token.symbol + " · "}{token.network} ·{" "}
+              <span className="choice-mark"><TokenArtwork chain={token.chain} address={token.address} symbol={token.symbol ?? "?"}/></span>
+              <span className="choice-identity"><strong title={token.name ?? undefined}>{token.symbol ?? token.name ?? "Token mint"}</strong>
+                <small>{token.network} ·{" "}
                   <a href={token.sourceUrl} target="_blank" rel="noreferrer" title={token.address}>
                     {token.address.slice(0, 6)}…{token.address.slice(-4)} ↗
                   </a></small></span>

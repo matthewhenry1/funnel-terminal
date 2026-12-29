@@ -40,31 +40,25 @@ a.portfolio-address { text-underline-offset: 3px; }
 .portfolio-caption, .portfolio-status { padding: 9px var(--gutter); color: var(--muted); font-size: 11px; }
 .portfolio-empty {
   display: grid;
-  gap: 14px;
-  margin-block-start: clamp(10px, 2vh, 24px);
-  padding: clamp(16px, 3vw, 30px) clamp(14px, 3vw, 30px);
+  gap: 17px;
+  width: min(100%, 530px);
+  margin: clamp(16px, 5vh, 48px) auto 0;
+  padding: clamp(20px, 4vw, 34px);
 }
 .portfolio-empty > button { justify-self: start; }
-.portfolio-start { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 16px; }
-.portfolio-start-action { display: grid; gap: 5px; justify-items: center; }
+.portfolio-start { display: grid; gap: 17px; }
+.portfolio-start-action { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
 .portfolio-empty h1 { font-size: clamp(22px, 3vw, 28px); letter-spacing: -.035em; }
 .portfolio-empty p { color: var(--muted); margin-top: 4px; }
-.portfolio-coverage {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px 24px;
-  padding: 13px 0 0;
-  margin: 0;
+.portfolio-support {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 12px;
+  justify-content: space-between; padding: 13px 0 0;
   border-top: 1px solid var(--border);
-  list-style: none;
 }
-.portfolio-coverage li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  text-align: start;
-}
-.portfolio-coverage small { display: block; }
+.portfolio-coverage, .portfolio-wallet-marks { display: flex; align-items: center; gap: 6px; padding: 0; margin: 0; list-style: none; }
+.portfolio-coverage .asset-mark, .portfolio-wallet-marks .wallet-mark { width: 28px; height: 28px; border-radius: 8px; }
+.portfolio-coverage .asset-mark { background: var(--section); }
+.portfolio-wallet-marks .wallet-mark svg { width: 15px; height: 15px; }
 .portfolio-empty .portfolio-connect {
   min-height: 44px;
   padding-inline: 24px;
@@ -106,8 +100,6 @@ a.portfolio-address { text-underline-offset: 3px; }
 }
 .portfolio-refresh { width: 34px; font-size: 16px; padding: 0; }
 @media (max-width: 480px) {
-  .portfolio-start { grid-template-columns: 1fr; }
-  .portfolio-start-action { grid-template-columns: auto auto; justify-content: start; align-items: center; gap: 9px; }
   .portfolio-empty .portfolio-connect { padding-inline: 14px; }
   .portfolio-table :is(th, td) { padding-inline: 7px; }
   .portfolio-asset { gap: 5px; }

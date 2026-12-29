@@ -68,8 +68,9 @@ async function sampleEvmSwaps(market, rpc, anchor, baseFirst, baseDecimals, quot
     }
     return { basis: "finalized_logs", fromAt: first.at, throughAt: anchor.at, scanned: logs.length,
       swaps: [...swaps.values()], reason: logs.length > tradeLimit ? "bounded_sample" : swaps.size !== logs.length ? "unresolved_swaps" : null };
-  } catch {
-    return { basis: "finalized_logs", fromAt: null, throughAt: null, scanned: null, swaps: [], reason: "history_unavailable" };
+  } catch (error) {
+    return { basis: "finalized_logs", fromAt: null, throughAt: null, scanned: null, swaps: [],
+      reason: error.message === "rpc_rate_limited" ? "history_rate_limited" : "history_unavailable" };
   }
 }
 

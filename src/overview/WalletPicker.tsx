@@ -114,6 +114,14 @@ function WalletMark({ brand }: { brand: Brand | "relay" | null }) {
   </span>;
 }
 
+export function SupportedWalletMarks() {
+  return <ul className="portfolio-wallet-marks" aria-label="Supported wallets">
+    {brandOrder.map(brand => <li key={brand} title={brands[brand].name}>
+      <span className="visually-hidden">{brands[brand].name}</span><WalletMark brand={brand}/>
+    </li>)}
+  </ul>;
+}
+
 function NetworkMark({ network }: { network: Network }) {
   return <svg className="wallet-network-mark" data-network={network} aria-hidden="true" viewBox="0 0 24 24" fill="currentColor">
     <path d={(network === "ethereum" ? siEthereum : siSolana).path}/>
@@ -370,7 +378,7 @@ export function BrowserWalletProvider({ children }: { children: ReactNode }) {
   const details = screen?.kind === "brand" ? brands[screen.brand] : null;
   const walletLink = screen?.kind === "brand" && !joiningSepolia ? openInWallet(screen.brand) : null;
   const manage = screen?.kind === "manage" && connection;
-  const heading = manage ? "Wallet connected" : screen?.kind === "pair" ? "Scan with your wallet" :
+  const heading = manage ? "Wallet" : screen?.kind === "pair" ? "Scan with your wallet" :
     screen?.kind === "phone" ? "Connect a phone wallet" : details?.name ?? "Connect a wallet";
   const showsBack = screen?.kind === "phone" || screen?.kind === "pair" || screen?.kind === "brand";
   const connectionLabel = connection?.account ? connection.wallet.name : undefined;
@@ -387,7 +395,7 @@ export function BrowserWalletProvider({ children }: { children: ReactNode }) {
 
   return <WalletContext.Provider value={{ connection, openWallet, switchNetwork }}>
     {children}
-    <dialog ref={dialog} className="wallet-dialog" aria-labelledby="wallet-dialog-title" onCancel={event => { event.preventDefault(); close(); }}
+    <dialog ref={dialog} className="wallet-dialog" data-manage={Boolean(manage) || undefined} aria-labelledby="wallet-dialog-title" onCancel={event => { event.preventDefault(); close(); }}
       onClick={event => { if (event.target === event.currentTarget) close(); }}>
       {isOpen && <div className="wallet-dialog-body">
         <header className="wallet-dialog-header">
@@ -419,8 +427,8 @@ export function BrowserWalletProvider({ children }: { children: ReactNode }) {
             <button type="button" className="wallet-option wallet-phone" disabled={working || !relay} onClick={() => {
               setMessage(null);
               setScreen({ kind: "phone" });
-            }}><WalletMark brand="relay"/><span className="wallet-option-label"><strong>WalletConnect</strong>
-              <small>{relay ? "Scan a QR code" : relay === undefined ? "Checking QR availability…" : "QR pairing unavailable"}</small>
+            }}><WalletMark brand="relay"/><span className="wallet-option-label"><strong>Scan with phone</strong>
+              <small>{relay ? "WalletConnect" : relay === undefined ? "Checking availability…" : "QR pairing unavailable"}</small>
             </span><Glyph kind="next"/></button>
           </>}
           {screen.kind === "brand" && details && <>
@@ -449,13 +457,15 @@ export function BrowserWalletProvider({ children }: { children: ReactNode }) {
           {screen.kind === "pair" && <PairCode state={screen}/>}
           {manage && <>
             <div className="wallet-account-card"><WalletMark brand={knownBrand(manage.wallet.name)}/>
-              <strong>{connectionLabel ?? manage.wallet.name}</strong>
-              <span className="wallet-account-network"><NetworkMark network={manage.network}/>
-                {manage.activeChainId === ethereumSepoliaChainId ? "Sepolia testnet" : manage.networkReady ? networks[manage.network].label : "Switch network in your wallet"}</span>
-              {manage.account && <code>{manage.account}</code>}
+              <div><strong>{connectionLabel ?? manage.wallet.name}</strong>
+                <span className="wallet-account-network"><NetworkMark network={manage.network}/>
+                  {manage.activeChainId === ethereumSepoliaChainId ? "Sepolia testnet" : manage.networkReady ? networks[manage.network].label : "Switch network in your wallet"}</span></div>
+              {manage.account && <div className="wallet-address-row">
+                <code title={manage.account}>{displayAddress(manage.account)}</code>
+                <CopyControl key={manage.account} value={manage.account} label="Copy address"/>
+              </div>}
             </div>
             <div className="wallet-account-actions">
-              {manage.account && <CopyControl value={manage.account} label="Copy address"/>}
               <button type="button" className="wallet-secondary" onClick={() => { setMessage(null); setScreen({ kind: "pick" }); }}><Glyph kind="wallet"/>Switch wallet</button>
               <button type="button" className="wallet-secondary wallet-disconnect" onClick={disconnect}><Glyph kind="disconnect"/>Disconnect</button>
             </div>

@@ -1,6 +1,10 @@
 import { defineConfig } from "vite";
 import type { Plugin } from "vite";
 import { cloudflare } from "@cloudflare/vite-plugin";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const pumpSdkRequire = createRequire(require.resolve("@pump-fun/pump-swap-sdk"));
 
 function localCollectors(): Plugin {
   return {
@@ -48,6 +52,8 @@ function localCollectors(): Plugin {
 }
 
 export default defineConfig(({ command, isPreview }) => ({
+  // Anchor's browser build provides the instruction coder without its Node wallet and CLI dependencies.
+  resolve: { alias: [{ find: /^@coral-xyz\/anchor$/, replacement: pumpSdkRequire.resolve("@coral-xyz/anchor/dist/browser/index.js") }] },
   plugins: [cloudflare({
     config(config) {
       if (command !== "serve" || isPreview || !config.worker) return config;

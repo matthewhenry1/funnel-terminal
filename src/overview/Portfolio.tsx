@@ -1,8 +1,9 @@
 import { Fragment, useEffect, useState } from "react";
 import bs58 from "bs58";
 import { AssetMark, assetName } from "./AssetMark.js";
+import { TokenArtwork } from "./TokenArtwork.js";
 import type { queryHoldings } from "../onchain/portfolio.js";
-import { useBrowserWallet } from "./WalletPicker.js";
+import { SupportedWalletMarks, useBrowserWallet } from "./WalletPicker.js";
 import type { WalletConnection } from "./WalletPicker.js";
 import "./portfolio.css";
 
@@ -79,7 +80,7 @@ function BalanceTable({ balances, marks }: { balances: Balance[]; marks: Map<str
         <tr data-expanded={open || undefined}>
           <th scope="row"><button className="portfolio-asset" type="button"
             aria-expanded={open} aria-controls={detailsId} onClick={() => setExpanded(open ? null : id)}>
-            <AssetMark id={symbol}/>
+            <TokenArtwork chain={balance.chain} address={balance.address} symbol={symbol}/>
             <span><strong>{balance.name ?? assetName(symbol)}</strong><small>{symbol} · {balance.chainName}</small></span>
             <span className="portfolio-chevron" aria-hidden="true">›</span>
           </button></th>
@@ -254,10 +255,13 @@ export function Portfolio({ references = [] }: { references?: PortfolioReference
               <small>No signature required</small>
             </div>
           </div>
-          <ul className="portfolio-coverage" aria-label="Supported networks">
-            <li><AssetMark id="ETH"/><span><strong>Ethereum and L2s</strong><small>Ethereum, Optimism, Base, Robinhood Chain</small></span></li>
-            <li><AssetMark id="SOL"/><span><strong>Solana</strong><small>SOL and USDC</small></span></li>
-          </ul>
+          <div className="portfolio-support">
+            <ul className="portfolio-coverage" aria-label="Supported networks">
+              <li title="Ethereum and supported L2s"><span className="visually-hidden">Ethereum and supported L2s</span><AssetMark id="ETH"/></li>
+              <li title="Solana"><span className="visually-hidden">Solana</span><AssetMark id="SOL"/></li>
+            </ul>
+            <SupportedWalletMarks/>
+          </div>
         </>}
       </section>}
   </main>;

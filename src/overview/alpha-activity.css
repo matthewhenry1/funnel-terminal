@@ -229,3 +229,47 @@
   .alpha-covered header, .alpha-covered-identity, .alpha-quiet { display: none; }
   .alpha-covered li a { justify-content: center; padding-inline: 4px; }
 }
+
+.alpha-board[data-compact] .alpha-board-head { min-height: 40px; padding-block: 6px; }
+.alpha-board[data-compact] .alpha-board-scope h2 { font-size: 12px; }
+.alpha-board[data-compact] .alpha-board-coverage { justify-content: end; }
+.alpha-scan:has(.alpha-covered) .alpha-board[data-compact] { margin-top: var(--surface-gap); }
+.alpha-pool-sheet .alpha-sheet-header { padding-block: 12px; flex-wrap: wrap; }
+.alpha-pool-sheet .alpha-sheet-identity h2 { font-size: clamp(18px, 2.2vw, 23px); }
+.alpha-pool-sheet .alpha-sheet-header .token-artwork { width: 35px; height: 35px; }
+.alpha-pool-actions, .alpha-trade-controls { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; }
+.alpha-pool-actions { justify-content: end; }
+.alpha-pool-actions button { min-height: 30px; background: var(--panel); color: var(--ink); cursor: pointer; }
+.alpha-pool-actions button:hover { background: var(--soft); }
+.alpha-pool-price { border-top: 1px solid var(--border); }
+.alpha-pool-metrics { display: flex; align-items: start; gap: 8px 26px; flex-wrap: wrap; }
+.alpha-pool-metrics > div { display: grid; gap: 2px; }
+.alpha-pool-metrics > div:first-child { margin-inline-end: auto; }
+.alpha-pool-metrics span, .alpha-pool-metrics small { color: var(--muted); font-size: 11px; }
+.alpha-pool-metrics strong { font-size: 16px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.alpha-pool-metrics > div:first-child strong { font-size: 23px; letter-spacing: -.03em; }
+.alpha-pool-price .chart { --plot-height: clamp(200px, 26dvh, 290px); }
+.alpha-pool-price .chart-actions { grid-column: 2; }
+.alpha-pool-price .chart-viewport {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto var(--plot-height) minmax(26px, auto) auto;
+}
+.alpha-pool-price :is(.chart-readout, .chart-body, .chart-stats) { grid-column: 1 / -1; }
+.alpha-pool-price .chart-scrubber { align-self: center; padding-inline-end: 12px; }
+.alpha-pool-price .chart-stats { margin-top: 3px; padding-top: 7px; }
+.alpha-trade-controls { justify-content: space-between; margin-block: 6px; }
+.alpha-trade-controls .chart-ranges { margin: 0; }
+.alpha-pool-tape :is(th, td) { text-align: end; font-variant-numeric: tabular-nums; }
+.alpha-pool-tape th { color: var(--muted); font-weight: 550; }
+.alpha-pool-tape td { padding-block: 7px; }
+.alpha-pool-tape td a { white-space: nowrap; }
+.alpha-pool-evidence .alpha-proof { border: 0; padding: 0; margin: 0; }
+@media (max-width: 480px) {
+  .alpha-pool-actions { gap: 5px; }
+  .alpha-pool-tape :is(th, td):nth-child(3) { display: none; }
+  .alpha-pool-tape :is(th, td) { padding-inline: 3px; }
+  .alpha-pool-price .chart-status { grid-column: 1; }
+  .alpha-pool-tape tbody tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .alpha-pool-tape tbody td:first-child { grid-column: auto; }
+  .alpha-pool-tape tbody td:last-child { text-align: end; }
+}

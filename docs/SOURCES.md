@@ -36,7 +36,7 @@ Store bars by venue, pair and interval. Share each stored bar set across the bro
 
 ## Hyperliquid venue context
 
-The keyless Hyperliquid adapter supplies recent spot candles and catalogued trade[XYZ] perps. These are venue observations. Keep funding, open interest, mark price and session basis tied to the perpetual contract. Listed Alpaca SIP history remains a separate selectable series. Robinhood Chain paper routes use the issuer token and its own pool quotes. [Hyperliquid Info API](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint)
+The keyless Hyperliquid adapter supplies recent spot candles and catalogued trade[XYZ] perps. The browser uses the public L2 WebSocket for the selected trade[XYZ] instrument and labels retained HTTP snapshots by observation time. These are venue observations. Keep funding, open interest, mark price and session basis tied to the perpetual contract. Listed Alpaca SIP history remains a separate selectable series. Robinhood Chain paper routes use the issuer token and its own pool quotes. [Hyperliquid Info API](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint) · [Hyperliquid WebSocket](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/websocket/subscriptions)
 
 ## Benchmark ETFs
 

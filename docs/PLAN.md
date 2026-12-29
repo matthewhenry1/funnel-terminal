@@ -11,7 +11,7 @@ Terminal helps a reader or agent answer what just moved, what was reported, how 
 | Trade | One protocol-facing quote and execution interface for browser users and agents | Run an independent Durable Object through a retained NVDA trigger, two paper fills and a restart. Read identical receipt IDs and balances through the browser and authenticated MCP. |
 | Portfolio | Finalized balances for the connected wallet across supported networks and assets | Verify account isolation, wallet changes, and partial reads against public RPC. |
 
-Trade opens one externally signed swap ticket. The initial routes are ETH/USDC on Ethereum, SOL/USDC on Solana and a clearly labeled ETH/USDC test route on Sepolia for the browser. The simulated NVDA/USDG round trip remains available from the applicable instrument route. Humans connect an existing wallet. Agents bring a signer and use their wallet address as their identity. See the [execution plan](TRADE-PLAN.md#external-wallet-boundary).
+Trade opens one externally signed swap ticket. The browser routes include ETH to USDC on Ethereum, SOL to USDC on Solana, NEET and FARTCOIN against SOL in both directions on verified PumpSwap pools, and a clearly labeled ETH to USDC test route on Sepolia. The simulated NVDA/USDG round trip remains available from the applicable instrument route. Humans connect an existing wallet. Agents bring a signer and use their wallet address as their identity. See the [execution plan](TRADE-PLAN.md#external-wallet-boundary).
 
 The [U.S. equities milestone](US-EQUITIES-MILESTONE.md) is open. The first release requires one venue-authorized buy and sell of a tokenized U.S. equity on Solana for an eligible U.S. investor, with the same wallet eligibility check in the browser and MCP.
 

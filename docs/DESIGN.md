@@ -83,11 +83,11 @@ Use the stacked Uniswap interaction with Markets materials. Center one ticket ar
 
 ## Portfolio
 
-**Disconnected.** Align the connection prompt with the holdings workspace and make **Connect wallet** the primary action. Put network coverage below the prompt and keep the signature requirement with the action. Use real asset marks and omit sample balances. Open the shared wallet picker directly. [NN/G on in-context empty states](https://www.nngroup.com/articles/empty-state-interface-design/) · [Firefox Acorn on empty-state actions](https://acorn.firefox.com/latest/content/patterns/writing-for-empty-states-NQLxhgJJ)
+**Disconnected.** Align the connection prompt with the holdings workspace and make **Connect wallet** the primary action. Put compact network and wallet marks below the prompt and keep the signature requirement with the action. Use real asset marks and omit sample balances. Open the shared wallet picker directly. [NN/G on in-context empty states](https://www.nngroup.com/articles/empty-state-interface-design/) · [Firefox Acorn on empty-state actions](https://acorn.firefox.com/latest/content/patterns/writing-for-empty-states-NQLxhgJJ)
 
 **Connected.** Lead with wallet identity, copyable address and explorer link. Use one compact holdings table with asset identity, network, balance and estimated USD value. Expand the asset row to reveal exact units, contract, block or slot, and the price reference. Keep refresh and network filtering in the toolbar, with zero-balance visibility under Display and the check time in the caption. Flag last-known balances on the affected row. [Carbon data table](https://www.carbondesignsystem.com/building-blocks/core/components/data-table/guidelines) · [Carbon disclosures](https://www.carbondesignsystem.com/building-blocks/core/patterns/disclosures)
 
-Keep zero, unavailable and last known distinct. Retain successful rows during partial failures and offer retry. Clear prior holdings immediately on account change or disconnect. As coverage grows, keep each network and contract distinct. Show a priced subtotal only with verified prices, currency, time and coverage. Keep unpriced rows visible.
+Keep zero, unavailable and last known distinct. Retain successful rows during partial failures and offer retry. Clear prior holdings immediately on account change or disconnect. As coverage grows, keep each network and contract distinct. Show a priced subtotal only with verified prices, currency, time and coverage. Keep unpriced rows visible. Choose token artwork by chain and mint or contract. Use the same mark in Portfolio, Alpha and Trade, with a monogram when artwork is unavailable.
 
 ## Review
 

@@ -18,6 +18,20 @@ const activitySchedule = 2 * 60_000;
 const activityMaxLag = 30 * 60_000;
 const metadataSchedule = 2 * 60_000;
 const marketSchedule = 5 * 60_000;
+const activeMarketSchedule = 20_000;
+const retainedMarketSwaps = 180;
+const retainedMarketSwapAge = 6 * 60 * 60_000;
+
+function retainMarketSwaps(previous, next) {
+  if (!previous?.history || !next.history || (previous.anchor.position === next.anchor.position &&
+      previous.anchor.hash !== next.anchor.hash)) return next;
+  const trades = new Map();
+  for (const swap of [...previous.history.swaps, ...next.history.swaps]) {
+    if (swap.at >= next.anchor.at - retainedMarketSwapAge) trades.set(swap.id, swap);
+  }
+  return { ...next, history: { ...next.history, swaps: [...trades.values()]
+    .sort((left, right) => left.at - right.at || left.position - right.position).slice(-retainedMarketSwaps) } };
+}
 
 export class AlphaCollector {
   constructor(state) {
@@ -25,6 +39,7 @@ export class AlphaCollector {
     this.storage = state.storage;
     this.sql = this.storage.sql;
     this.recentSwaps = new RobinhoodTape();
+    this.pendingMarkets = new Map();
     this.sql.exec(`CREATE TABLE IF NOT EXISTS alpha_checkpoints (block INTEGER PRIMARY KEY, payload TEXT NOT NULL)`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS alpha_status (key TEXT PRIMARY KEY, payload TEXT NOT NULL)`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS alpha_events (
@@ -84,26 +99,33 @@ export class AlphaCollector {
   }
 
   collectMarkets() {
-    this.pendingMarkets ??= Promise.all(curatedMarkets.map(market => this.collectMarket(market)))
-      .finally(() => { this.pendingMarkets = null; });
-    return this.pendingMarkets;
+    return Promise.all(curatedMarkets.map(market => this.queueMarket(market, marketSchedule)));
   }
 
-  async collectMarket(market) {
+  queueMarket(market, interval) {
+    let pending = this.pendingMarkets.get(market.id);
+    if (!pending) {
+      pending = this.collectMarket(market, interval).finally(() => this.pendingMarkets.delete(market.id));
+      this.pendingMarkets.set(market.id, pending);
+    }
+    return pending;
+  }
+
+  async collectMarket(market, interval) {
     const now = Date.now();
     const row = this.rows("SELECT checked_at, payload FROM alpha_curated_markets WHERE id = ?", market.id)[0];
-    if (row && now - row.checked_at < marketSchedule) return;
+    const previous = row ? JSON.parse(row.payload) : null;
+    const retry = previous?.reason === "rpc_rate_limited" || previous?.history?.reason === "history_rate_limited";
+    if (row && now - row.checked_at < (retry ? marketSchedule : interval)) return;
     let next;
     try {
-      const previous = row ? JSON.parse(row.payload) : null;
-      next = await collectCuratedMarket(market);
+      next = await collectCuratedMarket(market, previous);
       if (previous?.anchor && (next.anchor.position < previous.anchor.position || next.anchor.at < previous.anchor.at)) {
         next = { ...previous, state: "stale", reason: "rpc_head_behind" };
-      }
+      } else next = retainMarketSwaps(previous, next);
     } catch (error) {
       const reason = ["rpc_rate_limited", "rpc_unavailable", "rpc_incomplete", "unverified_market_pool", "unverified_market_anchor", "invalid_market_chain"].includes(error.message)
         ? error.message : "market_collection_unavailable";
-      const previous = row ? JSON.parse(row.payload) : null;
       next = previous?.anchor ? { ...previous, state: "stale", reason } : emptyCuratedMarket(market, reason);
     }
     this.sql.exec("INSERT OR REPLACE INTO alpha_curated_markets VALUES (?, ?, ?)", market.id, now, JSON.stringify(next));
@@ -515,6 +537,14 @@ export class AlphaCollector {
       return Response.json({ ok: true });
     }
     if (pathname === "/markets") return Response.json(this.markets(await request.json()));
+    if (pathname === "/market-live") {
+      const { id } = await request.json();
+      const market = curatedMarkets.find(entry => entry.id === id);
+      if (!market) return new Response(null, { status: 404 });
+      const retained = this.markets({ id });
+      this.state.waitUntil(this.queueMarket(market, activeMarketSchedule));
+      return Response.json(retained);
+    }
     if (pathname === "/launches") return Response.json(this.launches(await request.json()));
     if (pathname === "/events") return Response.json(this.events(await request.json()));
     if (pathname === "/activity") return Response.json(this.activity());

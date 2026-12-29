@@ -211,11 +211,11 @@ export const alphaTape = z.strictObject({
     sellWei: z.string().regex(/^\d+$/), netWei: z.string().regex(/^-?\d+$/) }).nullable(),
   swaps: z.array(alphaSwap.extend({ signalExclusion: z.enum(["launch", "launch_submitter", "complex_route"]).nullable() })).max(12),
 });
-const curatedMarketId = z.enum(["tendies-robinhood", "pepe-ethereum", "troll-solana"]);
+const curatedMarketId = z.enum(["tendies-robinhood", "pepe-ethereum", "fartcoin-solana", "neet-solana"]);
 const rawAmount = z.string().regex(/^\d+$/);
 export const curatedMarketsInput = z.strictObject({ id: curatedMarketId.optional() });
 export const curatedMarketSchema = z.strictObject({
-  id: curatedMarketId, chain: z.string(), network: z.string(), venue: z.string(), token: z.string(),
+  id: curatedMarketId, symbol: z.string(), chain: z.string(), network: z.string(), venue: z.string(), token: z.string(),
   quoteToken: z.string(), quoteUnit: z.enum(["WETH", "SOL"]), pool: z.string(), source: z.string(), poolUrl: z.url(),
   state: alphaFlowStatus, reason: z.string().nullable(),
   receivedAt: epoch.nullable(), quoteDecimals: count.nullable(), baseRaw: rawAmount.nullable(), quoteRaw: rawAmount.nullable(),

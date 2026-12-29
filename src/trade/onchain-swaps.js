@@ -1,9 +1,11 @@
+import { loadPumpSwap, pumpSwapRoutes, verifyPumpSwap } from "./onchain-pump-swap.js";
 import { ethereumSwapRoute, loadEthereumSwap, sepoliaSwapRoute, verifyEthereumSwap } from "./onchain-ethereum.js";
 import { solanaSwapRoute, loadSolanaSwap, verifySolanaSwap } from "./onchain-solana.js";
 
 const adapters = new Map([
   [ethereumSwapRoute.id, { route: ethereumSwapRoute, load: loadEthereumSwap, verify: verifyEthereumSwap }],
   [solanaSwapRoute.id, { route: solanaSwapRoute, load: loadSolanaSwap, verify: verifySolanaSwap }],
+  ...pumpSwapRoutes.map(route => [route.id, { route, load: loadPumpSwap, verify: verifyPumpSwap }]),
   [sepoliaSwapRoute.id, { route: sepoliaSwapRoute, load: loadEthereumSwap, verify: verifyEthereumSwap }],
 ]);
 

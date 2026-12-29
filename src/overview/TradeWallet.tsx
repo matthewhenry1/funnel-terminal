@@ -106,7 +106,7 @@ export function TradeWallet() {
   const [config, setConfig] = useState<Config | null>(null);
   const [configError, setConfigError] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
-  const [routeId, setRouteId] = useState("");
+  const [routeId, setRouteId] = useState(() => new URLSearchParams(location.search).get("route") ?? "");
   const [amount, setAmount] = useState("");
   const [slippage, setSlippage] = useState(50);
   const [quote, setQuote] = useState<Quote | null>(null);

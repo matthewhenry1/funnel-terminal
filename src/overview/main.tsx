@@ -1,4 +1,5 @@
-import { ActivityPanel, OrderBook, type BookLevel } from "./ActivityPanel.js";
+import { type BookLevel } from "./ActivityPanel.js";
+import { LiveOrderBook } from "./LiveOrderBook.js";
 import { usePanel } from "./PanelHandle.js";
 import type { ReactNode } from "react";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
@@ -365,8 +366,8 @@ function PerpetualSourceDetails({ market }: { market: PerpetualContext }) {
   </>;
 }
 
-function Chart({ quote, external, perpetual, alpaca, onUnavailable, summary, sourceSelector, context, seriesLabel, marketCap }: {
-  quote: Quote; external?: { href: string; label: string; always?: boolean }; perpetual?: string; alpaca?: boolean;
+function Chart({ quote, external, perpetual, liveDepth, alpaca, onUnavailable, summary, sourceSelector, context, seriesLabel, marketCap }: {
+  quote: Quote; external?: { href: string; label: string; always?: boolean }; perpetual?: string; liveDepth?: boolean; alpaca?: boolean;
   onUnavailable?: (id: string) => void; summary: MarketReadingProps; sourceSelector?: ReactNode; context?: ReactNode;
   seriesLabel?: string; marketCap?: MarketCap;
 }) {
@@ -543,13 +544,6 @@ function Chart({ quote, external, perpetual, alpaca, onUnavailable, summary, sou
     source: ["Hyperliquid perpetual", perpetual, current?.retainedAt || refreshFailed ? "Last known" : null]
       .filter(Boolean).join(" · "),
   } : summary;
-  const [retainedBook, setRetainedBook] = useState<NonNullable<PerpetualContext["book"]> | null>(null);
-  useEffect(() => {
-    const next = market?.book;
-    if (next?.bids?.length && next.asks?.length) {
-      setRetainedBook(previous => !previous || next.observedAt >= previous.observedAt ? next : previous);
-    }
-  }, [market?.book]);
   const capLabel = perpetual ? "Underlying market cap" : marketCap?.basis === "reported" ? "Market cap" : "Est. market cap";
   return <>
     <MarketReading {...reading} controls={sourceSelector} source={marketCap ? <>
@@ -617,13 +611,7 @@ function Chart({ quote, external, perpetual, alpaca, onUnavailable, summary, sou
             "No observations available for " + quote.name + "."}</span>
       </div>}
     </ChartPanel>
-    {perpetual && <ActivityPanel title="Order book" status={<>Hyperliquid · {perpetual}{retainedBook &&
-      <> · {refreshFailed || !market?.book?.bids || market.book.observedAt < retainedBook.observedAt ||
-        Date.now() - retainedBook.observedAt > 90_000 ? "Last known · " : ""}{dateStamp(retainedBook.observedAt)}</>}</>}>
-      {retainedBook?.bids && retainedBook.asks ?
-        <OrderBook bids={retainedBook.bids} asks={retainedBook.asks} priceUnit="USD" sizeUnit="units"/> :
-        <p className="muted" role="status">{loading ? "Loading depth…" : "Order book unavailable"}</p>}
-    </ActivityPanel>}
+    {perpetual && <LiveOrderBook active={Boolean(liveDepth)} key={perpetual} market={perpetual} retained={market?.book ?? null}/>}
   </>;
 }
 
@@ -1124,6 +1112,10 @@ function App() {
   }
 
   const tracked = quotes.filter(item => item.group !== "macro");
+  const usdReferences = quotes.flatMap(({ id, unit, value, observation, state }) =>
+    (id === "ETH" || id === "SOL") && unit === "USD" && state === "available" && value !== null && value > 0 &&
+      Number.isFinite(value) && observation?.observedAt != null && !observation.isStale ?
+      [{ symbol: id, priceUsd: value, source: observation.source, observedAt: observation.observedAt }] : []);
   return <>
     <header className="bar" data-view={view}><div className="bar-inner">
       <div className="terminal-navigation-group">
@@ -1156,7 +1148,7 @@ function App() {
       onClose={closeSearch} onSelect={id => { setSearchOpen(false); focusInstrument(id); }}/> }
     {openedAlpha && <div style={{ display: "contents" }} hidden={view !== "alpha"}>
       <Suspense fallback={<main className="workspace"><p role="status">Loading Alpha…</p></main>}>
-        <AlphaResearch active={view === "alpha"} tokenId={alphaToken} onSelectToken={id => navigate({ ...route, view: "alpha", alphaToken: id })}/>
+        <AlphaResearch active={view === "alpha"} tokenId={alphaToken} references={usdReferences} onSelectToken={id => navigate({ ...route, view: "alpha", alphaToken: id })}/>
       </Suspense>
     </div>}
     {openedTrade && <div style={{ display: "contents" }} hidden={view !== "trade"}>
@@ -1166,10 +1158,7 @@ function App() {
       </Suspense>
     </div>}
     {view === "portfolio" && <Suspense fallback={<main className="workspace"><p role="status">Loading Portfolio…</p></main>}>
-      <WalletPortfolio references={quotes.flatMap(({ id, unit, value, observation, state }) =>
-        (id === "ETH" || id === "SOL") && unit === "USD" && state === "available" && value !== null && value > 0 &&
-          Number.isFinite(value) && observation?.observedAt != null && !observation.isStale ?
-          [{ symbol: id, priceUsd: value, source: observation.source, observedAt: observation.observedAt }] : [])}/>
+      <WalletPortfolio references={usdReferences}/>
     </Suspense>}
     <div className="workspace" hidden={view !== "markets"}>
       <nav id="terminal-navigation" className="navigation-rail" aria-label="Page navigation" onClick={event => {
@@ -1252,7 +1241,7 @@ function App() {
             <Chart key={(showPerp ? venuePerpetual?.coin : seriesQuote.id) + ":" + hasAlpacaHistory} quote={seriesQuote}
               summary={summary} sourceSelector={sourceSelector} context={chartContext} external={showPerp ? undefined : external}
               marketCap={quote.marketCap}
-              perpetual={showPerp ? venuePerpetual?.coin : undefined}
+              perpetual={showPerp ? venuePerpetual?.coin : undefined} liveDepth={view === "markets"}
               alpaca={alpacaHistoryIds.includes(seriesQuote.id) || isAlpacaHistory(seriesQuote.source)}
               seriesLabel={benchmark ? benchmark.proxyTicker + " ETF proxy" : undefined}
               onUnavailable={showPerp && !marketMode && hasAlpacaHistory ? onPerpetualUnavailable : undefined}/>
