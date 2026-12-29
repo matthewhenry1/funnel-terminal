@@ -10,7 +10,7 @@ import { AlphaDiscovery, type DiscoveryLabel, type DiscoveryNetwork } from "./Al
 import { AlphaPaperHistory } from "./AlphaPaperHistory.js";
 import { AlphaSentiment } from "./AlphaSentiment.js";
 import { AlphaWallets } from "./AlphaWallets.js";
-import { RowSkeleton, Skeleton } from "./Skeleton.js";
+import { RowSkeleton } from "./Skeleton.js";
 import { CuratedMarketDetail, type CuratedMarket, type PoolTape, type UsdReference } from "./CuratedMarketDetail.js";
 import { usePanel } from "./PanelHandle.js";
 import "./alpha-activity.css";
@@ -87,10 +87,6 @@ function focusAfterUpdate(id: string, otherwise = "alpha-board-title", reveal = 
 function plainClick(event: MouseEvent<HTMLAnchorElement>) {
   return !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
 }
-
-const statusCopy: Record<Board["status"], string> = {
-  observed: "Finalized evidence", partial: "Partial scan", stale: "Scan delayed", unavailable: "Coverage unavailable",
-};
 
 function Criteria({ criteria, reason }: { criteria?: Board["criteria"]; reason?: string | null }) {
   return <details className="alpha-criteria" onKeyDown={event => {
@@ -173,11 +169,9 @@ function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect,
   inspectPool: (event: MouseEvent<HTMLAnchorElement>, market: CuratedMarket) => void;
 }) {
   const now = Date.now();
-  const status = board ? statusCopy[board.status] : statusCopy.unavailable;
   const [view, setView] = useState<"discover" | "wallets">("discover");
   const [network, setNetwork] = useState<DiscoveryNetwork>("");
   const [label, setLabel] = useState<DiscoveryLabel>("");
-  const [filterReset, setFilterReset] = useState(0);
   const [history, setHistory] = useState<{ cursor?: number } | null>(null);
   const inspecting = !!(tokenId || poolId);
   const discovering = active && view === "discover";
@@ -197,19 +191,9 @@ function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect,
   const publications = board?.recentPublications ?? [];
   const currentTicker = rows.toSorted((left, right) => right.window.throughAt - left.window.throughAt).slice(0, 3);
   const names = tickerNames(currentTicker.length ? currentTicker : publications);
-  const waiting = !board && !error;
-
   function openView(next: typeof view) {
     setView(next);
     focusAfterUpdate("alpha-view-" + next);
-  }
-
-  function openSignals() {
-    setNetwork("");
-    setLabel("signal");
-    setFilterReset(value => value + 1);
-    setHistory(null);
-    openView("discover");
   }
 
   function openPaper(cursor?: number) {
@@ -225,17 +209,15 @@ function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect,
   </nav>;
   const tools = <div className="alpha-discovery-tools">
     {navigation}
-    {!inspecting && <div className="alpha-signal-strip" role="region" aria-label="Robinhood Chain signal ticker">
-      <button type="button" onClick={openSignals} className="alpha-strip-label" aria-label="Filter Discover to signals">
-        <span aria-hidden="true" data-active={rows.length > 0 || undefined}/> Robinhood <span aria-hidden="true">›</span>
-      </button>
+    {!inspecting && (currentTicker.length > 0 || publications.length > 0) && <div className="alpha-signal-strip" role="region" aria-label="Robinhood Chain signal ticker">
+      <span>Robinhood</span>
       {currentTicker.length > 0 ? <ul>{currentTicker.map((candidate, index) => <li key={candidate.id}>
         <a href={`/alpha/${candidate.id}`} onClick={event => inspect(event, candidate)}>
           <strong title={candidate.contract}>{names[index]}</strong>
           <span>{signals[candidate.signal]}</span>
           <span className="up">{eth(candidate.netWei, true)}</span>
         </a>
-      </li>)}</ul> : publications.length > 0 ? <>
+      </li>)}</ul> : <>
         <span className="alpha-published-label">Earlier</span>
         <ul aria-label="Earlier signal publications">{publications.map((publication, index) => <li key={publication.cursor}>
           <button type="button" onClick={() => openPaper(publication.cursor)} title={signals[publication.signal]}>
@@ -246,10 +228,7 @@ function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect,
             </time>
           </button>
         </li>)}</ul>
-      </> : waiting ? <Skeleton label="Checking Robinhood Chain signals" className="alpha-signal-skeleton">
-        <div className="skeleton-lines"><span/></div>
-      </Skeleton> : <span role="status">{error ? "Scan unavailable" :
-        board?.status === "observed" ? "No qualifying signals" : status}</span>}
+      </>}
     </div>}
     {!inspecting && view === "discover" && <button type="button" id="alpha-history-toggle" className="glass-control"
       aria-expanded={!!history} aria-controls={history ? "alpha-discovery-history" : undefined}
@@ -269,7 +248,7 @@ function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect,
     {!inspecting && <AlphaSentiment data={sentiment.data} error={sentiment.error}/>}
     {tools}
     <div hidden={view !== "discover"}>
-      <AlphaDiscovery key={filterReset} robinhood={launchDiscovery} recent={recent} trending={trending} pools={pools}
+      <AlphaDiscovery robinhood={launchDiscovery} recent={recent} trending={trending} pools={pools}
         network={network} label={label} onNetwork={setNetwork} onLabel={setLabel} board={board} boardError={error}
         tokenId={tokenId} poolId={poolId} inspect={inspect} inspectToken={inspectToken} inspectPool={inspectPool}
         inspectPublication={openPaper} discoverActive={discovering}
