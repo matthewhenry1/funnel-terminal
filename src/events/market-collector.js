@@ -13,7 +13,7 @@ import { perpetualMarket } from "../market/venue-markets.js";
 import { TendiesCandles } from "./tendies-candles.js";
 import { ListedHistory } from "./listed-history.js";
 import { listedInterval } from "../market/listed-history.js";
-import { collectCryptoSentiment } from "../market/sentiment.js";
+import { collectMarketSentiment } from "../market/sentiment.js";
 
 export function equityProvider(env, id) {
   if (alpacaConfigured(env) && (!id || alpacaEquityIds.includes(id))) return "alpaca";
@@ -295,8 +295,8 @@ export class MarketCollector {
       }),
     } : pathname === "/market-cap-inputs" ? {
       ttl: () => 6 * 3_600_000, load: previous => queryMarketCapInputs(previous),
-    } : pathname === "/alpha-crypto-sentiment" ? {
-      ttl: () => 3_600_000, load: previous => collectCryptoSentiment(previous),
+    } : pathname === "/alpha-published-indicators" ? {
+      ttl: () => 3_600_000, load: previous => collectMarketSentiment(previous, { apiKey: env.CMC_PRO_API_KEY }),
     } : {
       ttl: () => 3600_000, load: () => queryFreshCompanyValuations(),
     };

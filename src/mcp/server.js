@@ -97,7 +97,7 @@ function buildServer(services, era) {
   register("get_token_launches", "Read the covered Robinhood Chain launch catalog with finalized transaction evidence.",
     schemas.launchInput, schemas.launches, query.launches);
   if (services.alphaSentiment) {
-    register("get_alpha_sentiment", "Read separate daily crypto and U.S. equity sentiment scores from attributed observations, with components, windows and freshness.",
+    register("get_alpha_sentiment", "Read published crypto fear-and-greed indicators and U.S. financial stress in their original units, with source, timestamps and freshness.",
       z.strictObject({}), marketSentimentSchema, services.alphaSentiment);
   }
   if (services.alphaActivity) {

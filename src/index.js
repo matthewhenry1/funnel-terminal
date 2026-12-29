@@ -4,7 +4,7 @@ import { filingWire, hasCompanyNews, queryCompanyNews } from "./market/company-n
 import { compareWireItems } from "./market/wire-channels.js";
 import { queryOverview } from "./overview/fixtures.js";
 import { queryMarketData } from "./market/sources.js";
-import { marketSentiment, sentimentEquityIds } from "./market/sentiment.js";
+import { marketSentiment } from "./market/sentiment.js";
 import { marketCapForQuote } from "./market/market-cap.js";
 import { perpetualRanges, queryPerpetual } from "./market/hyperliquid-perpetuals.js";
 import { defaultTradeTicker, perpetualMarket, perpetualTickers, stockTokenPair } from "./market/venue-markets.js";
@@ -95,17 +95,11 @@ function listedHistoryRequest(env, id, range, interval, { collect = false, asOf 
 }
 
 async function readAlphaSentiment(env) {
-  if (!env.MARKET_COLLECTOR) return marketSentiment({});
-  const [crypto, ...equities] = await Promise.allSettled([
-    collector(env, "alpha-crypto-sentiment", "alpha-crypto-sentiment?peek=1")
-      .then(response => response.ok ? response.json() : null),
-    ...sentimentEquityIds.map(id => listedHistoryRequest(env, id, "1M", "30m")
-      .then(response => response.ok ? response.json() : null)),
-  ]);
-  return marketSentiment({
-    cryptoSnapshot: crypto.status === "fulfilled" ? crypto.value : null,
-    equityHistories: equities.map(result => result.status === "fulfilled" ? result.value : null),
-  });
+  const snapshot = env.MARKET_COLLECTOR
+    ? await collector(env, "alpha-published-indicators", "alpha-published-indicators?peek=1")
+      .then(response => response.ok ? response.json() : null).catch(() => null)
+    : null;
+  return marketSentiment(snapshot, { cmcConfigured: Boolean(env.CMC_PRO_API_KEY?.trim()) });
 }
 
 async function collectPilotHistory(env) {
@@ -476,7 +470,7 @@ export default {
         tendies: collector(env, "tendies-trades", "tendies-candles?collect=1"),
         listedHistory: collectPilotHistory(env),
         requestedData: collectRequestedData(env),
-        alphaSentiment: collector(env, "alpha-crypto-sentiment", "alpha-crypto-sentiment?collect=1"),
+        alphaSentiment: collector(env, "alpha-published-indicators", "alpha-published-indicators?collect=1"),
       }),
     };
     const [filings, ...other] = await Promise.allSettled(Object.values(tasks));

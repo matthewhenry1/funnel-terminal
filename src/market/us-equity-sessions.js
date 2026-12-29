@@ -9,15 +9,11 @@ const holidays = {
 const earlyCloses = { 2026: ["11-27", "12-24"], 2027: ["11-26"], 2028: ["07-03", "11-24"] };
 const day = 86_400_000;
 
-export function equityCalendarCovers(date) {
-  return Object.hasOwn(holidays, date.slice(0, 4));
-}
-
 export function equitySessionCloseTime(iso) {
   const date = new Date(iso);
   const year = date.getUTCFullYear();
   const monthDay = iso.slice(5);
-  if (!equityCalendarCovers(iso) || date.getUTCDay() === 0 || date.getUTCDay() === 6 ||
+  if (!holidays[year] || date.getUTCDay() === 0 || date.getUTCDay() === 6 ||
       holidays[year].split(" ").includes(monthDay)) return null;
   return earlyCloses[year].includes(monthDay) ? "13:00" : "16:00";
 }

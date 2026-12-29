@@ -42,7 +42,7 @@ The pilot uses [SEC EDGAR submissions](https://www.sec.gov/search-filings/edgar-
 
 ## Alpha launch pilot
 
-Use `get_alpha_sentiment` or `GET /api/alpha/sentiment` for the two daily scores in Alpha, including source inputs, weights, periods and availability. The crypto score requires same-day Bitcoin sentiment and synchronized crypto momentum. The U.S. equities score compares returns for two specifically named ETFs. Reads use retained data. [Sentiment methodology](ALPHA.md#sentiment-context)
+Use `get_alpha_sentiment` or `GET /api/alpha/sentiment` for published indicators in Alpha with native values, source, scope, observation time and freshness. Reads use retained observations. [Published indicators](ALPHA.md#published-indicators)
 
 Call `get_alpha_candidates` or `GET /api/alpha/candidates` for the same board shown in Alpha. The optional `limit` defaults to 15 and accepts 1–30. The response includes the method version, pools reviewed, qualifying count, latest window and coverage status. Each candidate carries its signal basis, comparison window when available, native ETH amounts and swap receipt references. Coverage is limited to observed launch pools. Reads use retained snapshots and make no RPC calls. [Candidate criteria](ALPHA.md#candidate-board)
 

@@ -13,6 +13,7 @@ Read [docs/PLAN.md](docs/PLAN.md) first. It defines scope and links to the activ
 
 ## Data and MCP
 
+- Keep Terminal thin. Use maintained provider APIs and published indicators with their original units, scope, timestamps and attribution. Display independent indicators together. Ask before creating a composite, custom score, or new data pipeline when an existing source can answer the question.
 - Share instrument IDs, domain services and stored observations between browser and MCP. Keep display formatting out of those services. Use source metadata, UTC Unix milliseconds, explicit observation and retrieval times, freshness and coverage. Keep stale values timestamped and missing values null. Label fixtures and make outage states visible.
 - Keep actual benchmarks distinct from ETF proxies, daily observations distinct from intraday quotes, and yields in percentages with changes in basis points. Rank within the supported comparison universe and state periods and units. Never silently substitute sources or pool currencies.
 - Use the read-only [MCP contract](docs/MCP.md) for stored research and replay. Collectors own provider credentials, polling and backfill. A cold read may queue collection and return only stored coverage. Keep tool inputs, errors and outputs structured. Test browser/MCP parity, discovery, duplicate delivery and reconnects. Preserve attributable chain events, collection times and correction evidence.

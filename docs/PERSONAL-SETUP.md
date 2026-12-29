@@ -14,6 +14,10 @@ The dashboard and MCP use the same Alpaca configuration on the local URL and on 
    ALPACA_NEWS_ENABLED=1
    ```
 
+## Configure CoinMarketCap
+
+Generate a free Basic API key in the CoinMarketCap developer portal. Save it as `CMC_PRO_API_KEY` in the same ignored `.dev.vars`. Restart local development after updating the file. The Cloudflare deployment command uploads the same setting as a Worker secret. Alpha displays the official reading once the scheduled collector receives it. [CoinMarketCap API setup](https://coinmarketcap.com/api/documentation/guides/authentication) · [API plans and use](https://coinmarketcap.com/api/pricing/)
+
 ## Run Terminal
 
 - **Local** runs with `npm run dev`. Open the URL printed by the server. Vite invokes the local Worker’s scheduled collectors at startup and once a minute, using the local Durable Objects. A fresh worktree fills progressively as the collectors complete. Restart the dev server after editing `.dev.vars`.
