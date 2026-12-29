@@ -112,7 +112,8 @@ export { Glyph as WalletGlyph };
 function WalletMark({ brand }: { brand: Brand | "relay" | null }) {
   const icon = brand === "robinhood" ? siRobinhood : brand === "relay" ? siWalletconnect : null;
   return <span className="wallet-mark" data-wallet-brand={brand ?? "generic"} aria-hidden="true">
-    {icon ? <svg viewBox="0 0 24 24" fill="currentColor"><path d={icon.path}/></svg> : brand === "coinbase" ?
+    {brand === "kraken" ? <img src="/marks/kraken-wallet.png" alt="" width={156} height={156}/> :
+      icon ? <svg viewBox="0 0 24 24" fill="currentColor"><path d={icon.path}/></svg> : brand === "coinbase" ?
       <svg viewBox="0 0 24 24" fill="currentColor"><path d="M19.5 7.8 16.7 9a5.4 5.4 0 1 0 0 6l2.8 1.2a8.4 8.4 0 1 1 0-8.4Z"/></svg> : brand === "metamask" ?
       <svg viewBox="0 0 24 24"><path fill="#ef8829" d="M2 3.5 11 8h2l9-4.5-1.6 11.2-3.4 5.2L12 22l-5-2.1-3.4-5.2Z"/><path fill="#b65020" d="m2 3.5 1.6 11.2L7.2 12Zm20 0-1.6 11.2-3.6-2.7Z"/><path fill="#f9b875" d="m3.6 14.7 5.1-.3L12 17l3.3-2.6 5.1.3-3.4 5.2L12 22l-5-2.1Z"/><path fill="#39251d" d="m6.7 13.1 2.8.7-1.9 1.1Zm10.6 0-2.8.7 1.9 1.1ZM10 17.5h4L12 19Z"/></svg> : brand === "phantom" ?
       <svg viewBox="0 0 24 24" fill="currentColor"><path d="M22 11c0-4.4-3.6-7.5-8-7.5-4 0-6.6 2-8.3 5.5-1.2 2.4-1.7 4.5-4 7.1-1.1 1.3-.4 3.7 1.7 3.7 1.4 0 2.6-.7 3.7-1.8.2 1.1 1 1.8 2.1 1.8 1.2 0 2.5-.8 3.4-1.9.3 1.1 1.2 1.8 2.5 1.8 3.9 0 6.9-4.4 6.9-8.7Zm-8.4.9a.9.9 0 1 1 0-1.8.9.9 0 0 1 0 1.8Zm4.6 0a.9.9 0 1 1 0-1.8.9.9 0 0 1 0 1.8Z"/></svg> : <Glyph kind="wallet"/>}
