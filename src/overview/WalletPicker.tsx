@@ -32,6 +32,33 @@ const networks: Record<Network, { label: string; configuration: WalletNetwork }>
   solana: { label: "Solana", configuration: { chain: "solana", cluster: "solana:mainnet" } },
 };
 
+type WalletPreference =
+  | { kind: "browser"; network: Network; id: string; name: string; rdns?: string }
+  | { kind: "relay"; network: Network; topic: string; chainId?: number };
+
+const preferenceKey = "terminal-wallet-preference";
+
+function storedWallet(): WalletPreference | null {
+  try {
+    const saved = JSON.parse(localStorage.getItem(preferenceKey) ?? "null");
+    if (saved?.network !== "ethereum" && saved?.network !== "solana") return null;
+    if (saved.kind === "browser" && typeof saved.id === "string" && typeof saved.name === "string") return saved;
+    if (saved.kind === "relay" && typeof saved.topic === "string" && /^[0-9a-f]{64}$/i.test(saved.topic)) return saved;
+  } catch {
+    // Storage may be blocked or the old preference may be invalid.
+  }
+  return null;
+}
+
+function rememberWallet(preference: WalletPreference | null) {
+  try {
+    if (preference) localStorage.setItem(preferenceKey, JSON.stringify(preference));
+    else localStorage.removeItem(preferenceKey);
+  } catch {
+    // The active connection still works when storage is unavailable.
+  }
+}
+
 function knownBrand(name: string, rdns?: string) {
   const announced = brandOrder.find(brand => rdns === brands[brand].rdns);
   if (announced) return announced;
@@ -145,6 +172,7 @@ function PairCode({ state }: { state: Extract<Screen, { kind: "pair" }> }) {
 
 export function BrowserWalletProvider({ children }: { children: ReactNode }) {
   const [choices, setChoices] = useState<WalletChoice[]>([]);
+  const [saved, setSaved] = useState(storedWallet);
   const [connection, setConnection] = useState<WalletConnection | null>(null);
   const [screen, setScreen] = useState<Screen | null>(null);
   const [preferred, setPreferred] = useState<Network | undefined>();
@@ -188,15 +216,47 @@ export function BrowserWalletProvider({ children }: { children: ReactNode }) {
   }, [session]);
 
   useEffect(() => {
-    if (!isOpen || relay !== undefined) return;
+    if ((!isOpen && saved?.kind !== "relay") || relay !== undefined) return;
     const controller = new AbortController();
     void fetch("/api/trade/onchain", { cache: "no-store", redirect: "error", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]) })
       .then(response => response.ok ? response.json() : null).then(result => {
         const id = result?.walletConnectProjectId;
         if (!controller.signal.aborted) setRelay(typeof id === "string" && /^[0-9a-f]{32}$/i.test(id) ? id : null);
-      }).catch(() => {});
+      }).catch(() => { if (!controller.signal.aborted) setRelay(null); });
     return () => controller.abort();
-  }, [isOpen, relay]);
+  }, [isOpen, relay, saved?.kind]);
+
+  useEffect(() => {
+    if (isOpen || session || !saved) return;
+    const controller = new AbortController();
+    const network = saved.network;
+    async function restore() {
+      if (!saved) return;
+      let wallet: WalletSession;
+      let choiceId: string | undefined;
+      if (saved.kind === "browser") {
+        const candidates = choices.filter(choice => choice.chain === network && choice.name === saved.name &&
+          (!saved.rdns || choice.rdns === saved.rdns));
+        const choice = candidates.find(item => item.id === saved.id) ??
+          (candidates.length === 1 && (saved.rdns || network === "solana") ? candidates[0] : undefined);
+        if (!choice) return;
+        wallet = choice.resume();
+        choiceId = choice.id;
+      } else {
+        if (!relay) return;
+        const configuration = network === "ethereum" && saved.chainId === ethereumSepoliaChainId ?
+          { chain: "ethereum" as const, chainId: ethereumSepoliaChainId } : networks[network].configuration;
+        wallet = await (await import("./trade-walletconnect.js")).connectWalletConnect(relay, configuration,
+          () => {}, controller.signal, { resumeTopic: saved.topic });
+      }
+      const snapshot = await wallet.snapshot();
+      if (!controller.signal.aborted && snapshot.account) {
+        setConnection(current => current ?? { wallet, ...snapshot, network, choiceId, revision: 0 });
+      }
+    }
+    void restore().catch(() => {});
+    return () => controller.abort();
+  }, [choices, isOpen, relay, saved, session]);
 
   useEffect(() => {
     const element = dialog.current;
@@ -214,6 +274,7 @@ export function BrowserWalletProvider({ children }: { children: ReactNode }) {
   function openWallet(network?: Network, opener?: HTMLElement, chainId?: number) {
     if (isOpen) return;
     origin.current = opener ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    if (relay === null) setRelay(undefined);
     setPreferred(network);
     setPreferredChainId(chainId);
     setMessage(null);
@@ -268,6 +329,11 @@ export function BrowserWalletProvider({ children }: { children: ReactNode }) {
       if (connection && (!wallet.pairingId || connection.wallet.pairingId !== wallet.pairingId)) {
         void connection.wallet.disconnect().catch(() => {});
       }
+      const preference: WalletPreference | null = choice ?
+        { kind: "browser", network, id: choice.id, name: choice.name, rdns: choice.rdns } :
+        wallet.pairingId ? { kind: "relay", network, topic: wallet.pairingId, chainId: snapshot.activeChainId } : null;
+      rememberWallet(preference);
+      setSaved(preference);
       setConnection({ wallet, ...snapshot, network, choiceId: choice?.id, revision: 0 });
       setScreen(null);
     } catch (error) {
@@ -290,6 +356,8 @@ export function BrowserWalletProvider({ children }: { children: ReactNode }) {
   }
 
   function disconnect() {
+    rememberWallet(null);
+    setSaved(null);
     if (connection) void connection.wallet.disconnect().catch(() => {});
     setConnection(null);
     close();
@@ -348,10 +416,12 @@ export function BrowserWalletProvider({ children }: { children: ReactNode }) {
                 <span className="wallet-ready">Detected</span><Glyph kind="next"/>
               </button>)}
             </div>
-            {relay && <button type="button" className="wallet-option wallet-phone" disabled={working} onClick={() => {
+            <button type="button" className="wallet-option wallet-phone" disabled={working || !relay} onClick={() => {
               setMessage(null);
               setScreen({ kind: "phone" });
-            }}><WalletMark brand="relay"/><span className="wallet-option-label"><strong>Use a phone wallet</strong><small>WalletConnect QR</small></span><Glyph kind="next"/></button>}
+            }}><WalletMark brand="relay"/><span className="wallet-option-label"><strong>WalletConnect</strong>
+              <small>{relay ? "Scan a QR code" : relay === undefined ? "Checking QR availability…" : "QR pairing unavailable"}</small>
+            </span><Glyph kind="next"/></button>
           </>}
           {screen.kind === "brand" && details && <>
             <div className="wallet-brand-intro"><WalletMark brand={screen.brand}/><p>Choose how to connect {details.name}.</p></div>

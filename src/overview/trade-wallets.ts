@@ -25,7 +25,11 @@ export type WalletSession = {
   switchNetwork?: (chainId?: number) => Promise<void>;
 };
 
-export type WalletChoice = { id: string; name: string; rdns?: string; chain: WalletNetwork["chain"]; connect: (network: WalletNetwork) => Promise<WalletSession> };
+export type WalletChoice = {
+  id: string; name: string; rdns?: string; chain: WalletNetwork["chain"];
+  connect: (network: WalletNetwork) => Promise<WalletSession>;
+  resume: () => WalletSession;
+};
 
 const hexAddress = /^0x[0-9a-f]{40}$/i;
 const evmHash = /^0x[0-9a-f]{64}$/i;
@@ -167,6 +171,7 @@ export function watchWalletChoices(update: (choices: WalletChoice[]) => void) {
   function publish() {
     const evm: WalletChoice[] = [...providerChoices].map(([provider, wallet]) => ({
       ...wallet, chain: "ethereum",
+      resume: () => evmSession(provider, wallet.name),
       async connect(network) {
         if (network.chain !== "ethereum") throw new Error("Select an Ethereum wallet.");
         await provider.request({ method: "eth_requestAccounts" });
@@ -180,6 +185,7 @@ export function watchWalletChoices(update: (choices: WalletChoice[]) => void) {
       if (!wallet.chains.includes("solana:mainnet") || !connect?.connect || !events?.on || !send?.signAndSendTransaction) return [];
       if (!solanaIds.has(wallet)) solanaIds.set(wallet, ++nextSolanaId);
       return [{ id: "solana:" + solanaIds.get(wallet), name: wallet.name.slice(0, 48), chain: "solana",
+        resume: () => solanaSession(wallet, "solana:mainnet", wallet.accounts),
         async connect(network: WalletNetwork) {
           if (network.chain !== "solana" || !wallet.chains.includes(network.cluster)) throw new Error("This wallet does not advertise the selected Solana network.");
           const result = await connect.connect();
