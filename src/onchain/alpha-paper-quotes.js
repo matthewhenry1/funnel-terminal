@@ -53,21 +53,31 @@ export async function observePonsPaperQuote(poolKey, zeroForOne, amount, dueAt,
   const block = parseBlock(latest);
   if (block.at < dueAt) return null;
   if (block.at >= dueAt + paperQuoteGraceMs) return { state: "missed", reason: "capture_window_elapsed" };
+  const observed = { source, block: block.number, blockHash: block.hash, blockAt: block.at, receivedAt: now(),
+    sourceUrl: "https://robinhoodchain.blockscout.com/block/" + block.number };
+  const quote = await readPoolQuote(poolKey, poolId, zeroForOne, amount, block.hash, rpc);
+  if (!quote.amountOut) {
+    return { state: "unavailable", ...quote, ...observed,
+      ...(quote.reason === "insufficient_pool_liquidity" ? { finality: "provisional" } : {}) };
+  }
+  if (!zeroForOne) return { state: "provisional", ...quote, ...observed };
+  const reverse = await readPoolQuote(poolKey, poolId, false, quote.amountOut, block.hash, rpc);
+  if (reverse.amountOut) return { state: "provisional", ...quote, ...observed, reverseQuote: reverse };
+  return { state: "unavailable", ...quote, ...observed, finality: "provisional",
+    reason: reverse.reason === "insufficient_pool_liquidity" ? "entry_exit_insufficient_liquidity" : "entry_exit_quote_unavailable" };
+}
+
+async function readPoolQuote(poolKey, poolId, zeroForOne, amount, blockHash, rpc) {
   const data = encodeFunctionData({ abi: quoteAbi, functionName, args: [{
     poolKey, zeroForOne, exactAmount: BigInt(amount), hookData: "0x",
   }] });
   const [result] = await rpc([{
-    method: "eth_call", params: [{ to: ponsQuoter, data }, { blockHash: block.hash, requireCanonical: true }], returnRevert: true,
+    method: "eth_call", params: [{ to: ponsQuoter, data }, { blockHash, requireCanonical: true }], returnRevert: true,
   }]);
-  const observed = { source, block: block.number, blockHash: block.hash, blockAt: block.at, receivedAt: now(),
-    sourceUrl: "https://robinhoodchain.blockscout.com/block/" + block.number };
-  if (isPoolLiquidityRevert(result?.revertData, poolId)) {
-    return { state: "unavailable", reason: "insufficient_pool_liquidity", finality: "provisional", ...observed };
-  }
-  if (typeof result !== "string" || result === "0x") return { state: "unavailable", reason: "quote_unavailable", ...observed };
+  if (isPoolLiquidityRevert(result?.revertData, poolId)) return { reason: "insufficient_pool_liquidity" };
+  if (typeof result !== "string" || result === "0x") return { reason: "quote_unavailable" };
   const [amountOut, gasUnits] = decodeFunctionResult({ abi: quoteAbi, functionName, data: result });
-  return amountOut > 0n ? { state: "provisional", amountOut: amountOut.toString(), gasUnits: gasUnits.toString(), ...observed }
-    : { state: "unavailable", reason: "zero_quote", ...observed };
+  return amountOut > 0n ? { amountOut: amountOut.toString(), gasUnits: gasUnits.toString() } : { reason: "zero_quote" };
 }
 
 export async function confirmPonsPaperQuote(quote, finalized, rpc = alphaRpc) {

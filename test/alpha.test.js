@@ -292,7 +292,8 @@ test("signal publications replay their original verified evidence across restart
   await rewind(ordinal + 4, advanced.throughAt);
   const secondCorrection = (await call(second.cursor)).events[0];
   assert.equal(secondCorrection.evidence.originalCursor, second.cursor);
-  assert.equal(collector.paperOutcome(launch.id, launch.pool.id).correctedAt, now);
+  assert.equal(collector.paperOutcome(launch.id, launch.pool.id).cursor, first.cursor);
+  assert.equal(collector.paperOutcome(launch.id, launch.pool.id).correctedAt, null);
   assert.deepEqual((await readBoard()).recentPublications.map(item => item.cursor), [first.cursor]);
   collector.save({ ...collector.status(), reason: null });
   collector.saveActivityStatus({ checkedAt: now, reason: null });
@@ -323,6 +324,7 @@ test("scheduled Alpha paper quotes retain only on-time read-only samples and ver
   let backupCalls = 0;
   let exitPool = launch.pool.id;
   let canonicalHash;
+  let allowEntryReverse = true;
   const quoterAbi = parseAbi([
     "function quoteExactInputSingle(((address currency0,address currency1,uint24 fee,int24 tickSpacing,address hooks) poolKey,bool zeroForOne,uint128 exactAmount,bytes hookData) params) returns (uint256 amountOut,uint256 gasEstimate)",
     "error UnexpectedRevertBytes(bytes revertData)",
@@ -349,6 +351,10 @@ test("scheduled Alpha paper quotes retain only on-time read-only samples and ver
       const { args: [quote] } = decodeFunctionData({ abi: quoterAbi, data: params[0].data });
       if (!quote.zeroForOne) {
         assert.equal(quote.exactAmount, 2_000_000n);
+        if (allowEntryReverse && now === publishedAt + paperQuoteDelayMs) {
+          quoted++;
+          return { id, result: "0x" + word(9_700_000_000_000_000n) + word(110_000) };
+        }
         if (!viaBackup) return { id, error: { code: -32000, message: "historical state is not available" } };
         const cause = encodeErrorResult({ abi: quoterAbi, errorName: "NotEnoughLiquidity", args: [exitPool] });
         const data = encodeErrorResult({ abi: quoterAbi, errorName: "UnexpectedRevertBytes", args: [cause] });
@@ -363,16 +369,19 @@ test("scheduled Alpha paper quotes retain only on-time read-only samples and ver
   const stored = () => collector.paperOutcome(launch.id, launch.pool.id);
   const tick = () => collector.fetch(new Request("https://alpha/collect-paper-quotes", { method: "POST" }));
   assert.equal(stored().observations[0].state, "pending");
+  collector.queuePaperSample(11, { id: launch.id, poolId: launch.pool.id }, publishedAt + 60_000);
+  assert.equal(stored().cursor, 10);
   await tick();
   assert.equal(quoted, 0);
   now += paperQuoteDelayMs;
   await tick();
-  assert.equal(quoted, 1);
+  assert.equal(quoted, 2);
   assert.equal(stored().inWei, paperQuoteInputWei);
   assert.equal(stored().observations[0].state, "provisional");
   assert.equal(stored().observations[0].amountOut, "2000000");
   assert.equal(stored().observations[0].source, "Pinax Robinhood Chain RPC");
-  assert.equal(backupCalls, 2);
+  assert.deepEqual(stored().observations[0].reverseQuote, { amountOut: "9700000000000000", gasUnits: "110000" });
+  assert.equal(backupCalls, 3);
   collector = new AlphaCollector(state);
   collector.save({ ...collector.status(), head: { number: blockNo, hash: hash(blockNo) } });
   now += 60_000;
@@ -385,11 +394,11 @@ test("scheduled Alpha paper quotes retain only on-time read-only samples and ver
     fetch: (input, init) => worker.fetch(new Request(input, init), env),
   }));
   t.after(() => client.close());
-  assert.equal(quoted, 1);
+  assert.equal(quoted, 2);
   now = publishedAt + paperQuoteDelayMs + 5 * 60_000 + paperQuoteGraceMs;
   await tick();
   assert.equal(stored().observations[1].state, "missed");
-  assert.equal(quoted, 1);
+  assert.equal(quoted, 2);
 
   // Finality advances independently of the provisional quote captures.
   collector.save({ ...collector.status(), head: null });
@@ -431,6 +440,16 @@ test("scheduled Alpha paper quotes retain only on-time read-only samples and ver
   assert.equal(stored().observations[4].state, "orphaned");
   assert.equal(stored().observations[4].reason, "block_reorganized");
   assert.equal(stored().observations[4].finality, undefined);
+  canonicalHash = undefined;
+  allowEntryReverse = false;
+  collector.save({ ...collector.status(), head: null, primaryRetryAt: now + 120_000 });
+  collector.queuePaperSample(11, { id: launch.id, poolId: launch.pool.id }, now);
+  now += paperQuoteDelayMs;
+  await tick();
+  assert.equal(stored().observations[0].state, "unavailable");
+  assert.equal(stored().observations[0].reason, "entry_exit_insufficient_liquidity");
+  assert.equal(stored().observations[0].amountOut, "2000000");
+  assert.ok(stored().observations.slice(1).every(leg => leg.reason === "entry_quote_unavailable"));
 });
 
 test("Alpha wallet activity reconciles exact token transfers across retained pools and keeps ambiguous receipts out", async t => {

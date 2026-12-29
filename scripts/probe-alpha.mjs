@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 
 const origin = new URL(process.argv[2] ?? "https://terminal.matthewhenry.dev");
+const tokenId = process.argv[3];
 const client = new Client({ name: "terminal-alpha-review", version: "1.0.0" });
 const metrics = ["priceUsd", "change24hPercent", "volume24hUsd", "liquidityUsd", "fdvUsd"];
 
@@ -27,6 +28,8 @@ try {
   const sentiment = await compare("sentiment", "get_alpha_sentiment", {});
   const launches = await compare("launches?limit=10", "get_token_launches", { limit: 10 }, value =>
     value.launches.map(launch => launch.evidenceId));
+  const paper = tokenId ? await compare("token?" + new URLSearchParams({ id: tokenId }), "get_alpha_token", { id: tokenId },
+    token => ({ id: token.id, paperOutcome: token.paperOutcome ?? null })) : null;
   const candidates = await read("candidates");
   const wallets = await read("wallets");
   const { head } = await read("events?includeSignals=true&limit=1");
@@ -41,12 +44,14 @@ try {
   }));
   const researchVenues = markets.data.markets.flatMap(market => market.researchVenue ?
     [{ id: market.id, venue: market.researchVenue }] : []);
-  const pass = markets.matches && sentiment.matches && launches.matches && pools.length > 0 &&
+  const pass = markets.matches && sentiment.matches && launches.matches && (paper?.matches ?? true) && pools.length > 0 &&
     pools.every(pool => pool.state === "available" && pool.missing.every(field => pool.expectedMissing.includes(field))) &&
     researchVenues.every(({ venue }) => venue.snapshot?.state === "available" &&
       venue.snapshot.liquidityUsd !== null && venue.snapshot.volume24hUsd !== null);
   console.log(JSON.stringify({ at: new Date().toISOString(), origin: origin.origin, pass, pools,
-    parity: { markets: markets.matches, sentiment: sentiment.matches, launches: launches.matches },
+    parity: { markets: markets.matches, sentiment: sentiment.matches, launches: launches.matches,
+      ...(paper && { paper: paper.matches }) },
+    ...(paper && { paper: { id: paper.data.id, outcome: paper.data.paperOutcome ?? null } }),
     researchVenues,
     indicators: Object.fromEntries(["coinMarketCap", "usStockOutlook", "usFinancialStress"].map(key =>
       [key, { value: sentiment.data[key]?.value, state: sentiment.data[key]?.state }])),

@@ -34,7 +34,8 @@ const retainedMarketSwaps = 180;
 const priceBucket = 15 * 60_000;
 const historyRetention = 8 * 86_400_000;
 const retainedMarketSwapAge = 6 * 60 * 60_000;
-const paperSampleLimit = 4;
+const paperSampleLimit = 8;
+const paperSampleSpacing = 30 * 60_000;
 const paperSampleInterval = 86_400_000;
 const paperSampleRetention = 7 * paperSampleInterval;
 const paperRetryInterval = 45_000;
@@ -718,8 +719,9 @@ export class AlphaCollector {
   }
 
   queuePaperSample(cursor, candidate, publishedAt) {
-    const count = this.rows("SELECT COUNT(*) AS count FROM alpha_paper_quotes WHERE published_at > ?", publishedAt - paperSampleInterval)[0].count;
-    if (count >= paperSampleLimit) return;
+    const { count, latest } = this.rows("SELECT COUNT(*) AS count, MAX(published_at) AS latest FROM alpha_paper_quotes WHERE published_at > ?",
+      publishedAt - paperSampleInterval)[0];
+    if (count >= paperSampleLimit || (latest !== null && publishedAt - latest < paperSampleSpacing)) return;
     const row = this.rows(`SELECT raw, payload FROM alpha_launches WHERE orphaned_cursor IS NULL AND
       json_extract(payload, '$.id') = ? AND json_extract(payload, '$.pool.id') = ? ORDER BY cursor DESC LIMIT 1`,
     candidate.id, candidate.poolId)[0];
@@ -752,7 +754,7 @@ export class AlphaCollector {
     const { head, primaryRetryAt = 0 } = this.status();
     const useBackup = primaryRetryAt > now;
     const rows = this.rows(`SELECT cursor, payload FROM alpha_paper_quotes WHERE corrected_at IS NULL
-      AND next_at <= ? ORDER BY next_at, cursor LIMIT ?`, now, paperSampleLimit);
+      AND next_at <= ? ORDER BY next_at, cursor LIMIT 4`, now);
     for (const row of rows) {
       const job = JSON.parse(row.payload);
       const step = job.observations.find(item => item.state === "pending" && item.dueAt <= now);
@@ -760,7 +762,7 @@ export class AlphaCollector {
       try {
         if (step) {
           const amount = step.minutes === 0 ? paperQuoteInputWei : entry.amountOut;
-          if (!amount || entry.state === "orphaned") Object.assign(step, { state: "unavailable", reason: "entry_quote_unavailable" });
+          if (!amount || (step.minutes !== 0 && !["provisional", "finalized"].includes(entry.state))) Object.assign(step, { state: "unavailable", reason: "entry_quote_unavailable" });
           else if (now >= step.dueAt + paperQuoteGraceMs) Object.assign(step, { state: "missed", reason: "capture_window_elapsed" });
           else {
             const observation = await this.capturePaperObservation(job, step.minutes === 0, amount, step.dueAt, useBackup);

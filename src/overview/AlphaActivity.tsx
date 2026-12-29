@@ -208,8 +208,13 @@ function PaperQuoteOutcomes({ outcome }: { outcome: NonNullable<Token["paperOutc
   const entryDelay = entry.blockAt ? Math.round((entry.blockAt - outcome.publishedAt) / 1000) : null;
   const stateLabel = { pending: "Awaiting sample", unavailable: "Quote unavailable", missed: "Capture window elapsed",
     orphaned: "Block reorganized", finalized: "Finalized quote", provisional: "Provisional quote" };
-  const label = (quote: typeof entry) => quote.reason === "insufficient_pool_liquidity"
-    ? "Insufficient liquidity at size" : stateLabel[quote.state];
+  const reasonLabel: Record<string, string> = {
+    insufficient_pool_liquidity: "Insufficient liquidity at size",
+    entry_exit_insufficient_liquidity: "Skipped · insufficient exit liquidity",
+    entry_exit_quote_unavailable: "Skipped · same-block exit quote unavailable",
+    entry_quote_unavailable: "No paper entry",
+  };
+  const label = (quote: typeof entry) => reasonLabel[quote.reason ?? ""] ?? stateLabel[quote.state];
   const percentage = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 2, signDisplay: "exceptZero" });
   return <section className="alpha-sheet-section" aria-label="Paper quote follow-through">
     <details className="alpha-proof">
@@ -220,6 +225,10 @@ function PaperQuoteOutcomes({ outcome }: { outcome: NonNullable<Token["paperOutc
           <div><dt>{entryDelay !== null ? "Entry +" + entryDelay + "s" : "Entry target +60s"}</dt><dd>{entry.sourceUrl ?
             <a href={entry.sourceUrl} title={entry.blockAt ? stamp.format(entry.blockAt) : undefined} target="_blank" rel="noreferrer">{label(entry)} ↗</a> : label(entry)}
             {entry.finality === "provisional" ? " · Provisional" : ""}</dd></div>
+          {entry.reverseQuote && (entry.state === "finalized" || entry.state === "provisional") && <div>
+            <dt>Same-block exit quote</dt><dd>{eth(entry.reverseQuote.amountOut)} · {percentage.format(
+              Number(entry.reverseQuote.amountOut) / Number(outcome.inWei) - 1)}</dd>
+          </div>}
           {exits.map(exit => {
             const valid = (entry.state === "finalized" || entry.state === "provisional") &&
               (exit.state === "finalized" || exit.state === "provisional") ? exit.amountOut : undefined;

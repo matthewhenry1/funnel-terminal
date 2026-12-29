@@ -284,7 +284,8 @@ const alphaPaperQuote = z.strictObject({
   minutes: count, dueAt: epoch, state: z.enum(["pending", "provisional", "finalized", "orphaned", "missed", "unavailable"]),
   finality: z.enum(["provisional", "finalized"]).optional(),
   reason: z.string().optional(), lastAttemptReason: z.string().optional(), amountOut: rawAmount.optional(),
-  gasUnits: rawAmount.optional(), source: alphaRpcSource.optional(),
+  gasUnits: rawAmount.optional(), reverseQuote: z.strictObject({ amountOut: rawAmount, gasUnits: rawAmount }).optional(),
+  source: alphaRpcSource.optional(),
   block: count.optional(), blockHash: hash.optional(), blockAt: epoch.optional(), receivedAt: epoch.optional(),
   sourceUrl: z.url().optional(),
 });
