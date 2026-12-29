@@ -67,11 +67,11 @@ export function alphaCandidates(current, retained, identityFor, now, limit = def
   const seenTokens = new Set();
   const candidates = [];
   for (const activity of windows) {
-    if (activity.throughAt == null || now - activity.throughAt > alphaCandidateLookbackMs) continue;
+    if (activity.throughAt == null || now - activity.throughAt > alphaCandidateLookbackMs || !comparableWindow(activity)) continue;
     for (const row of activity.rows) {
       if (seenPools.has(row.poolId)) continue;
       seenPools.add(row.poolId);
-      if (!comparableWindow(activity) || row.unrankedReason !== null || row.buys < criteria.minCountedBuys || BigInt(row.netWei) < minNet) continue;
+      if (row.unrankedReason !== null || row.buys < criteria.minCountedBuys || BigInt(row.netWei) < minNet) continue;
       const identity = identityFor(row);
       if (!identity?.name && !identity?.symbol) continue;
       const previous = earlierPoolObservation(activity, row, windows);

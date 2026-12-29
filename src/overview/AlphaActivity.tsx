@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import type { z } from "zod";
 import type { alphaCandidatesOutput, alphaTape, alphaToken } from "../mcp/contracts.js";
+import { AlphaCopyAddress } from "./AlphaCopyAddress.js";
 import { AlphaPriceHistory } from "./AlphaPriceHistory.js";
 import { ActivityPanel } from "./ActivityPanel.js";
 import { ChartPanel } from "./MarketCard.js";
@@ -225,6 +226,7 @@ export function AlphaResearchDetail({ token, candidate, pending, error, back, si
         <h2 id="alpha-token-title" tabIndex={-1}>{title}</h2>
         {contract && <p>{[identity?.symbol !== title ? identity?.symbol : null, network, short(contract)].filter(Boolean).join(" · ")}</p>}
       </div>
+      {contract && <div className="alpha-pool-actions"><AlphaCopyAddress address={contract}/></div>}
     </header>
     {(signal || flow?.throughAt || contract) ? <div className="alpha-token-context">
       {signal ?? (flow?.throughAt && <p className="alpha-signal-summary">{flow.status === "stale" ? "Last retained flow" :

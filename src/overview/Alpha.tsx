@@ -91,6 +91,7 @@ function Criteria({ criteria, reason }: { criteria?: Board["criteria"]; reason?:
     <summary aria-label="Signal coverage and criteria" title="Signal coverage and criteria">ⓘ</summary>
     <dl>
     {reason === "rpc_rate_limited" && <div><dt>Scan delay</dt><dd>The Robinhood Chain provider is limiting requests. Ranking resumes after a verified scan.</dd></div>}
+    {reason === "receipt_verification_pending" && <div><dt>Partial scan</dt><dd>The collector is verifying receipts in batches. Signals use the complete window once verification finishes.</dd></div>}
     {reason === "coverage_budget" && <div><dt>Partial scan</dt><dd>The 25-minute window exceeded the collector’s request budget. Ranking resumes when the collector verifies a complete window.</dd></div>}
     {reason === "log_window_failed" && <div><dt>Scan delay</dt><dd>The collector could not verify a complete block of launch logs. Ranking resumes after a verified scan.</dd></div>}
     <div><dt>Eligible pools</dt><dd>Named Pons v3 pools quoted in native ETH. The latest observed window must be complete, unambiguous and end
@@ -178,7 +179,7 @@ function PoolTable({ markets, selected, inspect, references, navigation }: {
       },
     };
   }).filter(({ market, values }) => (!network || market.network === network) &&
-    (!search || [market.symbol, market.token, market.venue, market.identity?.name].some(value => value?.toLowerCase().includes(search))) &&
+    (!search || [market.symbol, market.token, market.pool, market.venue, market.identity?.name].some(value => value?.toLowerCase().includes(search))) &&
     (!minVolume || (values.volume !== null && values.volume >= Number(minVolume))));
   const visible = sorting ? rows.toSorted((left, right) => {
     const l = left.values[sorting.key], r = right.values[sorting.key];
@@ -317,18 +318,24 @@ function CandidateBoard({ board, error, tokenId, poolId, inspect, children }: {
   });
   const waiting = !board && !error;
   const countLabel = board?.status === "observed" ? `${counts.format(board.poolsReviewed)} ${board.poolsReviewed === 1 ? "pool" : "pools"} reviewed` : null;
+  function openView(next: typeof view) {
+    setView(next);
+    focusAfterUpdate("alpha-view-" + next);
+  }
+
   const navigation = <nav className="alpha-views" aria-label="Alpha views">
-    <button type="button" aria-pressed={view === "pools"} onClick={() => setView("pools")}>Pools</button>
-    <button type="button" aria-pressed={view === "signals"} onClick={() => setView("signals")}>Signals
+    <button type="button" id="alpha-view-pools" aria-pressed={view === "pools"} onClick={() => openView("pools")}>Pools</button>
+    <button type="button" id="alpha-view-signals" aria-pressed={view === "signals"} onClick={() => openView("signals")}>Signals
       {rows.length > 0 && <small>{rows.length}</small>}
     </button>
-    {!tokenId && !poolId && <button type="button" aria-pressed={view === "wallets"} onClick={() => setView("wallets")}>Wallets</button>}
+    {!tokenId && !poolId && <button type="button" id="alpha-view-wallets" aria-pressed={view === "wallets"}
+      onClick={() => openView("wallets")}>Wallets</button>}
   </nav>;
   return <div className="alpha-scan" id="alpha-scan">
     <h1 id="alpha-board-title" className="visually-hidden" tabIndex={-1}>Alpha</h1>
     {!tokenId && !poolId && <AlphaSentiment data={sentiment.data} error={sentiment.error}/>}
     {view === "pools" && <div className="alpha-signal-strip" aria-label="Latest Robinhood Chain signals">
-      <button type="button" onClick={() => setView("signals")} className="alpha-strip-label" aria-label="Open Robinhood signals">
+      <button type="button" onClick={() => openView("signals")} className="alpha-strip-label" aria-label="Open Robinhood signals">
         <span aria-hidden="true" data-active={rows.length > 0 || undefined}/> Robinhood <span aria-hidden="true">›</span>
       </button>
       {rows.length > 0 ? <ul>{rows.toSorted((left, right) => right.window.throughAt - left.window.throughAt).slice(0, 3).map(candidate => <li key={candidate.id}>
@@ -340,7 +347,7 @@ function CandidateBoard({ board, error, tokenId, poolId, inspect, children }: {
       </li>)}</ul> : <span role="status">{waiting ? "Checking Robinhood Chain…" : error ? "Scan unavailable" :
         board?.status === "observed" ? "No qualifying signals" : status}</span>}
     </div>}
-    <div hidden={view !== "pools"}>{children(navigation)}</div>
+    <div hidden={view !== "pools"}>{children(view === "pools" ? navigation : null)}</div>
     {view !== "pools" && <div className="alpha-toolbar alpha-signal-toolbar">{navigation}</div>}
     {view === "wallets" && !tokenId && !poolId && <AlphaWallets data={wallets.data} error={wallets.error}/>}
     {view === "signals" && <section className="panel alpha-board" data-compact={rows.length === 0 || undefined} aria-label="Alpha signals">

@@ -212,6 +212,13 @@ test("the Robinhood signal collector fetches only newly finalized blocks when it
   assert.deepEqual(windows, [[previous.number + 1, head.number]]);
   assert.equal(result.complete, true);
   assert.deepEqual(result.logs.map(event => event.raw.log.transactionHash), data.map(event => event.log.transactionHash));
+
+  const quietOverlap = await scanPoolActivity(head, [launch], head.at + 1000, rpc, undefined, {
+    ...replay, logs: [], source: "Pinax Robinhood Chain RPC",
+  });
+  assert.equal(quietOverlap.complete, true);
+  assert.equal(quietOverlap.logs.length, 1);
+  assert.equal(quietOverlap.retainedSource, "Pinax Robinhood Chain RPC");
 });
 
 test("a Solana backlog beyond the per-batch storage budget still advances without skipping a signature", async t => {

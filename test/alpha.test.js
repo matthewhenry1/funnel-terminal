@@ -10,7 +10,7 @@ import worker from "../src/index.js";
 import { curatedMarkets } from "../src/onchain/curated-markets.js";
 import { decodePumpSwapTrades, pumpSwapVirtualQuote } from "../src/onchain/curated-solana-market.js";
 import { alphaRpc, blockTag, decodeLaunch, ponsV3 } from "../src/onchain/robinhood-launches.js";
-import { activityMethod, activityWindowMs, decodePoolSwap, summarizePoolActivity, v4Swap } from "../src/onchain/robinhood-activity.js";
+import { activityMethod, activityWindowMs, decodePoolSwap, scanPoolActivity, summarizePoolActivity, v4Swap } from "../src/onchain/robinhood-activity.js";
 import { alphaCandidates } from "../src/onchain/alpha-candidates.js";
 import { marketMaxAge, tokenMarket } from "../src/onchain/robinhood-research.js";
 import { RobinhoodTape } from "../src/onchain/robinhood-tape.js";
@@ -124,6 +124,15 @@ test("Alpha qualifies only current, comparable and named pool evidence and caps 
   })] }]).candidates[0].signal, "new_buy_flow");
   assert.equal(alphaCandidates({ ...latest, complete: false }, [prior, latest], identity, now).status, "partial");
   assert.deepEqual(alphaCandidates({ ...latest, status: "stale" }, [prior, latest], identity, now).candidates, []);
+
+  const rotatedPool = signalRow(100, launchedAt);
+  const partialOnly = signalRow(101, launchedAt);
+  const rotatedComplete = signalWindow(latestAt - 2000, latestBlock - 2, [rotatedPool]);
+  const laterPartial = signalWindow(latestAt - 1000, latestBlock - 1, [rotatedPool, partialOnly], { complete: false });
+  const withRotatedCoverage = read([rotatedComplete, laterPartial, latest]);
+  assert.equal(withRotatedCoverage.poolsReviewed, 7);
+  assert.ok(withRotatedCoverage.candidates.some(candidate => candidate.id === rotatedPool.token));
+  assert.ok(withRotatedCoverage.candidates.every(candidate => candidate.id !== partialOnly.token));
 
   const many = signalWindow(latestAt, latestBlock, Array.from({ length: 21 }, (_, index) => signalRow(index + 10, launchedAt)));
   assert.equal(alphaCandidates(many, [many], signalIdentity, now).candidates.length, 15);
@@ -367,6 +376,172 @@ test("Alpha wallet activity reconciles exact token transfers across retained poo
   assert.equal(stale.coverage.throughBlock, result.coverage.throughBlock);
   assert.deepEqual(stale.rows, result.rows);
   assert.equal((await call({ id: "4663:0x" + "d".repeat(40) })).state, "unavailable");
+});
+
+test("the scheduled scanner drains a hot canonical window in minute batches across fallback and restart", async t => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  const state = durableState(db);
+  const base = Date.UTC(2026, 11, 29, 14, 0);
+  const hash = number => "0x" + number.toString(16).padStart(64, "0");
+  const block = number => ({ number, hash: hash(number), at: base + (number - 100) * 8000, parentHash: hash(number - 1) });
+  const original = swapFixtures.data[1];
+  const launch = { ...swapFixtures.launch, block: 100, blockHash: hash(100), launchedAt: base };
+  const verifiedTarget = block(300);
+  const newer = block(320);
+  let now = verifiedTarget.at + 11 * 60_000;
+  let primaryLogRequests = 0;
+  let divergences = 0;
+  let calls = 0;
+  let pass = 0;
+  const receiptPasses = new Map();
+  let changedBlock;
+  const requestedReceipts = [];
+  const requestedRanges = [];
+  const trades = Array.from({ length: 180 }, (_, index) => {
+    const number = index === 35 ? 154 : 120 + index;
+    return { ...original.log, blockNumber: blockTag(number), blockHash: hash(number), transactionHash: hash(1000 + index),
+      logIndex: blockTag(Number(index === 35)) };
+  });
+  trades.push({ ...trades.at(-1), blockNumber: blockTag(319), blockHash: hash(319), transactionHash: hash(2000), logIndex: "0x0" });
+  const byTransaction = new Map(trades.map(log => [log.transactionHash, log]));
+  t.mock.method(Date, "now", () => now);
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    const requests = JSON.parse(init.body);
+    calls += requests.length;
+    const fallback = new URL(url).hostname === "robinhood.rpc.pinax.network";
+    if (!fallback && requests.some(({ method }) => method === "eth_getLogs") && ++primaryLogRequests === 1) {
+      return new Response(null, { status: 429 });
+    }
+    return Response.json(requests.map(({ method, params, id }) => {
+      if (method === "eth_chainId") return { id, result: blockTag(4663) };
+      if (method === "eth_getBlockByNumber") {
+        const number = params[0] === "finalized" ? newer.number : Number(params[0]);
+        const header = block(number);
+        if (number === changedBlock) {
+          divergences++;
+          header.hash = hash(9999);
+        }
+        return { id, result: { ...header, number: blockTag(number), timestamp: blockTag(header.at / 1000) } };
+      }
+      if (method === "eth_getLogs") {
+        const from = Number(params[0].fromBlock);
+        const to = Number(params[0].toBlock);
+        requestedRanges.push([from, to]);
+        return { id, result: trades.filter(log => Number(log.blockNumber) >= from && Number(log.blockNumber) <= to) };
+      }
+      assert.equal(method, "eth_getTransactionReceipt");
+      requestedReceipts.push(params[0]);
+      receiptPasses.set(params[0], pass);
+      const log = byTransaction.get(params[0]);
+      return { id, result: { ...original.receipt, transactionHash: log.transactionHash, blockHash: log.blockHash,
+        logs: [log], to: "0x" + "a".repeat(40) } };
+    }));
+  });
+  function collectorAt(head) {
+    const instance = new AlphaCollector(state);
+    instance.scan = async () => {};
+    instance.collectMetadata = async () => {};
+    instance.save({ head, reason: null, floor: 0 });
+    db.prepare("INSERT OR REPLACE INTO alpha_checkpoints VALUES (?, ?)").run(head.number, JSON.stringify(head));
+    return instance;
+  }
+  let collector = collectorAt(verifiedTarget);
+  db.prepare("INSERT INTO alpha_launches VALUES (?, ?, ?, ?, ?, NULL)").run(1, launch.block, base, "{}", JSON.stringify(launch));
+  db.prepare("INSERT INTO alpha_token_metadata VALUES (?, ?, ?, ?, ?)").run(launch.id, launch.evidenceId, launch.block, base,
+    JSON.stringify(signalIdentity({ launchedAt: base, contract: launch.contract })));
+
+  async function tick() {
+    calls = 0;
+    pass++;
+    const before = requestedReceipts.length;
+    await Promise.all([collector.collect(), collector.collect(), collector.collect()]);
+    assert.ok(calls <= 112, `pass ${pass} made ${calls} JSON-RPC calls`);
+    assert.ok(requestedReceipts.length - before <= 80);
+  }
+
+  await tick();
+  assert.equal(primaryLogRequests, 1);
+  const firstReceiptCount = requestedReceipts.length;
+  assert.ok(firstReceiptCount > 0 && firstReceiptCount < 80);
+  assert.ok(collector.activity().throughBlock < verifiedTarget.number);
+  assert.equal(collector.activity().complete, false);
+  assert.equal(collector.activity().rows[0].rank, null);
+  assert.equal(collector.candidates().reason, "receipt_verification_pending");
+
+  const replay = collector.activityReplay(collector.activityStatus().pending);
+  changedBlock = replay.head.number;
+  await assert.rejects(scanPoolActivity(verifiedTarget, [launch], now, alphaRpc, activityWindowMs, replay), /activity_checkpoint_changed/);
+  assert.equal(divergences, 1);
+  assert.equal(requestedReceipts.length, firstReceiptCount);
+  changedBlock = undefined;
+
+  const rangeStarts = [113];
+  while (collector.activityStatus().pending && pass < 6) {
+    const progress = collector.activityStatus().pending;
+    assert.equal(progress.target.number, verifiedTarget.number);
+    rangeStarts.push(progress.anchor.number + 1);
+    now += 60_000;
+    collector = collectorAt(newer);
+    await tick();
+    if (collector.activityStatus().pending) {
+      assert.equal(collector.candidates().status, "partial");
+      assert.equal(collector.activity().rows[0].rank, null);
+    }
+  }
+  assert.equal(primaryLogRequests, 1);
+  assert.equal(requestedReceipts.length, 180);
+  assert.equal(new Set(requestedReceipts).size, 180);
+  assert.equal(receiptPasses.get(hash(1034)), receiptPasses.get(hash(1035)));
+  assert.equal(collector.activity().throughBlock, verifiedTarget.number);
+  assert.equal(collector.activity().complete, true);
+  assert.equal(collector.activity().rows[0].buys, 180);
+  assert.equal(collector.candidates().status, "observed");
+  assert.equal(collector.candidates().eligibleCount, 1);
+  assert.equal(collector.activityStatus().pending, null);
+  assert.equal(collector.latestCompleteActivity().head.number, verifiedTarget.number);
+
+  now += 60_000;
+  await tick();
+  assert.equal(requestedReceipts.length, 180);
+  now += 60_000;
+  await tick();
+  assert.equal(collector.activity().throughBlock, newer.number);
+  assert.equal(requestedReceipts.length, 181);
+  assert.equal(new Set(requestedReceipts).size, 181);
+  assert.deepEqual(requestedRanges.map(([from]) => from), [...rangeStarts, 301]);
+
+  now = newer.at + 31 * 60_000;
+  assert.equal(collector.candidates().status, "stale");
+  assert.equal(collector.candidates().eligibleCount, 0);
+});
+
+test("a changed frozen target discards its pending scan before receipt requests even with an unchanged prefix", async t => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  const collector = new AlphaCollector(durableState(db));
+  const fixture = swapFixtures.data.at(-1).block;
+  const target = { ...fixture, hash: "0x" + "1".repeat(64) };
+  const anchor = swapFixtures.data.at(-2).block;
+  const now = target.at + 120_000;
+  t.mock.method(Date, "now", () => now);
+  collector.save({ head: target, reason: null, floor: 0 });
+  collector.saveActivityStatus({ checkedAt: now - 60_000, reason: null, pending: {
+    target, anchor, fromBlock: swapFixtures.launch.block, source: "Robinhood Chain RPC",
+    launches: [swapFixtures.launch], startedAt: now - 60_000,
+  } });
+  const requested = [];
+  t.mock.method(globalThis, "fetch", async (_url, options) => Response.json(JSON.parse(options.body).map(({ method, params, id }) => {
+    requested.push([method, Number(params[0])]);
+    assert.equal(method, "eth_getBlockByNumber");
+    const block = Number(params[0]) === target.number ? fixture : anchor;
+    return { id, result: { ...block, number: blockTag(block.number), timestamp: blockTag(block.at / 1000) } };
+  })));
+  await collector.collectActivity();
+  assert.deepEqual(requested, [["eth_getBlockByNumber", target.number]]);
+  assert.equal(collector.activityStatus().pending, null);
+  assert.equal(collector.activityStatus().reason, "activity_checkpoint_changed");
+  assert.equal(collector.candidates().eligibleCount, 0);
 });
 
 test("covered pools share finalized snapshots through HTTP and MCP across RPC failover and outage", async t => {

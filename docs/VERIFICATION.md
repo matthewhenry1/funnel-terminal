@@ -42,6 +42,30 @@ The script reads the token from `TERMINAL_PAPER_TOKEN` and prints only run, fili
 
 Open the launch list and a deep-linked token. Compare `get_alpha_token` to `/api/alpha/token` for the same chain-qualified ID and retained revision. Match profile, source block, marks, receipt evidence and explicit missing metrics. Compare the bounded activity window through browser and MCP. Confirm that launch replay preserves order and returns a correction after a reorg. Record observed head lag, gaps, rate limits and rankable pool count.
 
+### Alpha hosted interface and context, 2026-12-29 UTC
+
+Chrome verified the same borderless GeckoTerminal chart for TENDIES in Pools and Open Weight Model in Signals. The review included 320, 390, 1440 and 1920 CSS pixels across light and dark settings. It exercised exact pool matching, mobile sort, keyboard access to finalized swap marks and the uncovered chart fallback. Portfolio decoded six real previews from 49 verified holdings for a public example account. The Trade ticket stopped on an unsupported route and the explicitly labeled recovery restored focus to Sell. The hosted Sepolia quote returned without any signed or submitted trade.
+
+The initial Terminal score mixed relative momentum with published Bitcoin sentiment. The published-indicator view supersedes it and preserves raw source values and native units. The Wallets view matched browser and MCP coverage, showing the latest complete window as delayed while the collector hit its limit. Local fixtures verified nonempty wallet rows and receipt expansion. [Published indicators](ALPHA.md#published-indicators)
+
+### Open Weight Model follow-through, 2026-12-29 UTC
+
+The signal was visible in the 13:12 UTC interface review. The 8.846 nETH finalized mark on the card came from the earlier evidence window. The exact same pool printed a buy at 20.984 nETH at 13:13:10 UTC and a sell at 36.425 nETH at 13:15:09 UTC. Both transactions matched canonical finalized receipts through block 149,084,780. The second observed unit price was about 74% above the first, across two different trade sizes. This is price follow-through for one signal. Entry at the earlier finalized mark, a matched-size exit, fees and realized return remain unmeasured. [Observed buy](https://robinhoodchain.blockscout.com/tx/0x40336f650cabcaa5b282f4657425ada80de7268e5e72676feab541c1b51eeced) · [Observed sell](https://robinhoodchain.blockscout.com/tx/0x8237a0447d580fe9b44fb1b26fb751e3986760fbe7bbdde3ec766a5fb8e0b1ce)
+
+### Robinhood scan recovery, 2026-12-29 UTC
+
+Two providers returned the same 547 swap logs for the complete retained block window from 149,069,464 to 149,081,222. The 100-log limit had prevented that scan from finishing even with a canonical overlap of 80 logs. A read-only replay of the new recovery verified all 547 receipts in nine passes without duplicate committed receipts. The busiest pass used 112 RPC methods and 18 HTTP requests. Pending scans keep their verified boundary, and only a completed window within the freshness limit can supply new ranks. [Pinax RPC limits](https://pinax.network/pricing/rpc)
+
+### Robinhood wallet attribution, 2026-12-29 UTC
+
+The retained receipt audit checked 24 trades across five exact pools between blocks 149,067,629 and 149,081,186 (12:39:10–13:07:57 UTC). The public RPC independently matched all 24 transaction hashes, canonical block hashes, pool IDs and swap log indices. The production attribution rule reconciled the exact traded-token movement for 22 swaps across 20 addresses and left two swaps unattributed. This is a bounded receipt spot check. The reported ETH measures pool flow, and wallet performance remains unscored. [Representative public receipt](https://robinhoodchain.blockscout.com/tx/0xeeee9fd1ff410494cff036a5ae8178d9673a59df40c8ed3b53bd164f1f71cbb1)
+
+Compare the global and exact-pool wallet reads through the browser API and MCP. Check that attributed, unattributed and excluded swaps sum to the observed total. Retain the complete window and its source during a later partial scan. Confirm that a transaction sender, a router and the reconciled ERC-20 transfer endpoint remain distinct fields. [Wallet attribution rules](ALPHA.md#wallet-attribution-and-evaluation)
+
+### Robinhood scanner capacity, 2026-12-29 UTC
+
+The primary Robinhood RPC and Pinax independently returned the same 547 unique swap logs for the eight covered pools in blocks 149,069,464–149,081,222 (12:43:02–13:08:02 UTC). Relative to the prior complete checkpoint at 149,075,075, the range contained 80 overlapping logs and 467 new ones. A single pool accounted for 419 new logs. A read-only replay of the new receipt IDs found no block with more than 22 swaps. The recovery adapter then verified all 547 receipts exactly once through the target in nine passes. The busiest pass used 112 JSON-RPC methods, and the largest receipt batch used 78 reads. This historical replay verifies receipt coverage. Live ranking still depends on the finalized window's age. The scanner resumes from a hash-checked whole block and budgets both receipt requests and the block verification needed for each pass. The scheduler regression covers restarts, provider rate limits, duplicate collection requests, a changed frozen target and stale completed data.
+
 ### Robinhood signal follow-through, 2026-12-28–29 UTC
 
 The retained local collector had 130 finalized-window reads from 2026-12-28 18:10:55 through 2026-12-29 04:26:38 UTC. Of these, 113 were complete and the total sample covered 96 distinct finalized heads. The first pass replayed the numeric signal rules without the identity gate. Thirteen distinct pools qualified, all as early buy flow. The time from window end to replay eligibility ranged from 14.9 to 53.3 minutes, with a median of 18.6 minutes. Two signals were already more than 25 minutes past the window end.

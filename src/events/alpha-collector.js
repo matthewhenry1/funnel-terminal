@@ -473,48 +473,64 @@ export class AlphaCollector {
       ...(metadata.profile?.imageUrl && { imageUrl: metadata.profile.imageUrl }) } : null;
   }
 
-  activityReplay() {
-    const row = this.rows("SELECT payload FROM alpha_activity_windows ORDER BY observed_at DESC LIMIT 1")[0];
-    const snapshot = row && JSON.parse(row.payload);
-    if (!snapshot?.complete || snapshot.status !== "observed") return undefined;
-    const checkpoint = this.rows("SELECT payload FROM alpha_checkpoints WHERE block = ?", snapshot.throughBlock)[0];
-    if (!checkpoint) return undefined;
-    const head = JSON.parse(checkpoint.payload);
-    const poolIds = new Set(snapshot.rows.map(row => row.poolId));
-    if (!poolIds.size) return undefined;
-    const placeholders = [...poolIds].map(() => "?").join(", ");
+  activityReplay(pending, latestComplete) {
+    const range = pending ? {
+      fromBlock: pending.fromBlock, head: pending.anchor, poolIds: pending.launches.map(launch => launch.pool.id),
+      source: pending.source, frozen: true, windowComplete: pending.windowComplete,
+    } : latestComplete;
+    if (!range?.head || !range.poolIds.length) return undefined;
+    const placeholders = range.poolIds.map(() => "?").join(", ");
     const logs = this.rows(`SELECT payload FROM alpha_activity_evidence
       WHERE json_extract(payload, '$.raw.log.topics[1]') IN (${placeholders}) AND block BETWEEN ? AND ?
-      ORDER BY block, evidence_id`, ...poolIds, snapshot.fromBlock, head.number).map(record => JSON.parse(record.payload));
-    return { fromBlock: snapshot.fromBlock, head, poolIds, logs, source: snapshot.rpcSource };
+      ORDER BY block, evidence_id`, ...range.poolIds, range.fromBlock, range.head.number).map(record => JSON.parse(record.payload));
+    return { ...range, poolIds: new Set(range.poolIds), logs };
+  }
+
+  latestCompleteActivity() {
+    const row = this.rows(`SELECT payload FROM alpha_activity_windows WHERE
+      json_extract(payload, '$.complete') = 1 AND json_extract(payload, '$.status') = 'observed'
+      ORDER BY through_block DESC, observed_at DESC LIMIT 1`)[0];
+    if (!row) return undefined;
+    const snapshot = JSON.parse(row.payload);
+    const checkpoint = this.rows("SELECT payload FROM alpha_checkpoints WHERE block = ?", snapshot.throughBlock)[0];
+    return { fromBlock: snapshot.fromBlock, throughBlock: snapshot.throughBlock, head: checkpoint ? JSON.parse(checkpoint.payload) : null,
+      poolIds: [...new Set(snapshot.rows.map(row => row.poolId))], source: snapshot.rpcSource };
+  }
+
+  coveredActivityLaunches(through) {
+    const launches = this.rows(`SELECT payload FROM alpha_launches WHERE orphaned_cursor IS NULL AND block <= ?
+      ORDER BY block_time DESC, block DESC, cursor DESC LIMIT 32`, through).map(row => JSON.parse(row.payload));
+    const eligible = launches.filter(launch => launch.protocol === ponsV3.version && launch.pool && launch.quoteAddress === nativeEth);
+    const knownPools = new Set();
+    return eligible.filter(launch => {
+      if (knownPools.has(launch.pool.id)) return false;
+      knownPools.add(launch.pool.id);
+      return true;
+    }).slice(0, 8);
   }
 
   async collectActivity() {
     const now = Date.now();
     const launchStatus = this.status();
     const prior = this.activityStatus();
-    const cadence = prior?.reason === "rpc_rate_limited" ? 5 * 60_000 : activitySchedule;
+    const cadence = prior?.reason === "rpc_rate_limited" ? 5 * 60_000 : prior?.pending ? schedule : activitySchedule;
     if (!launchStatus.head || launchStatus.reason || (prior && now - prior.checkedAt < cadence)) return;
-    const launches = this.rows(`SELECT payload FROM alpha_launches WHERE orphaned_cursor IS NULL
-      ORDER BY block_time DESC, block DESC, cursor DESC LIMIT 32`).map(row => JSON.parse(row.payload));
-    const eligible = launches.filter(launch => launch.protocol === ponsV3.version && launch.pool &&
-      launch.quoteAddress === nativeEth && launch.block <= launchStatus.head.number);
-    const knownPools = new Set();
-    const covered = eligible.filter(launch => {
-      if (knownPools.has(launch.pool.id)) return false;
-      knownPools.add(launch.pool.id);
-      return true;
-    }).slice(0, 8);
+    const latestComplete = this.latestCompleteActivity();
+    const pending = prior?.pending && prior.pending.target.number <= launchStatus.head.number &&
+      prior.pending.target.number >= (latestComplete?.throughBlock ?? 0) &&
+      now - prior.pending.startedAt <= activityMaxLag ? prior.pending : null;
+    const through = pending?.target ?? launchStatus.head;
+    const covered = pending?.launches ?? this.coveredActivityLaunches(through.number);
     if (!covered.length) return;
-    const through = launchStatus.head;
     try {
       const scan = await collectPoolActivity(through, covered, now, {
-        useFallback: (launchStatus.primaryRetryAt ?? 0) > now, replay: this.activityReplay(),
+        useFallback: Math.max(launchStatus.primaryRetryAt ?? 0, prior?.primaryRetryAt ?? 0) > now,
+        replay: this.activityReplay(pending, latestComplete),
       });
       const payload = summarizePoolActivity(through, covered, scan);
       this.storage.transactionSync(() => {
-        this.sql.exec("INSERT OR REPLACE INTO alpha_activity_windows VALUES (?, ?, ?)", now, through.number, JSON.stringify(payload));
-        for (const evidence of scan.logs) {
+        this.sql.exec("INSERT OR REPLACE INTO alpha_activity_windows VALUES (?, ?, ?)", now, payload.throughBlock, JSON.stringify(payload));
+        for (const evidence of scan.newLogs) {
           const { block, log } = evidence.raw;
           const id = [robinhoodChainId, block.hash, log.transactionHash, quantity(log.logIndex)].join(":");
           this.sql.exec("INSERT OR IGNORE INTO alpha_activity_evidence VALUES (?, ?, ?, ?)",
@@ -522,12 +538,16 @@ export class AlphaCollector {
         }
         this.sql.exec("DELETE FROM alpha_activity_evidence WHERE observed_at < ?", now - retention);
         this.sql.exec("DELETE FROM alpha_activity_windows WHERE observed_at < ?", now - retention);
-        this.saveActivityStatus({ checkedAt: now, reason: null });
+        const next = scan.progress ? { target: through, anchor: scan.progress, fromBlock: scan.fromBlock, windowComplete: scan.windowComplete,
+          source: scan.rpcSource, launches: covered, startedAt: pending?.startedAt ?? now } : null;
+        this.saveActivityStatus({ checkedAt: now, reason: null, pending: next, primaryRetryAt: scan.retryPrimaryAt ?? prior?.primaryRetryAt ?? 0 });
       });
     } catch (error) {
-      const reason = ["activity_log_budget", "rpc_rate_limited"].includes(error.message) ? error.message : "activity_scan_incomplete";
+      const reason = ["activity_log_budget", "activity_rpc_budget", "activity_checkpoint_changed", "rpc_rate_limited"].includes(error.message)
+        ? error.message : "activity_scan_incomplete";
       console.warn("Alpha pool activity incomplete", reason);
-      this.saveActivityStatus({ checkedAt: now, reason });
+      this.saveActivityStatus({ ...prior, checkedAt: now, reason, pending: reason === "activity_checkpoint_changed" ? null : pending,
+        primaryRetryAt: error.retryPrimaryAt ?? prior?.primaryRetryAt ?? 0 });
     }
   }
 
@@ -538,9 +558,10 @@ export class AlphaCollector {
     if (!row) return emptyPoolActivity(activityStatus?.reason ?? launchStatus.reason ?? "pending_collection");
     const snapshot = JSON.parse(row.payload);
     const now = Date.now();
+    const targetAt = activityStatus?.pending?.target.at ?? snapshot.throughAt;
     const reason = launchStatus.reason ?? activityStatus?.reason ??
       (now - snapshot.observedAt > 3 * activitySchedule ? "activity_overdue" :
-        now - snapshot.throughAt > activityMaxLag ? "finalized_head_delayed" : null);
+        now - targetAt > activityMaxLag ? "finalized_head_delayed" : null);
     const rows = snapshot.rows.map(item => ({ ...item, identity: this.identity(item.token) }));
     if (!reason) return { ...snapshot, rows };
     return { ...snapshot, status: "stale", reason,

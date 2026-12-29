@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { z } from "zod";
 import type { curatedMarketSchema, poolTapeSchema } from "../mcp/contracts.js";
 import { stamp } from "./AlphaActivity.js";
+import { AlphaCopyAddress } from "./AlphaCopyAddress.js";
 import { AlphaPriceHistory } from "./AlphaPriceHistory.js";
 import { TokenArtwork } from "./TokenArtwork.js";
 
@@ -31,7 +32,6 @@ function amount(raw: string | null, decimals: number | null, unit: string) {
 export function CuratedMarketDetail({ market, tape, reference, dark, paused, delayed, onToggle }: {
   market: CuratedMarket; tape: PoolTape | null; reference?: UsdReference; dark: boolean; paused: boolean; delayed: boolean; onToggle: () => void;
 }) {
-  const [copied, setCopied] = useState("");
   const [side, setSide] = useState<"all" | "buy" | "sell">("all");
   const { identity, anchor, price, quoteUnit, quoteDecimals, symbol } = market;
   const solana = quoteUnit === "SOL";
@@ -45,14 +45,6 @@ export function CuratedMarketDetail({ market, tape, reference, dark, paused, del
   const activity = paused ? "Paused" : activityDelayed ? "Updates delayed" : tape?.state === "observed" && tape.throughAt !== null ?
     "Verified through " + time.format(tape.throughAt) + " UTC" : tape?.state === "catching_up" ? "Verifying new trades…" : "Connecting…";
   const filtered = (side === "all" ? observations : observations.filter(swap => swap.direction === side)).slice(0, 25);
-  async function copyAddress() {
-    try {
-      await navigator.clipboard.writeText(market.token);
-      setCopied("Address copied");
-    } catch {
-      setCopied("Copy unavailable");
-    }
-  }
 
   return <article className="alpha-sheet alpha-pool-sheet" aria-labelledby="alpha-token-title">
     <header className="alpha-sheet-header">
@@ -62,12 +54,9 @@ export function CuratedMarketDetail({ market, tape, reference, dark, paused, del
         <p>{market.network} · {market.venue}</p>
       </div>
       <div className="alpha-pool-actions">
-        <button type="button" className="alpha-explorer-link" title={market.token} onClick={() => void copyAddress()}>
-          <span aria-hidden="true">⧉</span> {copied === "Address copied" ? "Copied" : "Copy CA"}
-        </button>
+        <AlphaCopyAddress address={market.token}/>
         <a className="alpha-explorer-link" href={market.poolUrl} target="_blank" rel="noreferrer">Pool ↗</a>
         {swapRoute && <a className="alpha-explorer-link" href={"/trade?route=" + swapRoute}>Trade</a>}
-        <span className="visually-hidden" role="status">{copied}</span>
       </div>
     </header>
     {!anchor ? <p className="alpha-empty" role="status">{market.reason === "pending_collection"
