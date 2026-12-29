@@ -38,7 +38,7 @@ async function replayPool(launch, receipt, entry, exit, rpc) {
   const record = {
     id: launch.id, symbol: launch.identity?.symbol ?? null, poolId: launch.pool.id,
     launchedAt: launch.launchedAt, receivedAt: launch.receivedAt, launchUrl: launch.sourceUrl,
-    entry: null, exit: null, profitableBeforeTransactionCosts: null, returnPercentBeforeTransactionCosts: null,
+    entry: null, entrySellCheck: null, exit: null, profitableBeforeTransactionCosts: null, returnPercentBeforeTransactionCosts: null,
   };
   const key = receipt?.status === "0x1" && receipt.blockHash === launch.blockHash
     ? ponsNativePoolKey(launch, receipt.logs) : null;
@@ -56,6 +56,8 @@ async function replayPool(launch, receipt, entry, exit, rpc) {
 
   record.entry = await quote(true, paperQuoteInputWei, entry);
   if (!record.entry.amountOut) return { ...record, status: "entry_unmeasured" };
+  record.entrySellCheck = await quote(false, record.entry.amountOut, entry);
+  if (!record.entrySellCheck.amountOut) return { ...record, status: "entry_blocked" };
   record.exit = await quote(false, record.entry.amountOut, exit);
   if (!record.exit.amountOut) return { ...record, status: "exit_unmeasured" };
 
@@ -69,7 +71,7 @@ export async function replayPaperPair({ publication, signalLaunch, sample, catal
   const { cursor, receivedAt: publishedAt, evidence: { candidate } } = publication;
   const startAt = publishedAt + paperQuoteDelayMs;
   const comparison = {
-    method: "pons_launch_recency_v1", basis: "historical_same_pool_quote_before_transaction_costs",
+    method: "pons_launch_recency_v2", basis: "historical_same_pool_quote_before_transaction_costs",
     cursor, publishedAt, evidenceThroughAt: candidate.window.throughAt, startAt, inputWei: paperQuoteInputWei,
     quoteUnit: "ETH", horizonMinutes: primaryPaperHorizon,
     signal: { id: candidate.id, poolId: candidate.poolId, symbol: candidate.identity?.symbol ?? null }, control: null, pairedDeltaPercentagePoints: null,

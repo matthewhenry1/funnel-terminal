@@ -681,6 +681,7 @@ test("historical paper replay excludes future launches and compares the exact fi
     "error NotEnoughLiquidity(bytes32 poolId)",
   ]);
   let illiquid = false;
+  let blockedEntry = false;
   let reorg = false;
   const quoteCalls = [];
   const rpc = async requests => {
@@ -691,10 +692,12 @@ test("historical paper replay excludes future launches and compares the exact fi
     assert.equal(request.params[0].to, ponsQuoter);
     const { args: [quote] } = decodeFunctionData({ abi, data: request.params[0].data });
     const isControl = quote.poolKey.currency1.toLowerCase() === controlContract;
-    const blockHash = quote.zeroForOne ? entry.blockHash : exit.blockHash;
+    const atEntry = request.params[1].blockHash === entry.blockHash;
+    if (quote.zeroForOne) assert.equal(atEntry, true);
+    const blockHash = atEntry ? entry.blockHash : exit.blockHash;
     assert.deepEqual(request.params[1], { blockHash, requireCanonical: true });
-    quoteCalls.push(quote.exactAmount);
-    if (!quote.zeroForOne && illiquid && isControl) {
+    quoteCalls.push([quote.exactAmount, atEntry]);
+    if (!quote.zeroForOne && isControl && (atEntry ? blockedEntry : illiquid)) {
       return [{ revertData: encodeErrorResult({ abi, errorName: "NotEnoughLiquidity", args: [controlPool] }) }];
     }
     const amount = quote.zeroForOne ? isControl ? 2000n : 1000n :
@@ -710,7 +713,16 @@ test("historical paper replay excludes future launches and compares the exact fi
   assert.equal(measured.signal.profitableBeforeTransactionCosts, true);
   assert.equal(measured.control.profitableBeforeTransactionCosts, false);
   assert.equal(measured.pairedDeltaPercentagePoints, 7);
-  assert.deepEqual(quoteCalls, [BigInt(paperQuoteInputWei), 1000n, BigInt(paperQuoteInputWei), 2000n]);
+  assert.deepEqual(quoteCalls, [[BigInt(paperQuoteInputWei), true], [1000n, true], [1000n, false],
+    [BigInt(paperQuoteInputWei), true], [2000n, true], [2000n, false]]);
+  assert.equal(measured.method, "pons_launch_recency_v2");
+  blockedEntry = true;
+  const blocked = await compare();
+  assert.equal(blocked.control.status, "entry_blocked");
+  assert.equal(blocked.control.entrySellCheck.status, "insufficient_pool_liquidity");
+  assert.equal(blocked.control.exit, null);
+  assert.equal(blocked.pairedDeltaPercentagePoints, null);
+  blockedEntry = false;
   illiquid = true;
   const insufficient = await compare();
   assert.equal(insufficient.control.exit.status, "insufficient_pool_liquidity");
