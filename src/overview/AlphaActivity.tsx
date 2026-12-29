@@ -2,6 +2,8 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import type { z } from "zod";
 import type { alphaCandidatesOutput, alphaTape, alphaToken } from "../mcp/contracts.js";
+import { ActivityPanel } from "./ActivityPanel.js";
+import { ChartPanel } from "./MarketCard.js";
 import { HistoryPlot } from "./HistoryPlot.js";
 
 type Token = z.infer<typeof alphaToken>;
@@ -11,8 +13,8 @@ type Swap = Candidate["swaps"][number] | Tape["swaps"][number];
 type PoolMarket = NonNullable<Token["market"]>;
 type Flow = Pick<NonNullable<Token["flow"]>, "buyWei" | "sellWei" | "netWei" | "unrankedReason">;
 type Identity = Pick<NonNullable<Token["metadata"]>, "name" | "symbol"> | null | undefined;
-export const stamp = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
-const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", second: "2-digit" });
+export const stamp = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "UTC", timeZoneName: "short" });
+const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", second: "2-digit", timeZone: "UTC", timeZoneName: "short" });
 const precision = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 4 });
 const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 2 });
 const scientific = new Intl.NumberFormat(undefined, { notation: "scientific", maximumSignificantDigits: 4 });
@@ -66,21 +68,25 @@ function priceUnits(market?: PoolMarket | null) {
 }
 
 function AlphaPrice({ market }: { market: PoolMarket }) {
-  const observed = market.series.filter(point => point.kind === "swap_mark");
+  const observed = market.series.filter(point => point.kind === "swap_mark").toSorted((a, b) => a.at - b.at);
   const { scale, unit } = priceUnits(market);
   const uniqueTimes = new Map(observed.map(point => [point.at, { at: point.at, value: point.value * scale }]));
-  const points = [...uniqueTimes.values()];
+  const points = [...uniqueTimes.values()].toSorted((a, b) => a.at - b.at);
   const first = observed[0];
   const last = observed.at(-1);
   const range = first && last ? `${stamp.format(first.at)}–${stamp.format(last.at)}` : undefined;
   const span = first && last ? Math.round((last.at - first.at) / 1000) : 0;
+  const status = observed.length + (observed.length === 1 ? " observation" : " observations") +
+    (span > 0 ? " · " + (span < 60 ? span + "s" : age(first.at, last!.at)) : "") + " · UTC";
   return <section className="alpha-price alpha-retained-price" aria-label="Observed price">
-    <header className="alpha-section-head"><h3>Swap marks</h3>
-      <span title={range}>{observed.length} {observed.length === 1 ? "observation" : "observations"}
-        {observed.length > 1 ? span === 0 ? " · One timestamp" : ` · ${span < 60 ? `${span}s` : age(first.at, last!.at)}` : ""}</span>
-    </header>
-    {points.length >= 8 ? <div className="chart"><HistoryPlot points={points} daily={false} preview={false}
-      formatPrice={value => precision.format(value)} formatTime={value => stamp.format(value)} unit={unit}/></div> : last ?
+    <h3>Swap marks</h3>
+    <ChartPanel status={status} showStyle={false} compact={points.length < 2} sourceDetails={<>
+      <div><dt>Basis</dt><dd>Retained finalized pool swaps · {unit.trim()} per token</dd></div>
+      {range && <div><dt>Observed period</dt><dd>{range}</dd></div>}
+      {last && <div><dt>Latest plotted swap</dt><dd><a href={last.sourceUrl} target="_blank" rel="noreferrer">{stamp.format(last.at)} ↗</a></dd></div>}
+    </>}>
+    {points.length >= 2 ? <HistoryPlot points={points} daily={false} preview={false}
+      formatPrice={precision.format} formatTime={stamp.format} unit={unit}/> : last ?
       <ul className="alpha-mark-list" aria-label="Recent observed swap prices">{observed.slice(-4).map(point => <li key={point.evidenceId}>
         <a href={point.sourceUrl} target="_blank" rel="noreferrer" title={stamp.format(point.at)}>
           <strong>{precision.format(point.value * scale) + unit}</strong>
@@ -90,6 +96,7 @@ function AlphaPrice({ market }: { market: PoolMarket }) {
       {market.reason === "token_decimals_unavailable" ? "Waiting for onchain token precision."
         : market.reason === "pool_price_not_covered" ? "This pool or quote asset has no connected price series."
         : "No swap marks retained for this pool."}</p>}
+    </ChartPanel>
   </section>;
 }
 
@@ -155,14 +162,18 @@ function NearHeadTape({ tape, error, market, decimals, symbol, paused, toggle }:
   const net = totals ? BigInt(totals.netWei) : 0n;
   const pending = !tape && !error || tape?.reason === "waiting_for_head";
   const support = tape?.reason === "pool_not_covered";
-  return <section className="alpha-sheet-section alpha-swap-section alpha-head-tape" aria-label="Recent swaps">
-    <header className="alpha-section-head"><h3>Recent swaps</h3>
-      <div className="alpha-tape-actions"><span>{paused ? "Paused" : stale && coverage ? "Updates delayed" : coverage ? "Updating · Waiting for finality" : "Latest block feed"}</span>
-        <button type="button" aria-label={paused ? "Resume recent swaps" : "Pause recent swaps"} onClick={toggle}>{paused ? "Resume" : "Pause"}</button></div></header>
+  return <div className="alpha-activity"><ActivityPanel title="Recent swaps"
+    status={paused ? "Paused" : stale && coverage ? "Updates delayed" : coverage ? "Provisional" : undefined}
+    controls={<button className="glass-control" type="button" aria-label={paused ? "Resume recent swaps" : "Pause recent swaps"}
+      onClick={toggle}>{paused ? "Resume" : "Pause"}</button>}>
     {coverage ? <>
       <p className="alpha-tape-meta alpha-muted">{clock.format(coverage.fromAt)}–{clock.format(coverage.throughAt)}
         {coverage.reduced ? " · Reduced scan" : ""} · Last checked <time dateTime={new Date(coverage.observedAt).toISOString()}
           title={stamp.format(coverage.observedAt)}>{clock.format(coverage.observedAt)}</time></p>
+      {totals && totals.buys + totals.sells > 0 && <div className="alpha-side-split" aria-hidden="true">
+        {totals.buys > 0 && <span className="up" style={{ flexGrow: totals.buys }}/>}
+        {totals.sells > 0 && <span className="down" style={{ flexGrow: totals.sells }}/>}
+      </div>}
       {totals && (totals.buys + totals.sells > 0 ? <p className="alpha-tape-meta">
         <strong className={net > 0n ? "up" : net < 0n ? "down" : undefined}>{eth(totals.netWei, true)} net</strong>
         <span className="alpha-muted"> · {formatSwapCount(totals.buys, "buy")} · {formatSwapCount(totals.sells, "sell")}
@@ -180,7 +191,7 @@ function NearHeadTape({ tape, error, market, decimals, symbol, paused, toggle }:
     </> : <p className="alpha-tape-meta alpha-muted" role="status">{pending ? "Checking recent blocks…" :
       support ? "Recent coverage is unavailable for this pool." : tape?.reason === "chain_reorganization" ? "Chain reorganized. Waiting for a new sample." :
       "Recent coverage is temporarily unavailable."}</p>}
-  </section>;
+  </ActivityPanel></div>;
 }
 
 export function AlphaResearchDetail({ token, candidate, pending, error, back, signal, evidence, tape, tapeError, tapePaused, toggleTape }: {
@@ -232,9 +243,9 @@ export function AlphaResearchDetail({ token, candidate, pending, error, back, si
       <div><dt>{candidate ? "Signal gross flow" : "Gross pool flow"}</dt><dd>{gross ? eth(gross) : "—"}</dd></div>
       <div><dt>Estimated FDV</dt><dd>{fdv ? compact.format(fdv.value) + " ETH" : "—"}</dd></div>
     </dl>}
+    {market && <AlphaPrice market={market}/>}
     {poolId && <NearHeadTape tape={tape} error={tapeError} market={market} decimals={token?.metadata?.decimals}
       symbol={identity?.symbol} paused={tapePaused} toggle={toggleTape}/>}
-    {market && <AlphaPrice market={market}/>}
     {(candidate || launch) && <section className="alpha-sheet-section alpha-swap-section" aria-label="Finalized swaps">
       <header className="alpha-section-head"><h3>Finalized swaps</h3><span>Pool-side amounts{token?.swaps.length ? "" : candidate?.swaps.length ? " · Signal sample" : ""}</span></header>
       {swaps.length ? <>

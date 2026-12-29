@@ -1,13 +1,18 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 
-type Panel = "watchlist" | "wire";
+type Panel = {
+  key: string;
+  id: string;
+  name: string;
+  side: "left" | "right";
+};
 const logoRailWidth = 66;
 const namedWatchlistMin = 128;
 const railExpandThreshold = 12;
 
-export function usePanel(panel: Panel) {
+export function usePanel({ key: panel, id, name, side }: Panel) {
   const key = "terminal-width-" + panel;
-  const left = panel === "watchlist";
+  const left = side === "left";
   const min = left ? logoRailWidth : 260;
   const [width, setWidth] = useState(() => {
     if (left && localStorage.getItem(key + "-compact") === "true") return min;
@@ -16,8 +21,6 @@ export function usePanel(panel: Panel) {
     return left && +saved < namedWatchlistMin ? logoRailWidth : +saved;
   });
   const [closed, setClosed] = useState(() => localStorage.getItem(key + "-closed") === "true");
-  const id = left ? "watchlist" : "wire-panel";
-  const name = left ? "Watchlist" : "Wire";
   const direction = left ? 1 : -1;
   const drag = useRef<{ x: number; width: number; moved: boolean } | null>(null);
   const collapseThreshold = left ? 26 : 200;
@@ -86,5 +89,5 @@ export function usePanel(panel: Panel) {
     </svg>
   </button>;
   const style = { ["--" + panel + "-width"]: width === undefined ? undefined : width + "px" } as CSSProperties;
-  return { closed, style, handle };
+  return { closed, compact: left && width === logoRailWidth, style, handle };
 }

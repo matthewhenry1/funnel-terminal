@@ -1,4 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AssetMark } from "./AssetMark.js";
+import { ChoiceDialog } from "./ChoiceDialog.js";
 import { useBrowserWallet, walletDeclined } from "./WalletPicker.js";
 import { sameWalletAccount } from "./trade-wallets.js";
 import type { WalletNetwork, WalletTransaction } from "./trade-wallets.js";
@@ -42,11 +44,11 @@ function parseAmount(value: string, decimals: number) {
   return units > 0n ? units.toString() : null;
 }
 
-function formatAmount(value: string, asset: Asset) {
+function formatAmount(value: string, asset: Asset, withSymbol = true) {
   const digits = value.padStart(asset.decimals + 1, "0");
   const whole = asset.decimals ? digits.slice(0, -asset.decimals) : digits;
   const fraction = asset.decimals ? digits.slice(-asset.decimals).replace(/0+$/, "") : "";
-  return whole + (fraction ? "." + fraction : "") + " " + asset.symbol;
+  return whole + (fraction ? "." + fraction : "") + (withSymbol ? " " + asset.symbol : "");
 }
 
 async function getTrade<Result>(operation?: string, args = {}, signal?: AbortSignal): Promise<Result> {
@@ -133,7 +135,7 @@ export function TradeWallet() {
   const maximum = route?.maxAmountIn && /^\d+$/.test(route.maxAmountIn) ? route.maxAmountIn : null;
   const exceedsMaximum = amountIn != null && maximum != null && BigInt(amountIn) > BigInt(maximum);
   const accountIsReady = Boolean(account && (evmChain === undefined ? currentConnection?.networkReady : currentConnection?.activeChainId === evmChain));
-  const expired = quote != null && now >= quote.expiresAt;
+  const expired = quote != null && now >= Math.min(quote.expiresAt, prepared?.expiresAt ?? Infinity);
   const submission = submissions.find(item => item.route.id === route?.id && network && sameWalletAccount(network, account, item.account)) ?? null;
   const { receipt, retrying } = useReceipt(submission);
   const awaitingReceipt = submission != null && (!receipt || receipt.state === "pending");
@@ -256,55 +258,69 @@ export function TradeWallet() {
   const recordedAmount = receipt?.amountOut && submission && /^\d+$/.test(receipt.amountOut)
     ? formatAmount(receipt.amountOut, submission.route.output) : null;
   const freshPrepared = prepared != null && now < prepared.expiresAt;
-  const routeGroups = [
-    { label: "Mainnet", routes: config?.routes.filter(item => !item.testnet) ?? [] },
-    { label: "Testnet", routes: config?.routes.filter(item => item.testnet) ?? [] },
-  ];
-
   return <div className="trade-onchain">
-    <section className="trade-ticket trade-surface" aria-labelledby="trade-swap-title">
-      <header className="section-head trade-section-head">
-        <h2 id="trade-swap-title">Swap</h2>
-        {route && <select className="trade-glass-control" aria-label="Swap route" value={route.id} disabled={Boolean(busy)} onChange={event => selectRoute(event.currentTarget.value)}>
-          {routeGroups.filter(group => group.routes.length > 0).map(group => <optgroup key={group.label} label={group.label}>
-            {group.routes.map(item => <option key={item.id} value={item.id}>{item.input.symbol} → {item.output.symbol} · {chainLabel(item.chain)}</option>)}
-          </optgroup>)}
-        </select>}
-      </header>
+    <section className="trade-ticket trade-surface" aria-label="Swap">
+      {route && <header className="section-head trade-section-head">
+        <div className="trade-wallet-context">
+          <strong className={route.testnet ? "trade-testnet-label" : undefined}>{chainLabel(route.chain)}</strong>
+          <span>{route.venue}</span>
+        </div>
+        <div className="trade-slippage">
+          <label htmlFor="trade-swap-slippage">Slippage</label>
+          <select className="glass-control" id="trade-swap-slippage" value={slippage} disabled={Boolean(busy)} onChange={event => { setSlippage(Number(event.currentTarget.value)); invalidate(); }}>
+            <option value={25}>0.25%</option>
+            <option value={50}>0.5%</option>
+            <option value={100}>1%</option>
+          </select>
+        </div>
+      </header>}
       {configError ? <p className="trade-empty" role="status">Trade routes unavailable. <button className="trade-glass-control" type="button" onClick={() => {
         setConfigError(false); setLoadAttempt(attempt => attempt + 1);
       }}>Retry</button></p> : !route && <p className="trade-empty" role="status">{config ? "No swap routes are configured." : "Loading trade routes…"}</p>}
-      {route && <form onSubmit={event => { event.preventDefault(); void requestQuote(); }}>
-        <label htmlFor="trade-swap-amount">Pay</label>
+      {route && <form onSubmit={event => { event.preventDefault(); if (!quote || expired) void requestQuote(); }}>
+        <label htmlFor="trade-swap-amount">Sell</label>
         <div className="trade-input"><input id="trade-swap-amount" inputMode="decimal" autoComplete="off" value={amount} placeholder="0"
           aria-describedby={maximum ? "trade-onchain-cap" : undefined} aria-invalid={exceedsMaximum}
-          disabled={Boolean(busy)} onChange={event => { setAmount(event.currentTarget.value); invalidate(); }}/><span>{route.testnet ? `Test ${route.input.symbol}` : route.input.symbol}</span></div>
+          disabled={Boolean(busy)} onChange={event => { setAmount(event.currentTarget.value); invalidate(); }}/>
+          <ChoiceDialog title="Select a swap pair" disabled={Boolean(busy)}
+            triggerLabel={<span className="trade-asset"><AssetMark id={route.input.symbol}/>{route.testnet ? "Test " : ""}{route.input.symbol} <span aria-hidden="true">▾</span></span>}>
+            {close => <div className="choice-list">{config?.routes.map(item => <button key={item.id} type="button"
+              aria-pressed={item.id === route.id} onClick={() => { if (item.id !== route.id) selectRoute(item.id); close(); }}>
+              <AssetMark id={item.input.symbol}/><span><strong>{item.input.symbol} → {item.output.symbol}</strong>
+                <small>{chainLabel(item.chain)}{item.venue ? " · " + item.venue : ""}</small></span></button>)}</div>}
+          </ChoiceDialog>
+        </div>
         {maximum && <p id="trade-onchain-cap" className={`trade-input-meta ${exceedsMaximum ? "down" : "muted"}`}>
           {exceedsMaximum ? "Amount exceeds route maximum of " : "Route maximum "}{formatAmount(maximum, route.input)}</p>}
-        <div className="trade-slippage">
-          <label htmlFor="trade-swap-slippage">Slippage tolerance</label>
-          <select className="trade-glass-control" id="trade-swap-slippage" value={slippage} disabled={Boolean(busy)} onChange={event => { setSlippage(Number(event.currentTarget.value)); invalidate(); }}>
-            <option value={25}>0.25%</option><option value={50}>0.5%</option><option value={100}>1%</option>
-          </select>
+        <div className="trade-direction" aria-hidden="true">↓</div>
+        <div className="trade-buy">
+          <label htmlFor="trade-buy-amount">Buy</label>
+          <div className="trade-input"><output id="trade-buy-amount" htmlFor="trade-swap-amount">
+            {quote && !expired ? formatAmount(quote.expectedOut, route.output, false) : "—"}
+          </output><span className="trade-asset"><AssetMark id={route.output.symbol}/>{route.testnet ? "Test " : ""}{route.output.symbol}</span></div>
         </div>
-        <button className="trade-action trade-glass-control" type="submit" disabled={!amountIn || exceedsMaximum || !network || Boolean(busy) || awaitingReceipt}>
-          {busy === "quote" ? "Getting quote…" : "Get quote"}</button>
+        {(!quote || expired) && <button className="trade-action glass-control" type="submit" disabled={!amountIn || exceedsMaximum || !network || Boolean(busy) || awaitingReceipt}>
+          {busy === "quote" ? "Getting quote…" : expired ? "Refresh quote" : "Get quote"}</button>}
       </form>}
       {notice && <p role="status" className="trade-notice">{notice}</p>}
       {route && quote && <div className="trade-preview">
         <h3>{expired ? "Expired quote" : "Quote"}</h3>
         <dl className="trade-facts">
-          <div><dt>Expected output</dt><dd>{formatAmount(quote.expectedOut, route.output)}</dd></div>
+          <div><dt>Slippage tolerance</dt><dd>{quote.slippageBps / 100}%</dd></div>
           <div><dt>Minimum received</dt><dd>{formatAmount(quote.minimumOut, route.output)}</dd></div>
           <div><dt>Quote source</dt><dd><a href={quote.quoteSource.sourceUrl} target="_blank" rel="noreferrer">{quote.quoteSource.provider} ↗</a></dd></div>
           <div><dt>Expires</dt><dd><time dateTime={new Date(quote.expiresAt).toISOString()}>{time.format(quote.expiresAt)}</time></dd></div>
         </dl>
-        {!prepared && <button className="trade-action" type="button" onClick={() => void prepare()}
-          disabled={expired || !accountIsReady || Boolean(busy) || awaitingReceipt}>
-          {busy === "prepare" ? "Preparing and simulating…" : "Review swap"}</button>}
-        {!accountIsReady && !expired && <p className="trade-estimate-note muted">A wallet on {chainLabel(route.chain)} is required to review this swap.</p>}
+        {!prepared && !expired && network && (accountIsReady ?
+          <button className="trade-action glass-control" type="button" onClick={() => void prepare()}
+            disabled={Boolean(busy) || awaitingReceipt}>{busy === "prepare" ? "Preparing and simulating…" : "Review swap"}</button> :
+          account && currentConnection?.wallet.switchNetwork ?
+            <button className="trade-action glass-control" type="button" disabled={Boolean(busy)}
+              onClick={() => void switchNetwork()}>{busy === "network" ? "Switching network…" : "Switch network"}</button> :
+            <button className="trade-action glass-control" type="button" disabled={Boolean(busy)}
+              onClick={event => openWallet(network.chain, event.currentTarget, evmChain)}>Connect wallet</button>)}
       </div>}
-      {route && prepared && transaction && <div className="trade-preview">
+      {route && prepared && transaction && !expired && <div className="trade-preview">
         <h3>Review transaction</h3>
         <dl className="trade-facts">
           <div><dt>Simulation</dt><dd>{prepared.simulation?.state === "passed" ? "Passed" : "Unavailable or failed"}</dd></div>
@@ -317,29 +333,8 @@ export function TradeWallet() {
           disabled={!freshPrepared || prepared.simulation?.state !== "passed" || !accountIsReady || Boolean(busy) || awaitingReceipt}>Send to wallet</button>
       </div>}
     </section>
-    {route && <aside className="trade-swap-sidebar" aria-label="Wallet and receipt">
-    <section className="trade-surface" aria-labelledby="trade-wallet-title">
-      <header className="section-head trade-section-head"><h2 id="trade-wallet-title">Wallet</h2>
-        <span className={route.testnet ? "trade-testnet-label" : "muted"}>{chainLabel(route.chain)}</span></header>
-      <div className="trade-wallet-panel">
-        <div className="trade-wallet-context"><span>{route.venue}</span>
-          {route.testnet && <a href="https://ethereum.org/developers/docs/networks/#sepolia" target="_blank" rel="noreferrer">Get test ETH ↗</a>}</div>
-        {currentConnection?.account ? <>
-          <span className="trade-connection-account"><strong>{currentConnection.wallet.name}</strong>
-            <code>{currentConnection.account}</code>
-          </span>
-          {!accountIsReady && <div className="trade-connection">
-            {currentConnection.wallet.switchNetwork ? <button className="trade-glass-control" type="button" disabled={Boolean(busy)} onClick={() => void switchNetwork()}>Switch to {chainLabel(route.chain)}</button> :
-              network && <button className="trade-glass-control" type="button" disabled={Boolean(busy)} onClick={event => openWallet(network.chain, event.currentTarget, evmChain)}>
-                Connect to {chainLabel(route.chain)}</button>}
-          </div>}
-        </> : network && <div className="trade-connection">
-          <button className="trade-glass-control" type="button" disabled={Boolean(busy)} onClick={event => openWallet(network.chain, event.currentTarget, evmChain)}>
-            Connect wallet
-          </button>
-        </div>}
-      </div>
-    </section>
+    {route?.testnet && <a className="trade-test-faucet" href="https://ethereum.org/developers/docs/networks/#sepolia" target="_blank" rel="noreferrer">Get test ETH ↗</a>}
+    {(submission || busy === "wallet") &&
     <section className="trade-surface" aria-labelledby="trade-receipt-title">
       <header className="section-head trade-section-head"><h2 id="trade-receipt-title">Receipt</h2></header>
       <div className="trade-wallet-panel" role="status">
@@ -350,9 +345,8 @@ export function TradeWallet() {
           {receipt?.reason && <p className="muted">{receipt.reason.replaceAll("_", " ")}</p>}
           {receipt?.sourceUrl && /^https:\/\//.test(receipt.sourceUrl) &&
             <a href={receipt.sourceUrl} target="_blank" rel="noreferrer">View transaction ↗</a>}
-        </> : <p className="muted">No submitted swap.</p>}
+        </> : null}
       </div>
-    </section>
-    </aside>}
+    </section>}
   </div>;
 }

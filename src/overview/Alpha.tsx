@@ -5,6 +5,7 @@ import type { z } from "zod";
 import type { alphaCandidatesOutput, alphaTape, alphaToken, curatedMarketDirectorySchema } from "../mcp/contracts.js";
 import { AlphaResearchDetail, SwapReceipts, TokenGlyph, age, formatSwapCount, short, stamp } from "./AlphaActivity.js";
 import { CuratedMarketDetail } from "./CuratedMarketDetail.js";
+import { usePanel } from "./PanelHandle.js";
 import { ChartSource } from "./MarketCard.js";
 import "./alpha-activity.css";
 
@@ -14,7 +15,7 @@ type Token = z.infer<typeof alphaToken>;
 type Tape = z.infer<typeof alphaTape>;
 const counts = new Intl.NumberFormat();
 const precision = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 4 });
-const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", timeZoneName: "short" });
+const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", timeZone: "UTC", timeZoneName: "short" });
 const signals: Record<Candidate["signal"], string> = {
   accelerating_buy_flow: "Volume acceleration",
   new_buy_flow: "Net buying after a quiet window",
@@ -126,10 +127,18 @@ function CandidateBoard({ board, error, tokenId, inspect }: {
 }) {
   const now = Date.now();
   const status = board ? statusCopy[board.status] : statusCopy.unavailable;
+  const [sort, setSort] = useState("signal");
   const rows = board?.candidates ?? [];
+  const sorted = sort === "signal" ? rows : rows.toSorted((a, b) => {
+    if (sort === "recent") return b.window.throughAt - a.window.throughAt;
+    const value = (row: Candidate) => sort === "gross" ? BigInt(row.buyWei) + BigInt(row.sellWei) : BigInt(row.netWei);
+    const left = value(a);
+    const right = value(b);
+    return left === right ? 0 : left > right ? -1 : 1;
+  });
   const waiting = !board && !error;
   const countLabel = board?.status === "observed" ? `${counts.format(board.poolsReviewed)} ${board.poolsReviewed === 1 ? "pool" : "pools"} reviewed` : null;
-  return <div className="alpha-scan">
+  return <div className="alpha-scan" id="alpha-scan">
     <h1 id="alpha-board-title" className="visually-hidden" tabIndex={-1}>Alpha</h1>
     <section className="panel alpha-board" aria-label="Alpha signals">
       <header className="section-head alpha-board-head">
@@ -142,17 +151,25 @@ function CandidateBoard({ board, error, tokenId, inspect }: {
             Through {clock.format(board.currentWindow.throughAt)}
           </time>}
         </div>
-        <Criteria criteria={board?.criteria}/>
+        <div className="alpha-board-controls">
+          {rows.length > 0 && <select className="glass-control" aria-label="Sort signals" value={sort} onChange={event => setSort(event.currentTarget.value)}>
+            <option value="signal">Signal rank</option>
+            <option value="net">Net ETH flow</option>
+            <option value="gross">Gross ETH flow</option>
+            <option value="recent">Window end</option>
+          </select>}
+          <Criteria criteria={board?.criteria}/>
+        </div>
       </header>
       {rows.length > 0 ? <table className="alpha-signal-table">
         <thead><tr><th scope="col">Token</th><th scope="col">Why now</th><th scope="col">Net ETH flow</th><th scope="col">Window end</th></tr></thead>
-        <tbody>{rows.map(candidate => {
+        <tbody>{sorted.map(candidate => {
           const { identity, id, contract, window } = candidate;
           const name = identity.name || identity.symbol || short(contract);
           const ticker = identity.symbol && identity.symbol.toLowerCase() !== name.toLowerCase() ? identity.symbol : null;
           return <tr key={id} data-selected={id === tokenId || undefined}>
             <th scope="row"><a id={`alpha-row-${id}`} className="alpha-token-link" href={id === tokenId ? "/alpha" : `/alpha/${id}`}
-              aria-current={id === tokenId || undefined} onClick={event => inspect(event, candidate)}>
+              aria-label={name} aria-current={id === tokenId || undefined} onClick={event => inspect(event, candidate)}>
               <TokenGlyph identity={identity} contract={contract} imageUrl={identity.imageUrl}/>
               <span className="alpha-token-text"><strong title={name}>{name}</strong><small title={contract}>
                 {[ticker, short(contract)].filter(Boolean).join(" · ")}</small></span>
@@ -161,7 +178,7 @@ function CandidateBoard({ board, error, tokenId, inspect }: {
               <span className="alpha-mobile-observation"><span className="up">{eth(candidate.netWei, true)}</span> · {age(window.throughAt, now)} ago</span>
             </td>
             <td className="alpha-net"><strong className="up">{eth(candidate.netWei, true)}</strong>
-              <small>{swapCounts(candidate)}{candidate.excluded > 0 ? ` · ${counts.format(candidate.excluded)} excluded` : ""}</small></td>
+              <small>{eth(candidate.grossWei)} gross · {swapCounts(candidate)}{candidate.excluded > 0 ? ` · ${counts.format(candidate.excluded)} excluded` : ""}</small></td>
             <td className="alpha-window"><time dateTime={new Date(window.throughAt).toISOString()} title={windowInterval(window)}>
               {age(window.throughAt, now)} ago</time><small>{windowDuration(window)} verified</small></td>
           </tr>;
@@ -188,6 +205,7 @@ export function Alpha(props: AlphaProps) {
 }
 
 function AlphaWorkspace({ active, tokenId, onSelectToken }: AlphaProps) {
+  const list = usePanel({ key: "alpha", id: "alpha-scan", name: "Signals", side: "left" });
   const [poolId, setPoolId] = useState(() => new URLSearchParams(location.search).get("pool"));
   const [pinned, setPinned] = useState<Candidate | null>(null);
   const [pausedTape, setPausedTape] = useState<{ id: string; data: Tape | null; error: boolean } | null>(null);
@@ -231,11 +249,13 @@ function AlphaWorkspace({ active, tokenId, onSelectToken }: AlphaProps) {
       setPoolId(null);
       history.replaceState(history.state, "", "/alpha");
     } else onSelectToken?.(null);
-    focusAfterUpdate(`alpha-row-${tokenId}`);
+    focusAfterUpdate(document.getElementById(`alpha-row-${tokenId}`) ? `alpha-row-${tokenId}` : "alpha-board-title");
   }
 
   return <main className="workspace alpha-workspace alpha-research" aria-label="Alpha">
-    <div className="alpha-workbench" data-inspecting={Boolean(tokenId || poolId)}>
+    <div className="alpha-workbench" data-inspecting={Boolean(tokenId || poolId)}
+      data-list-closed={list.closed} data-list-compact={list.compact} style={list.style}>
+      {(tokenId || poolId) && list.handle}
       <CandidateBoard board={board.data} error={board.error} tokenId={tokenId} inspect={inspect}/>
       {(tokenId || poolId) && <aside className="alpha-detail-view" aria-label="Token evidence">
         {poolId ? <>
@@ -245,8 +265,7 @@ function AlphaWorkspace({ active, tokenId, onSelectToken }: AlphaProps) {
         </> : <AlphaResearchDetail key={tokenId} token={detail.data} candidate={candidate ?? undefined}
             tape={displayedTape.data} tapeError={displayedTape.error} tapePaused={Boolean(paused)}
             toggleTape={() => setPausedTape(!paused && tokenId ? { id: tokenId, ...tape } : null)}
-            back={<a className="alpha-back" data-mobile-only={Boolean(board.data?.candidates.some(row => row.id === tokenId))}
-              href="/alpha" onClick={closeDetail} aria-label="Back to signals" title="Back to signals">←</a>}
+            back={<a className="alpha-back" href="/alpha" onClick={closeDetail} aria-label="Back to signals" title="Back to signals">←</a>}
             error={detail.error} pending={!detail.data} signal={candidate ? <SignalSummary candidate={candidate}
               current={Boolean(boardCandidate && !board.error && Date.now() - candidate.window.throughAt <= (board.data?.lookbackMs ?? 0))}/> : undefined}
             evidence={candidate ? <SignalEvidence candidate={candidate} token={detail.data}/> : undefined}/>}

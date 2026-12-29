@@ -1471,3 +1471,51 @@ tbody small { display: block; font-weight: 400; }
 @media (min-width: 621px) and (max-width: 1100px) {
   .bar-inner { grid-template-columns: max-content minmax(85px, 1fr) max-content; }
 }
+
+.glass-control {
+  min-height: 34px;
+  border: 0;
+  background: var(--glass-sheen), var(--glass);
+  box-shadow: var(--lens);
+}
+.glass-control:hover:not(:disabled) { background: var(--glass-sheen), var(--soft); }
+.glass-control:active:not(:disabled) { background: var(--soft); box-shadow: none; }
+@media (prefers-reduced-transparency: reduce) {
+  .glass-control { background: var(--glass-solid); }
+}
+@media (pointer: coarse) {
+  .glass-control { min-height: 44px; }
+}
+.activity-panel { border-top: 1px solid var(--border); padding-block: 10px; margin-top: 8px; }
+.activity-panel summary { cursor: pointer; min-height: 32px; padding-block: 6px; }
+.activity-panel summary span { color: var(--muted); font-size: 11px; margin-inline-start: 8px; }
+.activity-controls { display: flex; justify-content: end; }
+.order-book { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px 16px; }
+.order-book > p { grid-column: 1 / -1; }
+.order-book table { width: 100%; border-collapse: collapse; }
+.order-book caption { text-align: start; font-weight: 600; margin-bottom: 3px; }
+.order-book :is(th, td) { text-align: end; padding: 4px; overflow-wrap: anywhere; }
+.order-book tr[data-side] { background: linear-gradient(to left, color-mix(in srgb, var(--side-ink) 11%, transparent) var(--depth), transparent var(--depth)); }
+.order-book tr[data-side="up"] { --side-ink: var(--up); }
+.order-book tr[data-side="down"] { --side-ink: var(--down); }
+@media (max-width: 540px) {
+  .order-book { grid-template-columns: minmax(0, 1fr); }
+}
+
+.choice-dialog {
+  width: min(420px, calc(100% - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 0;
+  border: 1px solid var(--glass-ring);
+  border-radius: var(--surface-radius);
+  background: var(--glass-solid);
+  color: var(--ink);
+  box-shadow: var(--glass-shadow);
+}
+.choice-dialog::backdrop { background: #0007; }
+.choice-list { display: grid; gap: 4px; padding: 8px var(--gutter) 12px; }
+.choice-list button { display: flex; align-items: center; gap: 10px; min-height: 44px; text-align: start; }
+.choice-list small { display: block; }
+@media (max-width: 540px) {
+  .choice-dialog { margin: auto auto max(8px, env(safe-area-inset-bottom)); width: calc(100% - 16px); }
+}

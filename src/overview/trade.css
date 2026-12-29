@@ -222,10 +222,10 @@
 
 .trade-onchain {
   display: grid;
-  grid-template-columns: minmax(0, 575px) minmax(0, 330px);
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
   gap: var(--surface-gap);
-  max-width: 920px;
+  max-width: 460px;
   margin: 0 auto;
 }
 .trade-surface {
@@ -234,7 +234,6 @@
   border-radius: var(--surface-radius);
   box-shadow: var(--surface-shadow);
 }
-.trade-swap-sidebar { display: grid; gap: var(--surface-gap); min-width: 0; }
 .trade-onchain .trade-section-head h2 { font-size: 14px; font-weight: 640; }
 .trade-onchain .trade-section-head select {
   min-width: 0;
@@ -271,6 +270,12 @@
 .trade-slippage label { margin: 0; }
 .trade-preview a { color: var(--accent); }
 
-@media (max-width: 760px) {
-  .trade-onchain { grid-template-columns: minmax(0, 1fr); }
-}
+.trade-onchain .trade-slippage { margin-top: 0; }
+.trade-onchain .trade-slippage label { margin: 0; }
+.trade-onchain .trade-input { min-height: 60px; border-radius: 12px; padding: 4px 10px; }
+.trade-onchain .trade-input output { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 26px; }
+.trade-asset { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.trade-onchain .trade-input > button { padding: 4px 9px; }
+.trade-direction { margin: 4px auto; width: fit-content; color: var(--muted); font-size: 18px; }
+.trade-onchain .trade-action { min-height: 44px; }
+.trade-test-faucet { justify-self: center; color: var(--accent); }

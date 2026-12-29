@@ -39,7 +39,22 @@ async function readBook({ coin }) {
   const ask = positive(book?.levels?.[1]?.[0]?.px);
   if (book?.coin !== coin || !Number.isSafeInteger(book.time) || book.time <= 0 ||
       book.time > Date.now() || bid === null || ask === null || bid > ask) throw new Error("Hyperliquid book unavailable");
-  return { bid, ask, observedAt: book.time };
+  function depth(rows, direction) {
+    const levels = new Map();
+    for (const row of rows) {
+      const price = positive(row?.px);
+      const size = positive(row?.sz);
+      if (price === null || size === null || levels.has(price)) return null;
+      levels.set(price, { price, size });
+    }
+    return [...levels.values()].sort((a, b) => direction * (a.price - b.price));
+  }
+  const bids = depth(book.levels[0], -1);
+  const asks = depth(book.levels[1], 1);
+  return {
+    bid, ask, observedAt: book.time,
+    ...(bids?.[0]?.price === bid && asks?.[0]?.price === ask ? { bids, asks } : {}),
+  };
 }
 
 async function readCandles({ coin }, interval, duration, start, end) {

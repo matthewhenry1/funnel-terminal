@@ -1,29 +1,46 @@
 # Terminal design
 
-Markets sets the visual standard for the app. Reuse its workspace frame, reading surfaces, section headers, controls, tabular figures, instrument identity, and chart and source components where they fit. Use headings for sections people need to find. Every label should help someone read the data or take an action.
+Markets sets the standard. Aim for Bloomberg density with the restraint of Apple Stocks, Weather, macOS Control Center and Linear. A reader should find the important number, its basis and the next action in five seconds.
 
-## Surface hierarchy
+## What earns space
 
-- **Frame and data.** Use graphite in dark mode and warm white in light mode. Put the watchlist, chart and Wire on one solid reading surface with fine seams between columns. Use tabular figures and reserve color for focus, selection and signed moves.
-- **Glass.** Apply neutral translucency, a soft shadow and an upper highlight to the sticky toolbar, search palette and mobile dock. Use a denser surface for source disclosures and solid surfaces when backdrop blur is unavailable or reduced transparency is preferred. Keep sort and publisher controls visually quiet. [Apple HIG on materials](https://developer.apple.com/design/human-interface-guidelines/materials) · [Meet Liquid Glass](https://developer.apple.com/videos/play/wwdc2025/219/)
+- Start with the working view. The active tab names the page. Keep an accessible page name and use visible headings to distinguish sections. Cut repeated titles, introductions, instructions that point elsewhere and panels waiting for something to happen.
+- Put the asset mark, symbol and name together. Add network and contract when identity could be ambiguous. Reserve the image footprint and fall back to a monogram. Keep the figure prominent, its unit adjacent and its timestamp quieter. Right-align numeric columns with tabular figures.
+- Use short verbs for actions. Replace “Use Connect in the header to view wallet balances” with **Connect wallet** in place. Show **Receipt** once a submission exists. Explain a blocked action beside the control and offer a remedy when available.
+- Give the chart, list or amount field room. Use alignment and whitespace before separators. A fine seam separates related regions. Reserve rounded outer surfaces for independent groups. Avoid a box around every metric.
 
-## Light and dark palettes
+## Shared components
 
-Semantic tokens in the [Overview stylesheet](../src/overview/style.css) set the palette. Appearance follows the system on the first visit. The header button switches to the opposite theme and remembers the user's choice.
+Build each interaction once. The same chart, list divider, picker or activity panel should behave the same wherever it appears. Share the implementation and CSS. Each view supplies its data, supported actions and layout. Keep selection and panel preferences independent across tabs.
 
-| Role | Light | Dark |
+Selecting a row in a wide discovery table brings the list to the left and opens detail beside it. Use the Markets watchlist behavior as space shrinks. Drop secondary columns first, then show names, then a narrow rail of marks. Keep the selected item visible and every mark accessible by name. Let the reader resize, hide and restore the list. On phones use list → detail → Back.
+
+## Liquid glass and appearance
+
+[Markets CSS](../src/overview/style.css) owns both palettes. Follow the system on first visit and retain the header override. Use the same semantic roles in each theme.
+
+| Layer | Shared CSS | Use |
 | --- | --- | --- |
-| Frame | `#F4F3F0` | `#0D0E0F` |
-| Reading surface | `#FFFFFF` | `#141516` |
-| Primary text | `#191A1C` | `#F4F3EF` |
-| Metadata | `#606366` | `#A4A6A8` |
-| Focus and selection | `#245BC2` | `#9BBCFF` |
-| Chart line | `#303234` | `#E4E3DE` |
-| Positive / negative | `#08754E` / `#B73338` | `#63D6A1` / `#FF8985` |
+| Frame | `--bg`, `--frame-inset`, `--surface-gap` | Align the workspace with the header |
+| Reading surface | `--panel`, `--section`, `--border`, `--gutter`, `--surface-radius`, `--surface-shadow` | Solid charts, tables and amount fields with stable contrast |
+| Controls | `--glass`, `--glass-ring`, `--glass-sheen`, `--lens` | Neutral tint, a fine upper highlight and shallow shadow on interactive elements |
+| Overlays | `--glass-strong`, `--glass-shadow`, `--glass-solid` | Search, pickers, disclosures and floating dock. Use the solid fallback without blur or with reduced transparency |
+| Data and state | `--ink`, `--muted`, `--soft`, `--selected`, `--accent`, `--up`, `--down` | Quiet metadata, distinct hover and selection, visible focus, signed moves |
 
-Check composited surfaces at 4.5:1 for small text and 3:1 for meaningful graphical marks. Keep signs alongside red and green. [WCAG text contrast](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html) · [WCAG graphical contrast](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html)
+Check the final composite over busy content. Require 4.5:1 contrast for small text and 3:1 for meaningful marks and controls. Pair direction colors with signs or side labels. [Apple materials](https://developer.apple.com/design/human-interface-guidelines/materials) · [Text contrast](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html) · [Graphical contrast](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html)
 
-## Chart and source presentation
+## Touch and keyboard
+
+- Make the whole row a target with one primary link. Give copy, explorer and menu actions independent targets. Aim for 44 × 44 CSS pixels on touch, including invisible padding. Never require hover, dragging or an icon-only guess to reach a value or action.
+- Highlight on hover, deepen the tint and flatten the shadow on press. Keep the label and layout still. Show persistent selection separately from the focus ring. Give pending actions immediate feedback, prevent duplicate requests and announce the result. Respect reduced motion.
+- Open pickers as compact dialogs on desktop and bottom sheets on phones. Focus search or the current choice, contain focus, support Escape and a visible close button, then restore focus to the trigger. Keep the current choice and primary action reachable above the keyboard and safe area.
+- Collapse secondary columns into row metadata or a disclosure before shrinking text. Preserve the primary figure and unit. Use one page scroll on phones. Keep the current selection, sort and reading position across refreshes and return navigation.
+
+## Markets and Wire
+
+Open Terminal on Markets. Order the tabs Markets, Alpha, Trade, then Portfolio. Direct links open their requested views.
+
+### Chart and source presentation
 
 - Lead with instrument name, ticker, value, unit, and the signed change alongside its comparison basis. Surface the observation time and provide provenance through **Data source**. Identify retained values as last known. The [source catalog](SOURCES.md) records differences in feed cadence and coverage. Show an explicit state when a quote or range is unavailable.
 - Give supported instruments 1D, 1W, 1M, and All ranges. For daily Treasury and WTI series, 1D selects the latest release day. Longer ranges use published observations. Plot actual timestamped values and label shorter coverage. Keep oracle rounds, daily releases, and trades distinct in both the API and the chart.
@@ -32,7 +49,7 @@ Check composited surfaces at 4.5:1 for small text and 3:1 for meaningful graphic
 - Show comparable private-company fund marks as points with a dashed guide on a compact price chart, with a dated record for a single mark. Give the issuer valuation a separate row with its own date and source.
 - Keep the Wire chronological. Lead with the headline, followed by publisher and publication time. Put excerpts in a disclosure and keep credits visible. Offer a new-headlines button when stories arrive above the current reading position.
 
-## Interaction and review
+### Interaction and layout
 
 On wider desktops, place Movers before Connect and the appearance toggle at the right edge. Movers shows the largest gain and loss among tracked non-stale percentage changes measured against each instrument’s previous oracle update. Each ticker opens its chart.
 
@@ -44,12 +61,34 @@ Use Command or Ctrl + K to search by ticker or name, arrows and Enter to select,
 
 A watchlist row pairs the asset logo with its ticker and name, or with the company name and “Private” for private entries without a ticker. Keep the basis and date in the instrument detail. Sort the displayed changes from largest to smallest with unavailable changes last. The type filter defaults to all instruments and can show equities, crypto or private marks. Reordering a filtered list preserves the slots of hidden instruments. The change basis remains available on each row and in the instrument detail. At wider desktop widths, show a seven-day line for comparable reference observations where available. The whole row selects the instrument. **Custom** offers a dedicated grip for drag, keyboard and menu-based reordering. The OpenAI Blossom asset belongs to OpenAI. [OpenAI brand assets](https://openai.com/brand/)
 
-Review a change in both themes, at 320px, 1440px, and 1920px. Test keyboard search, panel resizing and responsive watchlist placement, selectors, chart range selection, the source disclosure, reduced motion, and reduced transparency. Verify that actual data survives the layout change and that a missing series displays an honest empty state.
+## Alpha
 
-For Alpha, review the actual launch list and selected evidence together. Check that the table aligns with the header, the selected row is visible, long identifiers wrap in the evidence pane, and the narrow layout uses one scroll surface. Inspect the rendered page in Chrome before handing off a visual change.
+**Discovery.** Use the density of the DEX Screener list. Start with a compact network, observation window and coverage toolbar. Show only supported choices. Align sortable columns for token, signal, latest mark, gross volume, buys / sells, signed net flow and window end. Put units and period in the header. Keep exclusions visible and missing values last. Show comparable changes only for covered intervals. Even a single result should tell the reader how much traded and how directional it was.
 
-## Alpha, Trade and Portfolio
+**Selected pool.** At wide widths, narrow discovery to identity, signal and net flow. Give the center to the price chart and chronological swap tape, newest first. Use a compact right column for the pair summary. At intermediate widths fold the summary above the chart. On phones open the detail in place of the list, with Back returning to the same row. Keep identity, price and activity before the chart.
 
-Keep Alpha’s shortlist compact with a specific reason to investigate each token. When a token is selected, put identity, market observations and the chart in the main reading column. Keep the qualifying evidence and linked receipts within reach. Distinguish marks, estimates, activity, rank and coverage. [Alpha contract](ALPHA.md)
+- Lead with the token image, pair, network, venue, contract copy and source links. Label creator links. Show the latest mark in quote units, its time and estimated FDV when supported. Keep full precision accessible by tap or keyboard.
+- Group swap count and gross volume with paired buy and sell numbers and proportional bars. Print the period, units and signed net alongside. Derive each split from the same included events. Leave the bar empty for zero activity. Keep the qualifying window separate from later swaps.
+- Align chart and tape times in one labeled time zone. Show time, side, token and quote amounts, mark and receipt. Keep block status visible. Let readers pause new rows while inspecting older ones. Distinguish quiet, delayed and unavailable reads.
+- AMM swaps describe completed activity. Reserve bids and asks for a real order book. Require a sized quote for executable depth, circulating supply for market cap and verified attribution for trader counts. See the [Alpha contract](ALPHA.md).
 
-Give Trade one legible ticket with an explicit network, quote terms, signing state and receipt. Label test assets and simulations in the ticket. Portfolio uses the shared wallet and the same compact reading surfaces for balances, source, freshness and connection states. [Trade contract](TRADE-PLAN.md)
+## Trade
+
+Use the stacked Uniswap interaction with Markets materials. Center one ticket around 460 CSS pixels wide on desktop and use the available width on phones. Keep the network and slippage setting at the top.
+
+1. **Sell** pairs a large decimal input with an asset selector and available balance when known. **Buy** pairs a read-only quoted amount with the destination asset. Use a dash before a quote. A down arrow shows direction. Make it a button only when the reverse route exists.
+2. Open a picker from a changeable asset. Show compatible routes with asset marks, name, symbol and network. Keep fixed assets static. Show a short list directly and add search when choices exceed the sheet. Keep Sepolia visibly labeled as testnet throughout.
+3. Use one full-width primary action for the next step. Allow **Get quote** before connection. Show **Connect wallet** or **Switch network** when needed, then **Review swap** and **Send to wallet**. Keep minimum received, slippage, fees, expiry, network and recipient visible at review. Invalidate stale terms on edits or account changes.
+4. Show submission status and the linked receipt below the ticket. Distinguish pending, failed and verified settlement. Keep simulation labels on paper amounts, actions and receipts. Follow the [Trade contract](TRADE-PLAN.md).
+
+## Portfolio
+
+**Disconnected.** Pair **Connect wallet** with the supported networks and assets. Open the shared wallet picker directly. Omit sample balances and empty totals.
+
+**Connected.** Lead with wallet identity, copyable address, explorer link and **Refresh**. Use one holdings table with asset, network, balance and observation. Move shared block or slot, finality, source and check time into a common caption when identical. Keep exceptions on the affected row. On phones pair identity and network on the left with amount and freshness on the right. Reveal exact amounts and source links in place.
+
+Keep zero, unavailable and last known distinct. Retain successful rows during partial failures and offer retry. Clear prior holdings immediately on account change or disconnect. As coverage grows, keep each network and contract distinct. Show a priced subtotal only with verified prices, currency, time and coverage. Keep unpriced rows visible.
+
+## Review
+
+Use the [delivery checks](INTERFACE-PLAN.md#verification) for each change. For Markets, include keyboard search, panel resizing, responsive watchlist placement, sorting, reordering, chart ranges, missing history and source disclosures.

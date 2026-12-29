@@ -18,7 +18,7 @@ test("the same perpetual adapter serves distinct ANT and NVDA markets in the bro
           [{ markPx: "120" }, { markPx: "154.45", oraclePx: "154.50", funding: "0" }]]);
       case "l2Book":
         assert.ok(["xyz:ANT", "xyz:NVDA"].includes(request.coin));
-        return Response.json({ coin: request.coin, time: epoch - 100, levels: [[{ px: "154.41" }], [{ px: "154.42" }]] });
+        return Response.json({ coin: request.coin, time: epoch - 100, levels: [[{ px: "154.41", sz: "2.1" }, { px: "154.39", sz: "0.25" }], [{ px: "154.42", sz: "3" }]] });
       case "candleSnapshot": {
         assert.ok(["xyz:ANT", "xyz:NVDA"].includes(request.req.coin));
         assert.equal(request.req.interval, "1h");
@@ -53,6 +53,8 @@ test("the same perpetual adapter serves distinct ANT and NVDA markets in the bro
   assert.equal(snapshot.quote.mark, 154.45);
   assert.equal(snapshot.quote.fundingRate, 0);
   assert.equal(snapshot.book.ask, 154.42);
+  assert.deepEqual(snapshot.book.bids, [{ price: 154.41, size: 2.1 }, { price: 154.39, size: 0.25 }]);
+  assert.deepEqual(snapshot.book.asks, [{ price: 154.42, size: 3 }]);
   assert.equal(snapshot.candles.length, 1);
   assert.equal(snapshot.candles[0].close, 154.5);
   assert.equal(snapshot.coverage.missingBars, 167);

@@ -1,3 +1,4 @@
+import { ActivityPanel, OrderBook, type BookLevel } from "./ActivityPanel.js";
 import { usePanel } from "./PanelHandle.js";
 import type { ReactNode } from "react";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
@@ -245,7 +246,7 @@ type PerpetualContext = {
   market: string;
   settlementAsset: string;
   quote: { mark: number; oracle: number | null; fundingRate: number | null; receivedAt: number } | null;
-  book: { bid: number; ask: number; observedAt: number } | null;
+  book: { bid: number; ask: number; observedAt: number; bids?: BookLevel[]; asks?: BookLevel[] } | null;
 };
 type History = {
   id: string;
@@ -542,6 +543,13 @@ function Chart({ quote, external, perpetual, alpaca, onUnavailable, summary, sou
     source: ["Hyperliquid perpetual", perpetual, current?.retainedAt || refreshFailed ? "Last known" : null]
       .filter(Boolean).join(" · "),
   } : summary;
+  const [retainedBook, setRetainedBook] = useState<NonNullable<PerpetualContext["book"]> | null>(null);
+  useEffect(() => {
+    const next = market?.book;
+    if (next?.bids?.length && next.asks?.length) {
+      setRetainedBook(previous => !previous || next.observedAt >= previous.observedAt ? next : previous);
+    }
+  }, [market?.book]);
   const capLabel = perpetual ? "Underlying market cap" : marketCap?.basis === "reported" ? "Market cap" : "Est. market cap";
   return <>
     <MarketReading {...reading} controls={sourceSelector} source={marketCap ? <>
@@ -609,6 +617,13 @@ function Chart({ quote, external, perpetual, alpaca, onUnavailable, summary, sou
             "No observations available for " + quote.name + "."}</span>
       </div>}
     </ChartPanel>
+    {perpetual && <ActivityPanel title="Order book" status={<>Hyperliquid · {perpetual}{retainedBook &&
+      <> · {refreshFailed || !market?.book?.bids || market.book.observedAt < retainedBook.observedAt ||
+        Date.now() - retainedBook.observedAt > 90_000 ? "Last known · " : ""}{dateStamp(retainedBook.observedAt)}</>}</>}>
+      {retainedBook?.bids && retainedBook.asks ?
+        <OrderBook bids={retainedBook.bids} asks={retainedBook.asks} priceUnit="USD" sizeUnit="units"/> :
+        <p className="muted" role="status">{loading ? "Loading depth…" : "Order book unavailable"}</p>}
+    </ActivityPanel>}
   </>;
 }
 
@@ -909,8 +924,8 @@ function App() {
   const [systemDark, setSystemDark] = useState(() => matchMedia("(prefers-color-scheme: dark)").matches);
   const dark = theme === "dark" || (theme === "system" && systemDark);
   const [searchOpen, setSearchOpen] = useState(false);
-  const watch = usePanel("watchlist");
-  const wire = usePanel("wire");
+  const watch = usePanel({ key: "watchlist", id: "watchlist", name: "Watchlist", side: "left" });
+  const wire = usePanel({ key: "wire", id: "wire-panel", name: "Wire", side: "right" });
   const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl ";
   const [pricing, setPricing] = useState(privatePricing);
   const [equityHistoryEnabled, setEquityHistoryEnabled] = useState(false);
