@@ -69,7 +69,6 @@ function BalanceTable({ balances }: { balances: Balance[] }) {
 }
 
 function ConnectedPortfolio({ network, account, wallet }: { network: Network; account: string; wallet: string }) {
-  const { openWallet } = useBrowserWallet();
   const [refresh, setRefresh] = useState(0);
   const [loading, setLoading] = useState(true);
   const [reading, setReading] = useState<Reading>({ snapshot: null, failed: false });
@@ -116,7 +115,6 @@ function ConnectedPortfolio({ network, account, wallet }: { network: Network; ac
           {account.slice(0, 8)}…{account.slice(-6)} <span aria-hidden="true">↗</span>
         </a> : <span className="portfolio-address" title={account}>{account.slice(0, 8)}…{account.slice(-6)}</span>}
       </div>
-      <button type="button" onClick={event => openWallet(network, event.currentTarget)}>Manage wallet</button>
     </div>
     <section className="portfolio-balances" aria-labelledby="portfolio-balance-title">
       <div className="portfolio-panel-head"><h2 id="portfolio-balance-title">Balances</h2>
@@ -133,7 +131,7 @@ function ConnectedPortfolio({ network, account, wallet }: { network: Network; ac
 }
 
 export function Portfolio() {
-  const { connection, openWallet, switchNetwork } = useBrowserWallet();
+  const { connection, switchNetwork } = useBrowserWallet();
   const network = connection?.network;
   const account = connection ? portfolioAddress(connection.network, connection.account) : null;
   const wrongNetwork = connection?.account && !connection.networkReady;
@@ -146,21 +144,16 @@ export function Portfolio() {
     </header>
     {connection?.networkReady && network && account ?
       <ConnectedPortfolio key={`${network}:${account}`} network={network} account={account} wallet={connection.wallet.name}/> :
-      <section className="portfolio-empty" aria-labelledby="portfolio-empty-title">
-        <h2 id="portfolio-empty-title">{wrongNetwork ? "Switch to a supported network" :
-          connection?.account ? "Wallet address unavailable" : "Connect a wallet"}</h2>
-        {wrongNetwork && <p>Open {networkNames[connection.network]} mainnet to see this account’s balances.</p>}
-        <div className="portfolio-empty-actions">
-          {wrongNetwork && connection.wallet.switchNetwork && <button type="button" disabled={switching} onClick={async () => {
+      <div className="portfolio-empty">
+        {wrongNetwork ? <>
+          <p>Switch to {networkNames[connection.network]} mainnet to see this account’s balances.</p>
+          {connection.wallet.switchNetwork && <button type="button" disabled={switching} onClick={async () => {
             setSwitching(true);
             setSwitchFailed(false);
             try { await switchNetwork(); } catch { setSwitchFailed(true); } finally { setSwitching(false); }
           }}>{switching ? "Switching network…" : `Switch to ${networkNames[connection.network]}`}</button>}
-          <button type="button" onClick={event => openWallet(undefined, event.currentTarget)}>
-            {connection?.account ? "Manage wallet" : "Connect wallet"}
-          </button>
-        </div>
-        {switchFailed && <p role="status">Switch networks in your wallet, then try again.</p>}
-      </section>}
+          {switchFailed && <p role="status">Switch networks in your wallet, then try again.</p>}
+        </> : <p role="status">{connection?.account ? "Wallet address unavailable." : "Use Connect in the header to view wallet balances."}</p>}
+      </div>}
   </main>;
 }
