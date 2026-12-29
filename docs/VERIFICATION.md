@@ -52,6 +52,10 @@ The initial Terminal score mixed relative momentum with published Bitcoin sentim
 
 The production DEX Screener collector received HTTP 429 for all four pools. Release `88862ef` deployed Worker version `a91dff00-cbf3-4433-b55f-78cf81a481b7`. The bounded CoinMarketCap fallback populated all four exact pools after the next scheduled refresh. Three pools returned all five columns. TENDIES returned price, liquidity and 24-hour turnover. CoinMarketCap reports the change and FDV for WETH on that reversed pair. Thirty hosted API requests and three MCP reads returned one shared snapshot revision and consumed zero additional CoinMarketCap credits. Headless Chrome verified the table at 320, 390 and 1440 CSS pixels in light and dark schemes, including provider attribution, keyboard sort and TENDIES navigation. [Provider limits and field definitions](SOURCES.md#coinmarketcap-api-selection-and-budget)
 
+### Forward paper capture, 2026-12-29 UTC
+
+The official Robinhood public RPC successfully simulated a 0.01 ETH EPOD entry pinned by canonical block hash at block 149,132,246. This was a recent-state control from an earlier signal. The collector test verified due times, missed windows, restart, finality and matching browser and MCP records. Chrome tested labeled paper fixtures at 320, 390 and 1440 CSS pixels. The production probe at 14:55 UTC found zero new signal publications after cursor 709. The forward sample remains pending until a new eligible signal arrives.
+
 ### Hosted signal ticker, 2026-12-29 14:43 UTC
 
 Release `d2fd06a` deployed Worker version `d6a3a084-d126-463b-b3be-9c5746ec231f`. The current scan had no qualifying signals. The ticker showed the three earlier immutable publications 707, 706 and 705 and retained them across Pools, Discover and Signals. Chrome verified keyboard navigation and narrow layout at 320, 390 and 1440 CSS pixels in both themes. The correction fixture confirmed the shared browser and MCP view removes revoked publications.
@@ -72,6 +76,9 @@ The official Robinhood public RPC supplied the timestamped entry blocks 60 secon
 Run the [point-in-time quote probe](../scripts/probe-alpha-pool-quotes.mjs) with the origin and cursor `703` to keep this four-signal cohort while later periods mature. It applies a 60-second decision delay and checks 5m, 15m, 1h, 6h and 24h when chain coverage reaches them. Quoter gas units come from the simulation. Include a router execution estimate with Robinhood's parent-chain data fee and match a baseline before treating returns as cost-adjusted.
 
 ### FARTCOIN venue comparison, 2026-12-29 14:37 UTC
+
+At 14:58 UTC the hosted browser and MCP agreed on the separately attributed Raydium pool. It showed $3.963M liquidity and $450.6K 24-hour turnover from CoinMarketCap. The tracked PumpSwap pool showed $4.505K and $242.8. Chrome verified both venue links and the PumpSwap Trade ticket link at 320, 390 and 1440 CSS pixels in light and dark modes.
+
 
 One DEX Screener response matched both the FARTCOIN mint and the wrapped SOL mint across three exact pools. Raydium AMM v4 reported $3.947M in liquidity and $319.8K in 24-hour turnover. Orca reported $497.9K and $137.1K. The configured PumpSwap pool reported $4.47K and $248.59. Raydium's exact-pool compute route quoted 876.282817 FARTCOIN for 1 SOL and 0.994946388 SOL for the independent reverse quote. Terminal's exact PumpSwap route quoted 852.763063 FARTCOIN and 0.944090292 SOL for the reverse quote. These observations compare quoted depth and fees at one size, before transaction costs. Both were read-only. The Raydium pool is a candidate for the next Alpha venue-comparison pass. [Raydium pool](https://dexscreener.com/solana/Bzc9NZfMqkXR6fz1DBph7BDf9BroyEf6pnzESP7v5iiw) · [Raydium compute endpoint](https://docs.raydium.io/api-reference/route-api-v2/overview)
 

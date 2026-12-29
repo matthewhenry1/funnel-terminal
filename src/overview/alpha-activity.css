@@ -372,6 +372,11 @@
 .alpha-pool-evidence .alpha-proof { border: 0; padding: 0; margin: 0; }
 @media (max-width: 480px) {
   .alpha-pool-actions { gap: 5px; }
+  .alpha-pool-sheet .alpha-sheet-header > .alpha-pool-actions {
+    flex: 1 0 calc(100% - 45px);
+    margin-inline-start: 45px;
+    justify-content: start;
+  }
   .alpha-pool-tape :is(th, td):nth-child(3) { display: none; }
   .alpha-pool-tape :is(th, td) { padding-inline: 3px; }
   .alpha-pool-tape tbody tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
