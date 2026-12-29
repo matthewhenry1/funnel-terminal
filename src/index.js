@@ -1,4 +1,4 @@
-import { alpacaConfigured, alpacaEquityIds, alpacaNewsEnabled, queryAlpacaNews, unavailableAlpacaNews } from "./market/alpaca.js";
+import { alpacaConfigured, alpacaEquityIds, queryAlpacaNews, unavailableAlpacaNews } from "./market/alpaca.js";
 import { articleListSnapshot } from "./market/news-discovery.js";
 import { filingWire, hasCompanyNews, queryCompanyNews } from "./market/company-news.js";
 import { compareWireItems } from "./market/wire-channels.js";
@@ -205,7 +205,7 @@ async function marketData(request, context, env, readOnly = false) {
   const stored = data.wire?.items?.length ? null : await storedMarketWire(env);
   const official = stored?.items.length ? stored : data.wire ?? stored ?? emptyWire();
   const now = Date.now();
-  return Response.json({ ...data, ...markets, alpacaNewsEnabled: alpacaNewsEnabled(env), krakenSpot: spotProvider(env, "BTC") === "kraken",
+  return Response.json({ ...data, ...markets, krakenSpot: spotProvider(env, "BTC") === "kraken",
     quotes: data.quotes.map(quote => {
       const reading = quote.unit != null ? quote : { ...quote, unit: instrumentUnits.get(quote.id) };
       const marketCap = marketCapForQuote(reading, capInputs, now);
@@ -396,7 +396,7 @@ function emptyWire() {
 }
 
 async function companyNews(request, context, id, env, readOnly = false) {
-  if (!alpacaNewsEnabled(env) || !alpacaEquityIds.includes(id)) return companyFilings(request, context, id, env, readOnly);
+  if (!alpacaConfigured(env) || !alpacaEquityIds.includes(id)) return companyFilings(request, context, id, env, readOnly);
   if (readOnly) registerIngestion(context, env, { kind: "news", id });
   const [response, news] = await Promise.all([
     hasCompanyNews(id) ? companyFilings(request, context, id, env, readOnly) : null,
@@ -468,6 +468,8 @@ export default {
       discovery: env.NEWS_DISCOVERY ? articleDiscovery(env, true, true) : null,
       alpha: env.ALPHA_COLLECTOR ? env.ALPHA_COLLECTOR.getByName("robinhood:launches:v1")
         .fetch("https://alpha/collect", { method: "POST" }) : null,
+      alphaPoolSnapshots: env.ALPHA_COLLECTOR ? env.ALPHA_COLLECTOR.getByName("robinhood:launches:v1")
+        .fetch("https://alpha/collect-pool-snapshots", { method: "POST" }) : null,
       alphaMarkets: env.ALPHA_COLLECTOR ? env.ALPHA_COLLECTOR.getByName("robinhood:launches:v1")
         .fetch("https://alpha/collect-markets", { method: "POST" }) : null,
       alphaPoolTape: env.ALPHA_COLLECTOR ? env.ALPHA_COLLECTOR.getByName("robinhood:launches:v1")
@@ -546,7 +548,6 @@ function serve(request, env = {}, context) {
       companyValuations: async id => (await companyValuations(request, context, id, env, true)).json(),
       equityProviderEnabled: Boolean(equityProvider(env)),
       alpacaConfigured: alpacaConfigured(env),
-      alpacaNewsEnabled: alpacaNewsEnabled(env),
       candleFeedConnected: id => Boolean(equityProvider(env, id) || spotProvider(env, id) || (id === tendies.id && env.MARKET_COLLECTOR)),
       defaultSpotInterval: (id, range) => spotProvider(env, id) ? spotInterval(range) : null,
       equityCandles: (id, range, interval, asOf) => {

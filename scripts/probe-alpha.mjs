@@ -1,0 +1,53 @@
+import { isDeepStrictEqual } from "node:util";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+
+const origin = new URL(process.argv[2] ?? "https://terminal.matthewhenry.dev");
+const client = new Client({ name: "terminal-alpha-review", version: "1.0.0" });
+const metrics = ["priceUsd", "change24hPercent", "volume24hUsd", "liquidityUsd", "fdvUsd"];
+
+async function read(path) {
+  const response = await fetch(new URL("/api/alpha/" + path, origin), { signal: AbortSignal.timeout(12_000) });
+  if (!response.ok) throw new Error(`HTTP ${response.status} for ${path}`);
+  return response.json();
+}
+
+async function compare(path, tool, args, pick = value => value) {
+  const before = await read(path);
+  const result = await client.callTool({ name: tool, arguments: args });
+  if (result.isError || !result.structuredContent) throw new Error(`${tool} returned no structured result`);
+  const current = pick(result.structuredContent);
+  const matches = isDeepStrictEqual(pick(before), current) || isDeepStrictEqual(pick(await read(path)), current);
+  return { matches, data: result.structuredContent };
+}
+
+try {
+  await client.connect(new StreamableHTTPClientTransport(new URL("/mcp", origin)));
+  const markets = await compare("markets", "get_alpha_markets", {}, value =>
+    value.markets.map(({ id, pool, snapshot }) => ({ id, pool, snapshot })));
+  const sentiment = await compare("sentiment", "get_alpha_sentiment", {});
+  const launches = await compare("launches?limit=10", "get_token_launches", { limit: 10 }, value =>
+    value.launches.map(launch => launch.evidenceId));
+  const candidates = await read("candidates");
+  const wallets = await read("wallets");
+  const journal = await read("events?includeSignals=true&limit=50");
+  const pools = markets.data.markets.map(({ id, pool, snapshot }) => ({
+    id, pool, state: snapshot?.state ?? "unavailable", source: snapshot?.sourceUrl ?? null,
+    retrievedAt: snapshot?.retrievedAt ?? null,
+    missing: metrics.filter(field => snapshot?.[field] == null),
+    liquidityUsd: snapshot?.liquidityUsd ?? null,
+    volume24hUsd: snapshot?.volume24hUsd ?? null,
+  }));
+  const pass = markets.matches && sentiment.matches && launches.matches && pools.length > 0 &&
+    pools.every(pool => pool.state === "available" && pool.missing.length === 0);
+  console.log(JSON.stringify({ at: new Date().toISOString(), origin: origin.origin, pass, pools,
+    parity: { markets: markets.matches, sentiment: sentiment.matches, launches: launches.matches },
+    indicators: Object.fromEntries(["coinMarketCap", "usStockOutlook", "usFinancialStress"].map(key =>
+      [key, { value: sentiment.data[key]?.value, state: sentiment.data[key]?.state }])),
+    scan: { status: candidates.status, count: candidates.candidates.length, throughAt: candidates.currentWindow?.throughAt },
+    wallets: { state: wallets.state, totals: wallets.totals },
+    publishedSignals: journal.events.filter(event => event.kind === "signal.published").length,
+  }, null, 2));
+  process.exitCode = pass ? 0 : 1;
+} finally {
+  await client.close();
+}

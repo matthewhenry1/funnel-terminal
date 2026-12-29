@@ -65,6 +65,10 @@ The activity baseline covers a bounded set of eligible native ETH pools. Pool-si
 
 Pons documents project fields in its creator form. Its public launch API covers a subset of launches and metadata. [Pons launch API](https://docs.ponsfamily.com/launch-api/reference)
 
+## Pool comparison
+
+The Pools board shows DEX Screener’s current exact-pair USD price, rolling 24-hour volume, USD liquidity, estimated FDV, and provider-reported 24-hour change. The worker matches network, pool, base asset, and quote asset and records retrieval time. Browser and MCP reads share those snapshots. Finalized marks, receipt evidence and their native units remain available on pool detail. A provider miss preserves the previous snapshot as delayed and excludes it from active ranking and volume filters. The compact board uses liquidity in place of the sparse seven-day comparison. See the [review loop](ALPHA-REVIEW.md) for the next evidence check.
+
 ## Discovery and trending benchmark
 
 Discover opens the newest finalized Pons launches on Robinhood Chain. It links each token dossier and its launch receipt, and reads the same catalog as `get_token_launches`. Its Solana view shows Jupiter’s one-hour trending token list and the latest tokens with a first pool. The optional Memes only filter uses Jupiter’s tag on the returned trending list. The browser links token research by mint. `GET /api/alpha/discovery?mode=trending` and the read-only `get_alpha_discovery` tool accept `trending` and `recent` and serve the same retained observations. The shared collector staggers keyless requests and retains timestamped data through outages. Provider lists are discovery inputs. Verified Robinhood pool signals and wallets use their own evidence. See the [source catalog](SOURCES.md#alpha-discovery-and-wallet-sources) for DEX Screener, DexScan, Dune, onchain indexers, and provider access.

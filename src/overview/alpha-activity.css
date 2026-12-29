@@ -260,7 +260,7 @@
 }
 .alpha-pools :is(th, td):first-child { width: 29%; text-align: start; padding-inline-start: 12px; }
 .alpha-pools [data-col="price"] { width: 22%; }
-.alpha-pools :is([data-col="day"], [data-col="week"]) { width: 10%; }
+.alpha-pools :is([data-col="day"], [data-col="liquidity"]) { width: 10%; }
 .alpha-pools :is(th, td):last-child { padding-inline-end: 12px; }
 .alpha-pools thead th { color: var(--muted); font-size: 11px; font-weight: 580; padding-block: 0; }
 .alpha-pools thead button {
@@ -299,9 +299,9 @@
 .alpha-criteria dd { color: var(--ink); margin: 0; }
 .alpha-scan:has(.alpha-criteria[open]) { overflow: visible !important; }
 @container (max-width: 690px) {
-  .alpha-pools [data-col="week"], .alpha-pools [data-col="fdv"] { display: none; }
+  .alpha-pools [data-col="liquidity"], .alpha-pools [data-col="fdv"] { display: none; }
   .alpha-compact-sort { display: initial; }
-  .alpha-pools [data-preview="week"] [data-compact-stat="week"],
+  .alpha-pools [data-preview="liquidity"] [data-compact-stat="liquidity"],
   .alpha-pools [data-preview="fdv"] [data-compact-stat="fdv"] { display: block; }
   .alpha-pools :is(th, td):first-child { width: 36%; }
   .alpha-pools [data-col="price"] { width: 28%; }
@@ -311,7 +311,7 @@
 @container (max-width: 470px) {
   .alpha-pools [data-col="volume"], .alpha-pools [data-col="day"] { display: none; }
   .alpha-pools [data-preview="volume"] [data-compact-stat="volume"],
-  .alpha-pools td:not([data-preview="week"], [data-preview="volume"], [data-preview="fdv"]) .alpha-price-mobile-change { display: block; }
+  .alpha-pools td:not([data-preview="liquidity"], [data-preview="volume"], [data-preview="fdv"]) .alpha-price-mobile-change { display: block; }
   .alpha-pools :is(th, td):first-child { width: 59%; }
   .alpha-pools [data-col="price"] { width: 41%; padding-inline-end: 10px; }
   .alpha-filter-toggle {
@@ -376,3 +376,6 @@
   .alpha-pool-tape tbody td:first-child { grid-column: auto; }
   .alpha-pool-tape tbody td:last-child { text-align: end; }
 }
+
+.alpha-pool-source { padding: 8px 12px; text-align: end; color: var(--muted); font-size: 11px; }
+.alpha-pool-source a:hover { color: var(--ink); }

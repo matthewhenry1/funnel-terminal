@@ -60,7 +60,6 @@ export default defineConfig(({ command, isPreview }) => ({
       return { ...config, worker: { ...config.worker, env: { ...config.worker.env,
         ALPACA_API_KEY_ID: { type: "secret" },
         ALPACA_API_SECRET_KEY: { type: "secret" },
-        ALPACA_NEWS_ENABLED: { type: "secret" },
         PAPER_EXECUTOR_ACCOUNTS: { type: "secret" },
         WALLETCONNECT_PROJECT_ID: config.worker.env?.WALLETCONNECT_PROJECT_ID ?? { type: "secret" },
       } } };

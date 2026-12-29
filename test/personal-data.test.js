@@ -10,7 +10,6 @@ const now = Date.parse("2026-12-28T17:00:00Z");
 const cutoff = Date.parse("2026-12-28T16:44:00Z");
 const env = {
   ALPACA_API_KEY_ID: "paper-fixture", ALPACA_API_SECRET_KEY: "fixture-secret",
-  ALPACA_NEWS_ENABLED: "1",
 };
 const local = "http://127.0.0.1:5173";
 const hosted = "https://terminal.example";

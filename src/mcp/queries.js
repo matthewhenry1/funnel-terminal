@@ -91,7 +91,7 @@ function projectQuote(id, candidate, reason = "source_unavailable", equityProvid
   };
 }
 
-function projectWire(wire, filter = {}, { alpacaNewsEnabled, articleDiscovery } = {}) {
+function projectWire(wire, filter = {}, { alpacaConfigured, articleDiscovery } = {}) {
   const { publisher, category, instrumentId, since, until, timeBasis = "published", limit = 30 } = filter;
   const publisherFilter = publisher?.toLowerCase();
   const gdeltFilter = [gdeltSource.id, gdeltSource.name.toLowerCase()].includes(publisherFilter);
@@ -99,7 +99,7 @@ function projectWire(wire, filter = {}, { alpacaNewsEnabled, articleDiscovery } 
     timeBasis === "retrieved" ? item.retrievedAt : item.publishedAt;
   const channel = filter.channel ?? (publisher ? undefined : "markets");
   const inChannel = id => !channel || wireChannel(id) === channel;
-  const sources = (wire.sources ?? []).filter(item => (wireOrigins.has(item.id) || (alpacaNewsEnabled && isAlpacaPublisher(item.id)) || (articleDiscovery && item.id === gdeltSource.id)) && (inChannel(item.id) || item.id === gdeltSource.id || (channel === "markets" && item.id === "reuters")));
+  const sources = (wire.sources ?? []).filter(item => (wireOrigins.has(item.id) || (alpacaConfigured && isAlpacaPublisher(item.id)) || (articleDiscovery && item.id === gdeltSource.id)) && (inChannel(item.id) || item.id === gdeltSource.id || (channel === "markets" && item.id === "reuters")));
   const eligible = wire.items.filter(item => {
     const publisherId = item.id.split(":")[0];
     const origin = URL.parse(item.sourceUrl)?.origin;
@@ -108,7 +108,7 @@ function projectWire(wire, filter = {}, { alpacaNewsEnabled, articleDiscovery } 
     if (channel && !publisherSelected && wireItemChannel(item) !== channel) return false;
     const alpaca = isAlpacaPublisher(publisherId);
     const permitted = discovered ? articleDiscovery && isGdeltArticle(item) :
-      alpaca ? alpacaNewsEnabled && isAlpacaArticle(publisherId, item.sourceUrl, item.source) :
+      alpaca ? alpacaConfigured && isAlpacaArticle(publisherId, item.sourceUrl, item.source) :
         origin && wireOrigins.get(publisherId) === origin;
     if (!permitted) return false;
     if (discoveryPublisherId(publisherId) && item.discoverySourceUrl !== discoverySourceUrl) return false;
@@ -198,10 +198,10 @@ export function createQueries(services) {
       throw new Error("since must be at or before until");
     }
     if (filter?.instrumentId && services.companyNews &&
-        (hasCompanyNews(filter.instrumentId) || (services.alpacaNewsEnabled && alpacaEquityIds.includes(filter.instrumentId))) &&
+        (hasCompanyNews(filter.instrumentId) || (services.alpacaConfigured && alpacaEquityIds.includes(filter.instrumentId))) &&
         (!filter.channel || filter.channel === "markets") &&
         (!filter.publisher || ["sec", "sec edgar"].includes(filter.publisher.toLowerCase()) ||
-          (services.alpacaNewsEnabled && isAlpacaNewsFilter(filter.publisher.toLowerCase())))) {
+          (services.alpacaConfigured && isAlpacaNewsFilter(filter.publisher.toLowerCase())))) {
       return wireFor(await services.companyNews(filter.instrumentId), filter);
     }
     const publisher = filter?.publisher?.toLowerCase();

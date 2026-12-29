@@ -255,6 +255,12 @@ export const curatedMarketSchema = z.strictObject({
   estimatedFdv: z.strictObject({ value: z.number().positive(), basis: z.literal("total_supply_times_pool_mark"),
     priceAt: epoch, supplyAt: epoch }).nullable(),
   marketCap: z.null(),
+  snapshot: z.strictObject({
+    state: z.enum(["available", "stale"]), source: z.literal("DEX Screener"), sourceUrl: z.url(), retrievedAt: epoch,
+    priceUsd: z.number().positive().nullable(), change24hPercent: z.number().nullable(),
+    volume24hUsd: z.number().nonnegative().nullable(), liquidityUsd: z.number().nonnegative().nullable(),
+    fdvUsd: z.number().positive().nullable(),
+  }).optional(),
   volume24h: z.strictObject({ raw: rawAmount, from: epoch, to: epoch, source: z.string(), transactions: count }).optional(),
   priceHistory: z.array(z.strictObject({ at: epoch, value: z.number().positive(), position: count, hash: z.string().nullable(),
     source: z.string(), sourceUrl: z.url() })).optional(),

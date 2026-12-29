@@ -10,7 +10,7 @@ import { AlphaDiscovery, AlphaLaunchDiscovery } from "./AlphaDiscovery.js";
 import { AlphaSentiment } from "./AlphaSentiment.js";
 import { AlphaWallets } from "./AlphaWallets.js";
 import { TokenArtwork } from "./TokenArtwork.js";
-import { CuratedMarketDetail, marketPrice, type CuratedMarket, type PoolTape, type UsdReference } from "./CuratedMarketDetail.js";
+import { CuratedMarketDetail, type CuratedMarket, type PoolTape, type UsdReference } from "./CuratedMarketDetail.js";
 import { usePanel } from "./PanelHandle.js";
 import "./alpha-activity.css";
 
@@ -140,20 +140,20 @@ const screenerUsd = new Intl.NumberFormat(undefined, { style: "currency", curren
 const screenerCompactUsd = new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", notation: "compact", maximumSignificantDigits: 4 });
 const screenerChange = new Intl.NumberFormat(undefined, { signDisplay: "exceptZero", maximumFractionDigits: 2 });
 const screenColumns = [
-  ["price", "Price"], ["day", "24h"], ["week", "7d"], ["volume", "24h volume"], ["fdv", "Est. FDV"],
+  ["price", "Price"], ["day", "24h"], ["volume", "24h volume"], ["liquidity", "Liquidity"], ["fdv", "Est. FDV"],
 ] as const;
 type ScreenColumn = (typeof screenColumns)[number][0];
 const compactSorts = [
   ["", "Default order"], ["price", "Highest price"], ["day", "24h gainers"], ["day:asc", "24h losers"],
-  ["week", "7d gainers"], ["week:asc", "7d losers"], ["volume", "Highest 24h volume"], ["fdv", "Highest estimated FDV"],
+  ["liquidity", "Highest liquidity"], ["volume", "Highest 24h volume"], ["fdv", "Highest estimated FDV"],
 ] as const;
 type CompactSort = (typeof compactSorts)[number][0];
 
 
-function PoolTable({ markets, selected, inspect, references, navigation }: {
+function PoolTable({ markets, selected, inspect, navigation }: {
   markets: CuratedMarket[]; selected: string | null;
   inspect: (event: MouseEvent<HTMLAnchorElement>, market: CuratedMarket) => void;
-  references?: UsdReference[]; navigation: ReactNode;
+  navigation: ReactNode;
 }) {
   const [network, setNetwork] = useState("");
   const [searchText, setSearchText] = useState("");
@@ -166,33 +166,30 @@ function PoolTable({ markets, selected, inspect, references, navigation }: {
   const filtersActive = Boolean(network || minVolume || search);
   const allNetworks = [...new Set(markets.map(market => market.network))];
   const rows = markets.map(market => {
-    const quote = market.quoteUnit === "SOL" ? "SOL" : market.chain === "eip155:1" ? "ETH" : null;
-    const usd = references?.find(ref => ref.symbol === quote && market.state === "observed" &&
-      market.price && Math.abs(market.price.at - ref.observedAt) <= 30 * 60_000)?.priceUsd ?? null;
-    const volume = market.volume24h && market.quoteDecimals !== null ?
-      Number(market.volume24h.raw) / 10 ** market.quoteDecimals : null;
-    return {
-      market, volume, values: {
-        price: usd && market.price ? market.price.value * usd : null,
-        day: market.changes?.day?.percent ?? null,
-        week: market.changes?.week?.percent ?? null,
-        volume: usd !== null && volume !== null ? volume * usd : null,
-        fdv: usd && market.estimatedFdv ? market.estimatedFdv.value * usd : null,
-      },
-    };
-  }).filter(({ market, values }) => (!network || market.network === network) &&
+    const snapshot = market.snapshot;
+    return { market, snapshot, values: {
+      price: snapshot?.priceUsd ?? null,
+      day: snapshot?.change24hPercent ?? null,
+      volume: snapshot?.volume24hUsd ?? null,
+      liquidity: snapshot?.liquidityUsd ?? null,
+      fdv: snapshot?.fdvUsd ?? null,
+    } };
+  }).filter(({ market, snapshot, values }) => (!network || market.network === network) &&
     (!search || [market.symbol, market.token, market.pool, market.venue, market.identity?.name].some(value => value?.toLowerCase().includes(search))) &&
-    (!minVolume || (values.volume !== null && values.volume >= Number(minVolume))));
+    (!minVolume || (snapshot?.state === "available" && values.volume !== null && values.volume >= Number(minVolume))));
   const visible = sorting ? rows.toSorted((left, right) => {
-    const l = left.values[sorting.key], r = right.values[sorting.key];
+    const l = left.snapshot?.state === "available" ? left.values[sorting.key] : null;
+    const r = right.snapshot?.state === "available" ? right.values[sorting.key] : null;
     if (l === null || r === null) return Number(l === null) - Number(r === null);
     return (sorting.ascending ? 1 : -1) * (l - r);
   }) : rows;
 
-  function renderChange(change: { percent: number; from: number; to: number } | null | undefined) {
-    return change ? <span className={change.percent > 0 ? "up" : change.percent < 0 ? "down" : undefined}
-      title={stamp.format(change.from) + " to " + stamp.format(change.to) + " · Native pool quote"}>{screenerChange.format(change.percent)}%</span> :
-      <span className="muted" aria-label="Insufficient history">—</span>;
+  function renderChange(value: number | null) {
+    return value === null ? <span className="muted" aria-label="24-hour change unavailable">—</span> :
+      <span className={value > 0 ? "up" : value < 0 ? "down" : undefined}>{screenerChange.format(value)}%</span>;
+  }
+  function renderUsd(value: number | null) {
+    return value === null ? <span className="muted" aria-label="Unavailable">—</span> : screenerCompactUsd.format(value);
   }
 
   return <section className="alpha-covered" aria-label="Pool markets">
@@ -236,51 +233,45 @@ function PoolTable({ markets, selected, inspect, references, navigation }: {
       </div>
     </div>
     <table className="alpha-pools">
-      <caption className="visually-hidden">Tracked pools. Price changes use each pool’s quote currency. USD prices are estimated.</caption>
+      <caption className="visually-hidden">Tracked pools. DEX Screener reports exact-pair snapshots in USD.</caption>
       <thead><tr>
         <th scope="col">Market</th>
         {screenColumns.map(([key, label]) => <th key={key} scope="col" data-col={key}
-          title={key === "fdv" ? "Fully diluted valuation based on total supply" : key === "volume" ?
-            "Verified volume across the full window" : undefined}
+          title={key === "fdv" ? "DEX Screener’s estimated fully diluted valuation" : key === "liquidity" ?
+            "Reported pool liquidity in USD" : undefined}
           aria-sort={sorting?.key === key ? sorting.ascending ? "ascending" : "descending" : undefined}>
           <button type="button" onClick={() => setSorting(state => ({ key, ascending: state?.key === key ? !state.ascending : false }))}>
             {label}{sorting?.key === key && <span aria-hidden="true">{sorting.ascending ? " ↑" : " ↓"}</span>}
           </button>
         </th>)}
       </tr></thead>
-      <tbody>{visible.map(({ market, volume, values }) => <tr key={market.id} data-selected={market.id === selected || undefined}>
+      <tbody>{visible.map(({ market, snapshot, values }) => <tr key={market.id} data-selected={market.id === selected || undefined}>
         <th scope="row"><a id={`pool-row-${market.id}`} href={`/alpha?pool=${encodeURIComponent(market.id)}`}
           aria-label={market.symbol + " pool"} aria-current={market.id === selected || undefined} onClick={event => inspect(event, market)}>
           <TokenArtwork chain={market.chain} address={market.token} symbol={market.symbol}/>
           <span className="alpha-covered-identity"><strong>{market.symbol} / {market.quoteUnit}</strong>
             <small>{market.network} · {market.venue}</small></span>
         </a></th>
-        <td data-col="price" data-preview={sorting?.key} title={market.anchor ? stamp.format(market.anchor.at) : undefined}>
-          <strong>{values.price !== null ? screenerUsd.format(values.price) :
-            market.price ? marketPrice(market.price.value, market.quoteUnit) : "—"}</strong>
-          {market.state === "stale" ? <small>Last known</small> : market.changes?.day && <small className="alpha-price-mobile-change" aria-label="24-hour change">
-            {renderChange(market.changes?.day)} <span>24h</span>
-          </small>}
-          <small className="alpha-price-compact-stat" aria-label="7-day change" data-compact-stat="week">
-            {renderChange(market.changes?.week)} <span>7d</span>
-          </small>
-          <small className="alpha-price-compact-stat" data-compact-stat="volume">
-            {values.volume !== null ? screenerCompactUsd.format(values.volume) : volume !== null ? precision.format(volume) + " " + market.quoteUnit : "—"} <span>24h vol</span>
-          </small>
-          <small className="alpha-price-compact-stat" data-compact-stat="fdv">
-            {values.fdv !== null ? screenerCompactUsd.format(values.fdv) : "—"} <span>est. FDV</span>
-          </small>
+        <td data-col="price" data-preview={sorting?.key} title={snapshot ? "Checked " + stamp.format(snapshot.retrievedAt) : undefined}>
+          <strong>{values.price === null ? "—" : screenerUsd.format(values.price)}</strong>
+          {snapshot?.state === "stale" ? <small>Delayed</small> : !snapshot ? <small>Snapshot unavailable</small> :
+            values.day !== null && <small className="alpha-price-mobile-change" aria-label="24-hour change">
+              {renderChange(values.day)} <span>24h</span>
+            </small>}
+          <small className="alpha-price-compact-stat" data-compact-stat="volume">{renderUsd(values.volume)} <span>24h vol</span></small>
+          <small className="alpha-price-compact-stat" data-compact-stat="liquidity">{renderUsd(values.liquidity)} <span>liquidity</span></small>
+          <small className="alpha-price-compact-stat" data-compact-stat="fdv">{renderUsd(values.fdv)} <span>est. FDV</span></small>
         </td>
-        <td data-col="day">{renderChange(market.changes?.day)}</td>
-        <td data-col="week">{renderChange(market.changes?.week)}</td>
-        <td data-col="volume" title={market.volume24h ? stamp.format(market.volume24h.from) + " to " + stamp.format(market.volume24h.to) : undefined}>
-          {values.volume !== null ? screenerCompactUsd.format(values.volume) : volume === null ?
-            <span className="muted" aria-label="24-hour volume unavailable">—</span> : precision.format(volume) + " " + market.quoteUnit}
-        </td>
-        <td data-col="fdv">{values.fdv !== null ? screenerCompactUsd.format(values.fdv) : "—"}</td>
+        <td data-col="day">{renderChange(values.day)}</td>
+        <td data-col="volume">{renderUsd(values.volume)}</td>
+        <td data-col="liquidity">{renderUsd(values.liquidity)}</td>
+        <td data-col="fdv">{renderUsd(values.fdv)}</td>
       </tr>)}</tbody>
     </table>
     {!visible.length && <p className="alpha-empty" role="status">No pools match these filters.</p>}
+    {visible.some(({ snapshot }) => snapshot) && <footer className="alpha-pool-source">
+      <a href="https://dexscreener.com/" target="_blank" rel="noreferrer">DEX Screener ↗</a>
+    </footer>}
 
   </section>;
 }
@@ -511,7 +502,7 @@ function AlphaWorkspace({ active, dark, tokenId, onSelectToken, references }: Al
       {(tokenId || poolId) && list.handle}
       <CandidateBoard board={board.data} error={board.error} tokenId={tokenId} poolId={poolId} inspect={inspect}>
         {navigation => pool.data?.markets.length ? <PoolTable markets={pool.data.markets} selected={poolId} inspect={inspectPool}
-          references={references} navigation={navigation}/> : <div className="alpha-toolbar">{navigation}</div>}
+          navigation={navigation}/> : <div className="alpha-toolbar">{navigation}</div>}
       </CandidateBoard>
       {(tokenId || poolId) && <aside className="alpha-detail-view" aria-label="Token evidence">
         {poolId ? <>

@@ -1,4 +1,4 @@
-import { reportAlpacaFailure, alpacaConfigured, alpacaEquityIds, alpacaNewsEnabled, alpacaSource, queryAlpacaCandles, queryAlpacaNews, unavailableAlpacaNews } from "../market/alpaca.js";
+import { reportAlpacaFailure, alpacaConfigured, alpacaEquityIds, alpacaSource, queryAlpacaCandles, queryAlpacaNews, unavailableAlpacaNews } from "../market/alpaca.js";
 import { queryMarketData, queryMacroQuotes } from "../market/sources.js";
 import { queryMacroReleases } from "../market/macro-releases.js";
 import { pollWirePublisher, scheduledPublishers, storedWire } from "../market/wire.js";
@@ -241,7 +241,7 @@ export class MarketCollector {
     }
     if (pathname === "/wire") return Response.json(await this.wire(scheduled));
     const news = pathname === "/alpaca-news";
-    if (news && (!alpacaNewsEnabled(env) || !alpacaEquityIds.includes(id))) {
+    if (news && (!alpacaConfigured(env) || !alpacaEquityIds.includes(id))) {
       return new Response(null, { status: 404 });
     }
     const options = market ? {

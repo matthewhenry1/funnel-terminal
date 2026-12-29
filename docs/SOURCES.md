@@ -128,6 +128,20 @@ CNN remains a publisher link. SentiSense has a documented daily U.S. equities Ma
 
 CoinMarketCap Basic is free with a key, 15,000 monthly call credits, and 50 requests per minute. It includes the Fear & Greed index and selected DEX calls. Its Basic license covers data integrated into one product for up to 100,000 users and restricts standalone API redistribution. The latest and historical Fear & Greed endpoints returned HTTP 429 in keyless tests. Keep the Basic key server-side. CMC's DEX REST and standard API share credits. [Plans and licensing](https://coinmarketcap.com/api/pricing/) · [Keyless operations](https://coinmarketcap.com/api/keyless/)
 
+## CoinMarketCap API selection and budget
+
+The configured Basic key returned a limit of 50 HTTP requests per minute and 15,000 monthly credits from the official key-info endpoint. Rate limits and credits are different. Key info is zero-credit and still uses a request slot. Shared Worker collectors own the key and schedule. The browser and Terminal MCP read retained data. Thirty hosted HTTP reads plus three MCP reads returned one retrieval timestamp and used zero additional credits in the before-and-after key-info probe. [Plans and licensing](https://coinmarketcap.com/api/pricing/) · [Key Info](https://coinmarketcap.com/api/documentation/pro-api-reference/tools) · [Rate-limit and quota errors](https://coinmarketcap.com/api/documentation/guides/errors-and-rate-limits/)
+
+| CMC input | Proof and role |
+| --- | --- |
+| Fear & Greed latest | Authenticated HTTP 200 at one credit per request. CMC refreshes the publisher reading every 15 minutes. Terminal's shared hourly refresh uses at most 744 credits per 31 days in steady production, independent of reader traffic. Keep the original publisher timestamp and label. Historical daily values cost one credit per page and are candidates for a bounded replay backfill. |
+| Altcoin Season Index | Authenticated HTTP 200 at one credit per request. It compares broad altcoin performance versus BTC and can contextualize a meme-token signal. A six-hour shared refresh would use at most 124 credits per 31 days. Keep it as its own published metric and evaluate whether it adds information to the current brief. |
+| Global market quotes | Authenticated HTTP 200 at one credit per request. BTC dominance, stablecoin/DeFi volume, and aggregate breadth are market-regime context. Add only the fields needed for a specific regime comparison after reviewing overlap with the other indicator. |
+| DexScan token metadata, pool lookup, and swap history | Exact-token TENDIES metadata returned HTTP 200 at one credit. Build query parameters from the provider's platform map and verify mint and pool identity. These endpoints may be useful for cross-checking token-to-venue coverage. Canonical chain receipts remain the basis for scanner attribution, chronology, and execution research. |
+| DexScan trending, new and meme lists, and streaming | The Basic key returned HTTP 403 for DEX trending. These discovery methods and streaming require higher plans. Current Robinhood receipts and Jupiter Solana reads cover discovery at the existing budget. |
+
+Before adding any high-cardinality CMC feed, use the endpoint's documented credit cost and actual `status.credit_count`, then estimate a worst-case monthly total for one shared collector across environments. Batch documented endpoints where the fields and coverage match. Keep new mode, time range, and symbol selectors on stored reads. On minute limits, respect the provider reset. On daily or monthly quota exhaustion, retain timestamped values until the applicable reset. [Authentication and credits](https://coinmarketcap.com/api/documentation/guides/authentication) · [Global metrics](https://coinmarketcap.com/api/documentation/pro-api-reference/global-metrics/) · [DEX token endpoints](https://coinmarketcap.com/api/documentation/pro-api-reference/token)
+
 ## Alpha discovery and wallet sources
 
 | Provider | Verified use | Availability and decision |

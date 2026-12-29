@@ -3,6 +3,7 @@ import { tendiesFallbackRpcUrl } from "../market/tendies.js";
 import { alphaRpc, blockRequest, blockTag, decodeLaunch, parseBlock, ponsV3, quantity, robinhoodChain, robinhoodChainId } from "../onchain/robinhood-launches.js";
 import { collectPoolActivity, emptyPoolActivity, nativeEth, summarizePoolActivity } from "../onchain/robinhood-activity.js";
 import { collectTokenMetadata, emptyAlphaToken, launchContext, metadataMaxAge, tokenMarket } from "../onchain/robinhood-research.js";
+import { collectPoolSnapshot, marketSnapshotReading, poolSnapshotInterval } from "../onchain/curated-pool-snapshot.js";
 import { collectCuratedMarket, curatedMarketDirectory, curatedMarkets, emptyCuratedMarket, marketMaxFinalityLagMs } from "../onchain/curated-markets.js";
 import { alphaCandidateHistoryMs, alphaCandidates, defaultAlphaCandidateLimit, maxAlphaCandidateLimit } from "../onchain/alpha-candidates.js";
 import { advancePoolTape, emptyPoolTape, poolTapeDisplayLimit } from "../onchain/alpha-pool-tape.js";
@@ -50,6 +51,7 @@ export class AlphaCollector {
     this.sql = this.storage.sql;
     this.recentSwaps = new RobinhoodTape();
     this.pendingMarkets = new Map();
+    this.pendingSnapshots = null;
     this.pendingBackfills = new Map();
     this.pendingPoolTapes = new Map();
     this.sql.exec(`CREATE TABLE IF NOT EXISTS alpha_checkpoints (block INTEGER PRIMARY KEY, payload TEXT NOT NULL)`);
@@ -129,6 +131,18 @@ export class AlphaCollector {
       this.recordSignalPublications();
     }).finally(() => { this.pending = null; });
     return this.pending;
+  }
+
+  collectPoolSnapshots() {
+    this.pendingSnapshots ??= Promise.all(curatedMarkets.map(async market => {
+      const key = "pool-snapshot:" + market.id;
+      const row = this.rows("SELECT payload FROM alpha_status WHERE key = ?", key)[0];
+      const record = row ? JSON.parse(row.payload) : null;
+      if (record && Date.now() - record.checkedAt < poolSnapshotInterval) return;
+      const next = await collectPoolSnapshot(market, record);
+      this.sql.exec("INSERT OR REPLACE INTO alpha_status VALUES (?, ?)", key, JSON.stringify(next));
+    })).finally(() => { this.pendingSnapshots = null; });
+    return this.pendingSnapshots;
   }
 
   collectMarkets() {
@@ -215,9 +229,13 @@ export class AlphaCollector {
   }
 
   markets({ id } = {}) {
-    return curatedMarketDirectory(id, ({ id: marketId }) => {
+    return curatedMarketDirectory(id, config => {
+      const marketId = config.id;
+      const stats = this.rows("SELECT payload FROM alpha_status WHERE key = ?", "pool-snapshot:" + marketId)[0];
+      const snapshot = stats ? marketSnapshotReading(JSON.parse(stats.payload)) : null;
       const row = this.rows("SELECT payload FROM alpha_curated_markets WHERE id = ?", marketId)[0];
-      const market = row ? { quoteAdjustmentRaw: null, ...JSON.parse(row.payload) } : null;
+      const market = row ? { quoteAdjustmentRaw: null, ...JSON.parse(row.payload) } : emptyCuratedMarket(config);
+      if (snapshot) market.snapshot = snapshot;
       if (!market?.anchor) return market;
       if (market.state === "observed" && (Date.now() - market.anchor.at > marketMaxFinalityLagMs ||
           Date.now() - market.receivedAt > 3 * marketSchedule)) {
@@ -882,6 +900,10 @@ export class AlphaCollector {
     }
     if (pathname === "/collect-markets" && request.method === "POST") {
       await this.collectMarkets();
+      return Response.json({ ok: true });
+    }
+    if (pathname === "/collect-pool-snapshots" && request.method === "POST") {
+      await this.collectPoolSnapshots();
       return Response.json({ ok: true });
     }
     if (pathname === "/markets") return Response.json(this.markets(await request.json()));

@@ -6,12 +6,11 @@ The dashboard and MCP use the same Alpaca configuration on the local URL and on 
 
 1. Run `npm ci`.
 2. Generate an API key and secret in the Alpaca dashboard. Paper Trading credentials can be used for market-data reads. [Alpaca market data authentication](https://docs.alpaca.markets/us/docs/about-market-data-api)
-3. Add the credentials to `.dev.vars`. Set `ALPACA_NEWS_ENABLED=1` to include company headlines. Keep the file out of Git.
+3. Add the credentials to the ignored `.dev.vars` to connect market data and company headlines.
 
    ```dotenv
    ALPACA_API_KEY_ID=
    ALPACA_API_SECRET_KEY=
-   ALPACA_NEWS_ENABLED=1
    ```
 
 ## Configure CoinMarketCap

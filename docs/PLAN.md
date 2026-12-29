@@ -45,6 +45,7 @@ For parity, compare a browser snapshot and MCP at the same revision. Replay a du
 | [Interface plan](INTERFACE-PLAN.md) | Shared Markets components and rollout across Alpha, Trade and Portfolio |
 | [Design](DESIGN.md) | Shared visual language, tab layouts, interaction and accessibility |
 | [Alpha](ALPHA.md) | Cross-network discovery, collection order, attribution and evaluation |
+| [Alpha review loop](ALPHA-REVIEW.md) | User intent, reference products, paper-profitability criteria and milestone release checks |
 | [Trade](TRADE-PLAN.md) | Quote, paper execution, audit and external-wallet boundaries |
 | [U.S. equities milestone](US-EQUITIES-MILESTONE.md) | Investor eligibility, venue evidence, and release criteria |
 | [MCP](MCP.md) | Public research tools, resources, subscriptions and replay |

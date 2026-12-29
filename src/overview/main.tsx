@@ -11,7 +11,6 @@ import { defaultTradeTicker, fixtureTicker, perpetualMarket, stockTokenPair } fr
 import { dailyMacroIds, instruments, liveSources, ribbonIds, tendies, treasuryIds } from "../market/instruments.js";
 import { SearchIcon, TickerSearch } from "./TickerSearch.js";
 import { hasCompanyNews } from "../market/company-news.js";
-import { alpacaEquityIds } from "../market/alpaca.js";
 import { ReleaseCalendar } from "./ReleaseCalendar.js";
 import { CompanyNews } from "./CompanyNews.js";
 import { HistoryPlot } from "./HistoryPlot.js";
@@ -917,7 +916,6 @@ function App() {
   const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl ";
   const [pricing, setPricing] = useState(privatePricing);
   const [equityHistoryEnabled, setEquityHistoryEnabled] = useState(false);
-  const [alpacaNewsEnabled, setAlpacaNewsEnabled] = useState(false);
   const [activePerpetuals, setActivePerpetuals] = useState<string[]>([]);
   const [failedPerpetual, setFailedPerpetual] = useState<string | null>(null);
   const onPerpetualUnavailable = useCallback((id: string) => setFailedPerpetual(id), []);
@@ -1020,7 +1018,6 @@ function App() {
         if (!controller.signal.aborted) {
           if (data.releases) setReleases(data.releases);
           setEquityHistoryEnabled(data.equityHistoryEnabled === true);
-          setAlpacaNewsEnabled(data.alpacaNewsEnabled === true);
           setLive(previous => (data.quotes as LiveQuote[]).map(entry => {
             const last = previous?.find(item => item.id === entry.id);
             if (entry.state === "unavailable" && last?.observation) {
@@ -1265,9 +1262,9 @@ function App() {
             </details>}
 
             </>}
-            {(quote.group === "equity" || quote.group === "private" || (alpacaNewsEnabled && alpacaEquityIds.includes(quote.id))) &&
+            {(quote.group === "equity" || quote.group === "private" || alpacaHistoryIds.includes(quote.id)) &&
               <CompanyNews key={quote.id} id={quote.id} name={quote.name} articles={officialWire?.items ?? []}
-                hasFilings={hasCompanyNews(quote.id)} hasReporting={alpacaNewsEnabled && alpacaEquityIds.includes(quote.id)}/>}
+                hasFilings={hasCompanyNews(quote.id)} hasReporting={alpacaHistoryIds.includes(quote.id)}/>}
           </section>
           <Watchlist items={tracked} selectedId={instrument}
             onSelect={(id, moveFocus) => moveFocus ? focusInstrument(id) : setInstrument(id)}

@@ -48,10 +48,6 @@ export function alpacaConfigured(env) {
   return Boolean(env?.ALPACA_API_KEY_ID && env.ALPACA_API_SECRET_KEY);
 }
 
-export function alpacaNewsEnabled(env) {
-  return alpacaConfigured(env) && env.ALPACA_NEWS_ENABLED === "1";
-}
-
 function describeNetworkError(error) {
   const match = /internal error|invalid header|ssl|certificate|peer|tls|proxy|connection refused|network|unsupported|fetch failed|could not|disconnected|redirect|dns|no such host/i.exec(error?.message);
   return match ? "request error (" + match[0].toLowerCase() + ")" : "request or response error";
