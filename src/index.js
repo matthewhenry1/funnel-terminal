@@ -17,6 +17,7 @@ import { instruments, liveSources, tendies } from "./market/instruments.js";
 import { handleMcpRequest } from "./mcp/server.js";
 import { alphaCandidatesInput, alphaEventsInput, alphaTokenInput, curatedMarketsInput, launchInput } from "./mcp/contracts.js";
 import { emptyAlphaCandidates } from "./onchain/alpha-candidates.js";
+import { handleTokenLookup } from "./onchain/token-lookup.js";
 import { handlePortfolio } from "./onchain/portfolio.js";
 import { emptyPoolActivity } from "./onchain/robinhood-activity.js";
 import { emptyAlphaToken } from "./onchain/robinhood-research.js";
@@ -474,6 +475,7 @@ function serve(request, env = {}, context) {
   const url = new URL(request.url);
   const { pathname, searchParams } = url;
   if (pathname === "/api/trade/onchain") return handleOnchainTrade(request, env);
+  if (pathname === "/api/token-lookup") return handleTokenLookup(request);
   if (pathname === "/api/portfolio") return handlePortfolio(request);
   if (pathname === "/api/trade/auth/challenge" || pathname === "/api/trade/auth/exchange") return handleWalletAuth(request, env);
   if (pathname === "/mcp/trade") return handleOnchainMcp(request, env);
