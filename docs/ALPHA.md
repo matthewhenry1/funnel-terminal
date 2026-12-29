@@ -11,6 +11,14 @@ Alpha gives people and agents a short list of tokens that warrant investigation 
 
 The pilot uses a named pool's latest complete 25-minute window within the last hour. It requires two counted buys and at least 0.001 ETH in net flow. Acceleration requires at least 50% more gross flow than a comparable, non-overlapping window for the same pool that ended within three minutes of the current window's start. These are initial thresholds. Before expanding the board, measure how many candidates qualify, how often the signals lead to useful outcomes, and whether another candidate adds enough evidence to review. Increase collection scope and display capacity independently.
 
+## Sentiment context
+
+The daily 0–100 Crypto score combines 75% of the equal-weight BTC, ETH and SOL seven-day return percentile and 25% of Alternative.me’s Bitcoin-only score. Rank the basket return against the previous 28 seven-day windows. Require current observations for the same UTC day. Keep the source readings and timestamps visible if the combined score is unavailable.
+
+The U.S. equities score ranks equal-weight SPY and QQQ close-to-close return against the previous 15 regular sessions. Use completed split-adjusted closes for both ETFs. These ETFs define the reported comparison universe. A delayed reading retains its actual session date. Display the basket returns and positive counts alongside the methodology. The scores provide market context in Alpha. Candidate rankings remain based on verified chain evidence. [Coin Metrics community data](https://github.com/coinmetrics/data) · [Alternative.me Bitcoin sentiment](https://alternative.me/crypto/fear-and-greed-index/) · [Alpaca historical stock bars](https://docs.alpaca.markets/reference/stockbars)
+
+Link to the independent CoinMarketCap and CNN scores for comparison. CoinMarketCap’s keyless endpoint returned HTTP 429 during evaluation, and product integration and redistribution have different terms. Use CNN’s public page as a reference pending a suitable data contract. [CoinMarketCap API plans and terms](https://coinmarketcap.com/api/pricing/) · [CNN Fear & Greed](https://www.cnn.com/markets/fear-and-greed)
+
 ## Network rollout
 
 | Network | Initial live scope |
@@ -76,6 +84,10 @@ Keep GLEEP as a replay case for weak directionality and late selling. The captur
 Use the incremental Tendies candle collector as a reference for coverage and reuse the Markets chart. Publish comparable 5m or 1h price and volume only where the pool’s starting mark and scan bounds support the window. Chart retained marks with their actual timestamps when coverage is partial. Quote executable depth at a stated size on a verified route. Uniswap v4 exposes active liquidity per pool, which has different units from USD TVL. [Tendies candle collector](../src/events/tendies-candles.js) · [Uniswap v4 StateView](https://developers.uniswap.org/docs/protocols/v4/guides/state-view)
 
 ## Wallet attribution and evaluation
+
+The Wallets view ranks addresses by attributed gross pool ETH in the latest complete 25-minute Robinhood window. The board uses the verified Pons pools in that window. The token detail can restrict the same evidence to its exact pool. A buy counts for the exact traded-token receiving address and a sell for the outgoing address when the receipt reconciles the full token delta against the pool manager. The outer transaction sender, call target and pool caller are separate observations. The ETH figures are signed pool-side deltas. Legacy receipts without a call target and unresolved token movements count as unattributed. Launches, submitter trades and complex routes stay excluded. The table shows total coverage and links the receipts. [Ethereum transaction receipts](https://ethereum.org/developers/docs/apis/json-rpc/#eth_gettransactionreceipt) · [Uniswap v4 caller semantics](https://developers.uniswap.org/docs/protocols/v4/guides/hooks/accessing-msg.sender)
+
+The browser and MCP read the same retained activity through `GET /api/alpha/wallets` and `get_alpha_wallets`. Omit parameters to rank across the pools in one complete scan. Use `id` and optional `poolId` to select a token and pool. The read returns the latest verified window and marks it stale when newer coverage is incomplete. It does not query a provider.
 
 1. Reconcile a routed buy and sell to actual beneficiary token and quote movements. Isolate hooks, taxes, liquidity changes, protocol buybacks, creator activity and plain transfers. Keep unknown attribution and excluded volumes visible. A router, common exchange funder or launch submitter alone does not identify a beneficial wallet. [Pons swap economics](https://docs.ponsfamily.com/v3/trading)
 2. Estimate one first eligible attributed entry per wallet and token using only information known then. Use a 30-day research lookback, at least ten completed distinct outcomes and at least five primary successes. The experimental qualification threshold is a Wilson lower bound of 0.25 on the success rate. Separate measured, illiquid and missing outcomes. Exclude the candidate token and future observations from the wallet score used on a candidate.

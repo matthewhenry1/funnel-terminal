@@ -318,11 +318,17 @@
     padding-inline: 9px; border: 0; border-radius: 11px; background: transparent; color: var(--muted); font-size: 12px;
   }
   .alpha-filter-toggle:hover, .alpha-filter-toggle[aria-expanded="true"] { background: var(--soft); color: var(--ink); }
+  .alpha-filter-toggle[data-active] { color: var(--accent); }
   .alpha-pool-filters { display: none; flex: 1 1 100%; }
   .alpha-pool-filters[data-open] { display: flex; }
   .alpha-filter-search { flex: 1 1 100%; width: auto; }
   .alpha-pool-filters select { flex: 1 1 100px; }
   .alpha-signal-strip a span:not(.up) { display: none; }
+}
+@container (max-width: 360px) {
+  .alpha-toolbar { column-gap: 5px; }
+  .alpha-views { gap: 1px; }
+  .alpha-views button, .alpha-filter-toggle { padding-inline: 8px; }
 }
 @container (max-width: 210px) {
   .alpha-toolbar, .alpha-signal-strip, .alpha-pools thead, .alpha-pools td { display: none; }

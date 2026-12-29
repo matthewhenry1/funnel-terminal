@@ -2,8 +2,11 @@ import { QueryClient, QueryClientProvider, skipToken, useQuery } from "@tanstack
 import { useEffect, useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
 import type { z } from "zod";
-import type { alphaCandidatesOutput, alphaTape, alphaToken, curatedMarketDirectorySchema } from "../mcp/contracts.js";
+import type { alphaCandidatesOutput, alphaTape, alphaToken, alphaWalletsOutput, curatedMarketDirectorySchema } from "../mcp/contracts.js";
 import { AlphaResearchDetail, SwapReceipts, TokenGlyph, age, formatSwapCount, short, stamp } from "./AlphaActivity.js";
+import type { marketSentimentSchema } from "../market/sentiment-schema.js";
+import { AlphaSentiment } from "./AlphaSentiment.js";
+import { AlphaWallets } from "./AlphaWallets.js";
 import { TokenArtwork } from "./TokenArtwork.js";
 import { CuratedMarketDetail, marketPrice, type CuratedMarket, type PoolTape, type UsdReference } from "./CuratedMarketDetail.js";
 import { usePanel } from "./PanelHandle.js";
@@ -88,6 +91,7 @@ function Criteria({ criteria, reason }: { criteria?: Board["criteria"]; reason?:
     <summary aria-label="Signal coverage and criteria" title="Signal coverage and criteria">ⓘ</summary>
     <dl>
     {reason === "rpc_rate_limited" && <div><dt>Scan delay</dt><dd>The Robinhood Chain provider is limiting requests. Ranking resumes after a verified scan.</dd></div>}
+    {reason === "coverage_budget" && <div><dt>Partial scan</dt><dd>The 25-minute window exceeded the collector’s request budget. Ranking resumes when the collector verifies a complete window.</dd></div>}
     {reason === "log_window_failed" && <div><dt>Scan delay</dt><dd>The collector could not verify a complete block of launch logs. Ranking resumes after a verified scan.</dd></div>}
     <div><dt>Eligible pools</dt><dd>Named Pons v3 pools quoted in native ETH. The latest observed window must be complete, unambiguous and end
       within the last hour. {criteria ? `The pilot requires ${criteria.minCountedBuys} counted buys and ${eth(criteria.minNetWei)} net inflow.` : "The pilot requires counted buys and material net inflow."}</dd></div>
@@ -156,6 +160,7 @@ function PoolTable({ markets, selected, inspect, references, navigation }: {
   const sortValue = sorting ? sorting.key + (sorting.ascending ? ":asc" : "") : "";
   if (!markets.length) return null;
   const search = searchText.trim().toLowerCase();
+  const filtersActive = Boolean(network || minVolume || search);
   const allNetworks = [...new Set(markets.map(market => market.network))];
   const rows = markets.map(market => {
     const quote = market.quoteUnit === "SOL" ? "SOL" : market.chain === "eip155:1" ? "ETH" : null;
@@ -191,9 +196,10 @@ function PoolTable({ markets, selected, inspect, references, navigation }: {
     <div className="alpha-toolbar">
       {navigation}
       <button type="button" className="alpha-filter-toggle" aria-expanded={filtersOpen} aria-controls="alpha-pool-filters"
+        data-active={filtersActive || undefined}
         onClick={() => setFiltersOpen(value => !value)}>
         <svg aria-hidden="true" width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><path d="M3 5h14M6 10h8m-6 5h4"/></svg>
-        {network || minVolume || searchText ? "Filters active" : "Filters"}
+        Filters{filtersActive && <span className="visually-hidden"> active</span>}
       </button>
       <div className="alpha-pool-filters" id="alpha-pool-filters" data-open={filtersOpen || undefined}>
       <label className="alpha-filter-search">
@@ -276,6 +282,16 @@ function PoolTable({ markets, selected, inspect, references, navigation }: {
   </section>;
 }
 
+function PoolWalletActivity({ id, poolId }: { id: string; poolId: string }) {
+  const [open, setOpen] = useState(false);
+  const path = "/api/alpha/wallets?" + new URLSearchParams({ id, poolId });
+  const wallets = useAlphaData<z.infer<typeof alphaWalletsOutput>>(open ? path : null);
+  return <details className="alpha-proof" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>Wallets in this pool</summary>
+    {open && <AlphaWallets data={wallets.data} error={wallets.error}/>}
+  </details>;
+}
+
 function CandidateBoard({ board, error, tokenId, poolId, inspect, children }: {
   board: Board | null; error: boolean; tokenId?: string | null; poolId?: string | null;
   inspect: (event: MouseEvent<HTMLAnchorElement>, candidate: Candidate) => void; children: (navigation: ReactNode) => ReactNode;
@@ -283,7 +299,10 @@ function CandidateBoard({ board, error, tokenId, poolId, inspect, children }: {
   const now = Date.now();
   const status = board ? statusCopy[board.status] : statusCopy.unavailable;
   const [sort, setSort] = useState("signal");
-  const [view, setView] = useState(tokenId ? "signals" : "pools");
+  const [view, setView] = useState<"pools" | "signals" | "wallets">(tokenId ? "signals" : "pools");
+  const sentiment = useAlphaData<z.infer<typeof marketSentimentSchema>>(!tokenId && !poolId ? "/api/alpha/sentiment" : null, 300_000);
+  const wallets = useAlphaData<z.infer<typeof alphaWalletsOutput>>(view === "wallets" && !tokenId && !poolId
+    ? "/api/alpha/wallets" : null);
   useEffect(() => {
     if (tokenId) setView("signals");
     if (poolId) setView("pools");
@@ -303,9 +322,11 @@ function CandidateBoard({ board, error, tokenId, poolId, inspect, children }: {
     <button type="button" aria-pressed={view === "signals"} onClick={() => setView("signals")}>Signals
       {rows.length > 0 && <small>{rows.length}</small>}
     </button>
+    {!tokenId && !poolId && <button type="button" aria-pressed={view === "wallets"} onClick={() => setView("wallets")}>Wallets</button>}
   </nav>;
   return <div className="alpha-scan" id="alpha-scan">
     <h1 id="alpha-board-title" className="visually-hidden" tabIndex={-1}>Alpha</h1>
+    {!tokenId && !poolId && <AlphaSentiment data={sentiment.data} error={sentiment.error}/>}
     {view === "pools" && <div className="alpha-signal-strip" aria-label="Latest Robinhood Chain signals">
       <button type="button" onClick={() => setView("signals")} className="alpha-strip-label" aria-label="Open Robinhood signals">
         <span aria-hidden="true" data-active={rows.length > 0 || undefined}/> Robinhood <span aria-hidden="true">›</span>
@@ -320,7 +341,8 @@ function CandidateBoard({ board, error, tokenId, poolId, inspect, children }: {
         board?.status === "observed" ? "No qualifying signals" : status}</span>}
     </div>}
     <div hidden={view !== "pools"}>{children(navigation)}</div>
-    {view === "signals" && <div className="alpha-toolbar alpha-signal-toolbar">{navigation}</div>}
+    {view !== "pools" && <div className="alpha-toolbar alpha-signal-toolbar">{navigation}</div>}
+    {view === "wallets" && !tokenId && !poolId && <AlphaWallets data={wallets.data} error={wallets.error}/>}
     {view === "signals" && <section className="panel alpha-board" data-compact={rows.length === 0 || undefined} aria-label="Alpha signals">
       <header className="section-head alpha-board-head">
         <div className="alpha-board-scope">
@@ -406,6 +428,7 @@ function AlphaWorkspace({ active, dark, tokenId, onSelectToken, references }: Al
   const tape = useAlphaData<Tape>(active && tokenId && (candidate || detail.data?.launch?.pool)
     ? "/api/alpha/tape?" + new URLSearchParams({ id: tokenId }) : null, 12_000, Boolean(paused));
   const displayedTape = paused ?? tape;
+  const signalPool = detail.data?.launch?.pool?.id ?? candidate?.poolId;
 
   useEffect(() => {
     function syncPool() { setPoolId(new URLSearchParams(location.search).get("pool")); }
@@ -474,7 +497,10 @@ function AlphaWorkspace({ active, dark, tokenId, onSelectToken, references }: Al
             back={<a className="alpha-back" href="/alpha" onClick={closeDetail} aria-label="Back to signals" title="Back to signals">←</a>}
             error={detail.error} pending={!detail.data} signal={candidate ? <SignalSummary candidate={candidate}
               current={Boolean(boardCandidate && !board.error && Date.now() - candidate.window.throughAt <= (board.data?.lookbackMs ?? 0))}/> : undefined}
-            evidence={candidate ? <SignalEvidence candidate={candidate} token={detail.data}/> : undefined}/>}
+            evidence={candidate || (tokenId && signalPool) ? <>
+              {candidate && <SignalEvidence candidate={candidate} token={detail.data}/>}
+              {tokenId && signalPool && <PoolWalletActivity id={tokenId} poolId={signalPool}/>}
+            </> : undefined}/>}
       </aside>}
     </div>
   </main>;

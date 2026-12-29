@@ -1,0 +1,67 @@
+.alpha-wallets { min-width: 0; border-radius: var(--surface-radius); background: var(--section); box-shadow: var(--surface-shadow); }
+.alpha-wallets-head {
+  display: flex; align-items: start; justify-content: space-between; flex-wrap: wrap; gap: 5px 12px;
+  padding: 11px var(--gutter) 7px;
+}
+.alpha-wallets-head h2 { margin: 0 0 3px; font-size: 15px; }
+.alpha-wallets-head p, .alpha-wallets-counts, .alpha-wallets-foot { margin: 0; color: var(--muted); font-size: 11px; }
+.alpha-wallets-through { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.alpha-wallets-counts { padding: 0 var(--gutter) 9px; line-height: 1.45; }
+.alpha-wallets-counts strong { color: var(--ink); font-weight: 620; }
+.alpha-wallets-empty { margin: 0; border-top: 1px solid var(--border); padding: 16px var(--gutter); color: var(--muted); font-size: 12px; }
+
+.alpha-wallet-table { width: 100%; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
+.alpha-wallet-table :is(th, td) { padding: 6px 9px; border-top: 1px solid var(--border); text-align: end; }
+.alpha-wallet-table :is(th, td):first-child { padding-inline-start: var(--gutter); text-align: start; }
+.alpha-wallet-table :is(th, td):last-child { padding-inline-end: var(--gutter); }
+.alpha-wallet-table thead { color: var(--muted); font-size: 11px; }
+.alpha-wallet-table thead th { font-weight: 560; white-space: nowrap; }
+.alpha-wallet-table tbody { font-size: 12px; }
+.alpha-wallet-row:is(:hover, :focus-within, [data-expanded]) { background: var(--soft); }
+.alpha-wallet-row th { font-weight: 600; }
+.alpha-wallet-row small { display: block; color: var(--muted); font-size: 10px; font-weight: 470; }
+.alpha-wallet-address { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; text-decoration: none; white-space: nowrap; }
+.alpha-wallets a { color: var(--accent); }
+.alpha-wallets a:hover { text-decoration: underline; text-underline-offset: 2px; }
+.alpha-wallet-address span { font-family: system-ui, sans-serif; font-size: 10px; }
+.alpha-wallet-counts { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 1px 8px; }
+.alpha-wallet-counts span { white-space: nowrap; }
+.alpha-wallet-row > td:nth-last-child(2) { font-weight: 640; }
+.alpha-wallet-toggle {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 36px; min-height: 36px;
+  padding: 4px 7px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--muted);
+  font: inherit; cursor: pointer;
+}
+.alpha-wallet-toggle:is(:hover, [aria-expanded="true"]) { border-color: var(--border); color: var(--ink); }
+.alpha-wallet-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+
+.alpha-wallet-detail-row > td { padding: 9px var(--gutter) 11px; background: var(--panel); }
+.alpha-wallet-detail-row h3 { margin: 10px 0 4px; font-size: 11px; }
+.alpha-wallet-flow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px 12px; margin: 0; }
+.alpha-wallet-flow dt, .alpha-wallet-flow small { color: var(--muted); font-size: 10px; }
+.alpha-wallet-flow dd small { display: inline; }
+.alpha-wallet-flow dd { margin: 2px 0 0; font-weight: 630; overflow-wrap: anywhere; }
+.alpha-wallet-receipts { list-style: none; padding: 0; margin: 0; color: var(--muted); font-size: 11px; }
+.alpha-wallet-receipts li {
+  display: grid; grid-template-columns: minmax(86px, 1fr) minmax(24px, .6fr) minmax(58px, .85fr) minmax(0, 1fr) auto;
+  gap: 3px 8px; align-items: baseline; padding: 4px 0; border-top: 1px solid var(--border);
+}
+.alpha-wallet-receipts :is(a, time) { white-space: nowrap; }
+.alpha-wallet-receipt-amount { color: var(--ink); }
+.alpha-wallet-receipts a:last-child { text-align: end; }
+.alpha-wallets-foot {
+  display: flex; justify-content: space-between; flex-wrap: wrap; gap: 5px 12px;
+  padding: 8px var(--gutter); border-top: 1px solid var(--border);
+}
+.alpha-wallets-foot details { max-width: 74ch; margin: 0; padding: 0; border: 0; }
+.alpha-wallets-foot details[open] { flex-basis: 100%; }
+.alpha-wallets-foot details p { margin: 5px 0 0; line-height: 1.45; }
+
+@media (max-width: 620px) {
+  .alpha-wallet-table :is(th, td) { padding-inline: 5px; }
+  .alpha-wallet-table .alpha-wallet-gross, .alpha-wallet-toggle > span { display: none; }
+  .alpha-wallet-counts { flex-direction: column; }
+  .alpha-wallet-toggle { min-width: 36px; min-height: 44px; }
+  .alpha-wallet-receipts li { grid-template-columns: minmax(86px, 1fr) 28px minmax(58px, 1fr) auto; gap: 2px 5px; }
+  .alpha-wallet-receipts a:nth-last-child(2) { grid-area: 2 / 1 / auto / 4; }
+}

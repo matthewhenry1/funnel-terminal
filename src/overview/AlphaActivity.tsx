@@ -282,7 +282,7 @@ export function AlphaResearchDetail({ token, candidate, pending, error, back, si
             <div><dt>Estimated FDV</dt><dd>{fdv ? `Reported total supply as of ${stamp.format(fdv.supplyAt)} × pool mark at ${stamp.format(fdv.priceAt)}` :
               "A recent swap mark and onchain total supply are required."}</dd></div>
             <div><dt>Circulating market cap</dt><dd>Circulating supply unverified.</dd></div>
-            <div><dt>Executable depth and wallet activity</dt><dd>Unavailable for this research profile.</dd></div>
+            <div><dt>Executable depth</dt><dd>Unavailable for this research profile.</dd></div>
             {flow && <div><dt>Latest activity snapshot</dt><dd>{flow.fromAt != null && flow.throughAt != null &&
               `${stamp.format(flow.fromAt)}–${stamp.format(flow.throughAt)} · `}{flow.status === "stale" ? "Last retained" : flow.complete ? "Complete" : "Partial"}
               {` · ${formatSwapCount(flow.buys, "buy")} · ${formatSwapCount(flow.sells, "sell")} · ${flow.excluded} excluded · ${eth(flow.buyWei)} in · ${eth(flow.sellWei)} out`}

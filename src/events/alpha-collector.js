@@ -6,6 +6,7 @@ import { collectTokenMetadata, emptyAlphaToken, launchContext, metadataMaxAge, t
 import { collectCuratedMarket, curatedMarketDirectory, curatedMarkets, emptyCuratedMarket, marketMaxFinalityLagMs } from "../onchain/curated-markets.js";
 import { alphaCandidateHistoryMs, alphaCandidates, defaultAlphaCandidateLimit, maxAlphaCandidateLimit } from "../onchain/alpha-candidates.js";
 import { advancePoolTape, emptyPoolTape, poolTapeDisplayLimit } from "../onchain/alpha-pool-tape.js";
+import { emptyAlphaWallets, summarizeWalletActivity } from "../onchain/robinhood-wallet-activity.js";
 import { emptyAlphaTape, RobinhoodTape } from "../onchain/robinhood-tape.js";
 
 const maxWindow = 2000;
@@ -546,6 +547,30 @@ export class AlphaCollector {
       rows: rows.map(item => ({ ...item, rank: null, unrankedReason: "stale_window" })) };
   }
 
+  wallets({ id, poolId } = {}) {
+    const current = this.activity();
+    const row = this.rows(`SELECT windows.payload FROM alpha_activity_windows windows
+      WHERE json_extract(windows.payload, '$.status') = 'observed' AND json_extract(windows.payload, '$.complete') = 1
+        AND (? IS NULL OR EXISTS (SELECT 1 FROM json_each(windows.payload, '$.rows') pool
+          WHERE json_extract(pool.value, '$.token') = ? AND (? IS NULL OR json_extract(pool.value, '$.poolId') = ?)))
+      ORDER BY windows.observed_at DESC LIMIT 1`, id ?? null, id ?? null, poolId ?? null, poolId ?? null)[0];
+    if (!row) return emptyAlphaWallets({ id, poolId }, current.reason ?? "no_complete_wallet_window");
+    const snapshot = JSON.parse(row.payload);
+    const pool = id ? snapshot.rows.find(row => row.token === id && (!poolId || row.poolId === poolId)) : null;
+    const pools = new Map((pool ? [pool] : snapshot.rows).map(row => [row.poolId, row]));
+    if (!pools.size) return emptyAlphaWallets({ id, poolId }, "no_complete_wallet_window");
+    const { fromAt, throughAt, observedAt, fromBlock, throughBlock, rpcSource, complete } = snapshot;
+    const coverage = { fromAt, throughAt, observedAt, fromBlock, throughBlock, rpcSource, complete };
+    const ids = [...pools.keys()];
+    const placeholders = ids.map(() => "?").join(", ");
+    const evidence = this.rows(`SELECT payload FROM alpha_activity_evidence WHERE block BETWEEN ? AND ?
+      AND json_extract(payload, '$.raw.log.topics[1]') IN (${placeholders})`, fromBlock, throughBlock, ...ids)
+      .map(record => JSON.parse(record.payload));
+    const staleReason = current.status === "observed" && current.complete && current.throughBlock === throughBlock
+      ? null : current.reason ?? "last_complete_wallet_window";
+    return summarizeWalletActivity({ id, poolId: pool?.poolId }, coverage, evidence, pools, staleReason);
+  }
+
   candidates({ limit = defaultAlphaCandidateLimit } = {}, current = this.activity()) {
     const now = Date.now();
     const retained = current.status === "observed" && current.complete ? this.rows(
@@ -863,6 +888,7 @@ export class AlphaCollector {
     if (pathname === "/events") return Response.json(this.events(await request.json()));
     if (pathname === "/activity") return Response.json(this.activity());
     if (pathname === "/candidates") return Response.json(this.candidates(await request.json()));
+    if (pathname === "/wallets") return Response.json(this.wallets(await request.json()));
     if (pathname === "/token") return Response.json(this.token(await request.json()));
     if (pathname === "/tape") return Response.json(await this.tape(await request.json()));
     if (pathname === "/tape-cache") return Response.json(await this.tape(await request.json(), true));

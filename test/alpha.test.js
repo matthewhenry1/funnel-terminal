@@ -285,6 +285,90 @@ test("signal publications replay their original verified evidence across restart
   assert.deepEqual((await call(amended.nextCursor)).events, []);
 });
 
+test("Alpha wallet activity reconciles exact token transfers across retained pools and keeps ambiguous receipts out", async t => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  const collector = new AlphaCollector(durableState(db));
+  const { launch, data } = swapFixtures;
+  const [launchTrade, buy, oldSell, sell] = data;
+  const currentTime = sell.block.at + 1700;
+  t.mock.method(Date, "now", () => currentTime);
+  t.mock.method(globalThis, "fetch", () => { throw new Error("A stored wallet read must not request upstream data"); });
+  const router = "0x" + "a".repeat(40);
+  const alternateCaller = "0x" + "b".repeat(40);
+  const poolB = "0x" + "c".repeat(64);
+  function decodeTrade(entry, poolId, from, to) {
+    const swap = { ...entry.log, topics: [v4Swap, poolId, "0x" + "0".repeat(24) + router.slice(2)] };
+    const receipt = { ...entry.receipt, from, to, logs: entry.receipt.logs.map(log => log.logIndex === swap.logIndex ? swap : log) };
+    return decodePoolSwap(swap, receipt, entry.block, { ...launch, pool: { ...launch.pool, id: poolId } });
+  }
+  const logs = [
+    decodePoolSwap(launchTrade.log, launchTrade.receipt, launchTrade.block, launch),
+    decodeTrade(buy, launch.pool.id, buy.receipt.from, router),
+    decodeTrade(oldSell, launch.pool.id, alternateCaller),
+    decodeTrade(sell, poolB, sell.receipt.from, router),
+  ];
+  assert.deepEqual(logs.map(row => row.exclusion), ["launch", null, null, null]);
+  const poolRows = [launch.pool.id, poolB].map(poolId => signalRow(1, launch.launchedAt, {
+    token: launch.id, contract: launch.contract, poolId,
+  }));
+  const top = { ...sell.block, hash: sell.log.blockHash };
+  const snapshot = signalWindow(top.at, top.number, poolRows, { fromBlock: launch.block, rpcSource: "Pinax Robinhood Chain RPC + Robinhood Chain RPC" });
+  collector.save({ head: top, reason: null, floor: 0 });
+  const storeWindow = window => db.prepare("INSERT INTO alpha_activity_windows VALUES (?, ?, ?)")
+    .run(window.observedAt, window.throughBlock, JSON.stringify(window));
+  storeWindow(snapshot);
+  for (const evidence of logs) {
+    db.prepare("INSERT INTO alpha_activity_evidence VALUES (?, ?, ?, ?)").run(
+      evidence.raw.log.transactionHash, evidence.raw.block.number, snapshot.observedAt, JSON.stringify(evidence));
+  }
+  const result = collector.wallets();
+  assert.equal(result.state, "observed");
+  assert.equal(result.id, null);
+  assert.equal(result.poolId, null);
+  assert.deepEqual(result.totals, { observedSwaps: 4, attributedSwaps: 2, unattributedSwaps: 1, excludedSwaps: 1, addresses: 1 });
+  const [address] = result.rows;
+  assert.equal(address.address, "0x2616ff4eddeb884a9a348235848182a0b7db76db");
+  assert.notEqual(address.address, buy.receipt.from);
+  assert.equal(address.buys, 1);
+  assert.equal(address.sells, 1);
+  assert.equal(address.pools.length, 2);
+  assert.equal(address.poolGrossWei, (BigInt(logs[1].action.quoteWei) + BigInt(logs[3].action.quoteWei)).toString());
+  assert.equal(address.swaps[0].transaction, sell.log.transactionHash);
+  assert.equal(address.swaps[0].transactionFrom, sell.receipt.from);
+  assert.equal(address.swaps[0].transactionTo, router);
+  assert.equal(address.swaps[0].poolCaller, router);
+
+  const origin = "https://terminal.example";
+  const env = { ALPHA_COLLECTOR: { getByName: () => ({ fetch: (input, init) => collector.fetch(new Request(input, init)) }) } };
+  const read = query => worker.fetch(new Request(origin + "/api/alpha/wallets" + query), env);
+  assert.equal((await read("?poolId=" + poolB)).status, 400);
+  assert.equal((await read("?id=" + launch.id + "&id=" + launch.id)).status, 400);
+  const client = new Client({ name: "alpha-wallets-test", version: "1.0.0" });
+  await client.connect(new StreamableHTTPClientTransport(new URL(origin + "/mcp"), {
+    fetch: (input, init) => worker.fetch(new Request(input, init), env),
+  }));
+  t.after(() => client.close());
+  const call = async args => {
+    const mcp = await client.callTool({ name: "get_alpha_wallets", arguments: args });
+    assert.equal(mcp.isError, undefined, JSON.stringify(mcp.content));
+    const browser = await (await read("?" + new URLSearchParams(args))).json();
+    assert.deepEqual(mcp.structuredContent, browser);
+    return browser;
+  };
+  assert.deepEqual(await call({}), result);
+  const scoped = await call({ id: launch.id, poolId: poolB });
+  assert.equal(scoped.poolId, poolB);
+  assert.deepEqual(scoped.totals, { observedSwaps: 1, attributedSwaps: 1, unattributedSwaps: 0, excludedSwaps: 0, addresses: 1 });
+  assert.deepEqual(scoped.rows[0].pools, [{ id: launch.id, poolId: poolB }]);
+  storeWindow({ ...snapshot, observedAt: snapshot.observedAt + 1, throughBlock: snapshot.throughBlock + 1, complete: false });
+  const stale = await call({});
+  assert.equal(stale.state, "stale");
+  assert.equal(stale.coverage.throughBlock, result.coverage.throughBlock);
+  assert.deepEqual(stale.rows, result.rows);
+  assert.equal((await call({ id: "4663:0x" + "d".repeat(40) })).state, "unavailable");
+});
+
 test("covered pools share finalized snapshots through HTTP and MCP across RPC failover and outage", async t => {
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());

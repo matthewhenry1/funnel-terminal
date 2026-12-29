@@ -204,6 +204,21 @@ export const alphaCandidatesOutput = z.strictObject({
   lookbackMs: count, poolsReviewed: count, eligibleCount: count, currentWindow: candidateWindow.nullable(),
   candidates: z.array(alphaCandidate).max(maxAlphaCandidateLimit),
 });
+export const alphaWalletsInput = z.strictObject({ id: alphaId.optional(), poolId: hash.optional() })
+  .refine(({ id, poolId }) => !poolId || !!id, "A pool requires its token ID");
+const alphaWalletSwap = alphaSwap.extend({ poolId: hash, transactionFrom: address, transactionTo: address, poolCaller: address });
+export const alphaWalletsOutput = z.strictObject({
+  id: alphaId.nullable(), poolId: hash.nullable(), state: alphaFlowStatus, reason: z.string().nullable(),
+  method: z.literal("exact_token_transfer_pool_flow_v1"), quoteUnit: z.literal("ETH"),
+  coverage: candidateWindow.extend({ complete: z.literal(true) }).nullable(),
+  totals: z.strictObject({ observedSwaps: count, attributedSwaps: count, unattributedSwaps: count, excludedSwaps: count, addresses: count }),
+  rows: z.array(z.strictObject({
+    address, sourceUrl: z.url(), buys: count, sells: count,
+    poolBuyWei: z.string().regex(/^\d+$/), poolSellWei: z.string().regex(/^\d+$/),
+    poolGrossWei: z.string().regex(/^\d+$/), poolNetWei: z.string().regex(/^-?\d+$/),
+    pools: z.array(z.strictObject({ id: alphaId, poolId: hash })).max(8), swaps: z.array(alphaWalletSwap).max(6),
+  })).max(10),
+});
 export const alphaTokenInput = z.strictObject({ id: alphaId });
 export const alphaTape = z.strictObject({
   id: alphaId, poolId: hash.nullable(), state: z.enum(["observed", "stale", "unavailable"]), reason: z.string().nullable(),

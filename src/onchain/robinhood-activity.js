@@ -7,7 +7,7 @@ export const nativeEth = "0x" + "0".repeat(40);
 export const v4Swap = "0x40e9cecb9f5f1f1c5b9c97dec2917b7ee92e57ba5563708daca94dd84ad7112f";
 const v3Swap = "0xc42079f94a6350d7e6235f29174924f928cc2ac818eb64fed8004e115fbcca67";
 const modifyLiquidity = "0xf208f4912782fd25c7f114ca3723a2d5dd6f3bcc3ac8db5af63baa85f711d5ec";
-const transfer = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+export const erc20Transfer = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 const maxBlocks = 20_000;
 const maxLogs = 100;
 
@@ -59,9 +59,10 @@ export function decodePoolSwap(log, receipt, block, launch, { includeSignalExclu
     direction, at: block.at, block: block.number, transaction: log.transactionHash,
     quoteWei: (quote < 0n ? -quote : quote).toString(), tokenDeltaRaw: token.toString(),
     sourceUrl: explorer + "/tx/" + log.transactionHash };
-  return { action, exclusion, raw: { block, log, transactionFrom: receipt.from,
+  const transactionTo = /^0x[0-9a-f]{40}$/.test(receipt.to ?? "") ? receipt.to : null;
+  return { action, exclusion, raw: { block, log, transactionFrom: receipt.from, transactionTo,
     receiptEvidence: receipt.logs.filter(item => item.address === launch.pool.manager ||
-      item.address === ponsV3.emitter || (item.address === launch.contract && item.topics?.[0] === transfer) ||
+      item.address === ponsV3.emitter || (item.address === launch.contract && item.topics?.[0] === erc20Transfer) ||
       item.topics?.[0] === v3Swap) } };
 }
 

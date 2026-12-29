@@ -4,6 +4,7 @@ import { filingWire, hasCompanyNews, queryCompanyNews } from "./market/company-n
 import { compareWireItems } from "./market/wire-channels.js";
 import { queryOverview } from "./overview/fixtures.js";
 import { queryMarketData } from "./market/sources.js";
+import { marketSentiment, sentimentEquityIds } from "./market/sentiment.js";
 import { marketCapForQuote } from "./market/market-cap.js";
 import { perpetualRanges, queryPerpetual } from "./market/hyperliquid-perpetuals.js";
 import { defaultTradeTicker, perpetualMarket, perpetualTickers, stockTokenPair } from "./market/venue-markets.js";
@@ -15,11 +16,12 @@ import { handlePaperReplay } from "./agent/paper-replay.js";
 import { historyRanges } from "./market/history.js";
 import { instruments, liveSources, tendies } from "./market/instruments.js";
 import { handleMcpRequest } from "./mcp/server.js";
-import { alphaCandidatesInput, alphaEventsInput, alphaTokenInput, curatedMarketsInput, poolTapeInput, launchInput } from "./mcp/contracts.js";
+import { alphaCandidatesInput, alphaEventsInput, alphaTokenInput, alphaWalletsInput, curatedMarketsInput, poolTapeInput, launchInput } from "./mcp/contracts.js";
 import { emptyAlphaCandidates } from "./onchain/alpha-candidates.js";
 import { handleTokenLookup } from "./onchain/token-lookup.js";
 import { handlePortfolio } from "./onchain/portfolio.js";
 import { emptyPoolActivity } from "./onchain/robinhood-activity.js";
+import { emptyAlphaWallets } from "./onchain/robinhood-wallet-activity.js";
 import { emptyAlphaToken } from "./onchain/robinhood-research.js";
 import { emptyPoolTape } from "./onchain/alpha-pool-tape.js";
 import { emptyAlphaTape } from "./onchain/robinhood-tape.js";
@@ -53,6 +55,7 @@ async function alphaRead(env, path, args = {}) {
   }
   if (path === "activity") return emptyPoolActivity("chain_activity_feed_not_connected");
   if (path === "candidates") return emptyAlphaCandidates("chain_activity_feed_not_connected", args.limit);
+  if (path === "wallets") return emptyAlphaWallets(args, "chain_activity_feed_not_connected");
   if (path === "token") return emptyAlphaToken(args.id, "chain_activity_feed_not_connected");
   if (path === "tape" || path === "tape-cache") return emptyAlphaTape(args.id, "chain_activity_feed_not_connected");
   if (path === "pool-tape" || path === "pool-tape-live") return emptyPoolTape(args.id, "pool_tape_not_connected");
@@ -89,6 +92,20 @@ function listedHistoryRequest(env, id, range, interval, { collect = false, asOf 
   if (collect) query.set("collect", "1");
   if (asOf !== undefined) query.set("asOf", String(asOf));
   return collector(env, "listed-history:" + listedSeriesId(id, interval), "listed-history?" + query);
+}
+
+async function readAlphaSentiment(env) {
+  if (!env.MARKET_COLLECTOR) return marketSentiment({});
+  const [crypto, ...equities] = await Promise.allSettled([
+    collector(env, "alpha-crypto-sentiment", "alpha-crypto-sentiment?peek=1")
+      .then(response => response.ok ? response.json() : null),
+    ...sentimentEquityIds.map(id => listedHistoryRequest(env, id, "1M", "30m")
+      .then(response => response.ok ? response.json() : null)),
+  ]);
+  return marketSentiment({
+    cryptoSnapshot: crypto.status === "fulfilled" ? crypto.value : null,
+    equityHistories: equities.map(result => result.status === "fulfilled" ? result.value : null),
+  });
 }
 
 async function collectPilotHistory(env) {
@@ -459,6 +476,7 @@ export default {
         tendies: collector(env, "tendies-trades", "tendies-candles?collect=1"),
         listedHistory: collectPilotHistory(env),
         requestedData: collectRequestedData(env),
+        alphaSentiment: collector(env, "alpha-crypto-sentiment", "alpha-crypto-sentiment?collect=1"),
       }),
     };
     const [filings, ...other] = await Promise.allSettled(Object.values(tasks));
@@ -498,8 +516,10 @@ function serve(request, env = {}, context) {
           emptyReason: "pending_collection", quote: null, book: null, candles: [] };
       },
       alphaLaunches: args => alphaRead(env, "launches", args),
+      alphaSentiment: () => readAlphaSentiment(env),
       alphaActivity: env.ALPHA_COLLECTOR ? () => alphaRead(env, "activity") : undefined,
       alphaCandidates: args => alphaRead(env, "candidates", args),
+      alphaWallets: args => alphaRead(env, "wallets", args),
       alphaEvents: env.ALPHA_COLLECTOR ? args => alphaRead(env, "events", args) : undefined,
       alphaToken: env.ALPHA_COLLECTOR ? args => alphaRead(env, "token", args) : undefined,
       alphaTape: env.ALPHA_COLLECTOR ? args => alphaRead(env, "tape-cache", args) : undefined,
@@ -557,6 +577,11 @@ function serve(request, env = {}, context) {
       return new Response(response.body, { headers });
     }).catch(() => Response.json({ error: "Hyperliquid perpetual unavailable" }, { status: 503, headers }));
   }
+  if (pathname === "/api/alpha/sentiment") {
+    if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
+    if (searchParams.size) return Response.json({ error: "Invalid Alpha query" }, { status: 400 });
+    return readAlphaSentiment(env).then(data => Response.json(data, { headers: { "Cache-Control": "no-store" } }));
+  }
   if (pathname === "/api/alpha/activity") {
     if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
     if (searchParams.size) return Response.json({ error: "Invalid Alpha query" }, { status: 400 });
@@ -569,6 +594,14 @@ function serve(request, env = {}, context) {
     const parsed = alphaCandidatesInput.safeParse(query);
     if (!parsed.success || searchParams.size > 1) return Response.json({ error: "Invalid Alpha query" }, { status: 400 });
     return alphaRead(env, "candidates", parsed.data).then(data => Response.json(data, { headers: { "Cache-Control": "no-store" } }));
+  }
+  if (pathname === "/api/alpha/wallets") {
+    if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
+    const parsed = alphaWalletsInput.safeParse(Object.fromEntries(searchParams));
+    if (!parsed.success || searchParams.size !== Object.keys(parsed.data).length) {
+      return Response.json({ error: "Invalid Alpha query" }, { status: 400 });
+    }
+    return alphaRead(env, "wallets", parsed.data).then(data => Response.json(data, { headers: { "Cache-Control": "no-store" } }));
   }
   if (pathname === "/api/alpha/token" || pathname === "/api/alpha/tape") {
     if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });

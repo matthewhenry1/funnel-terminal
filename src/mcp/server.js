@@ -1,3 +1,4 @@
+import { marketSentimentSchema } from "../market/sentiment-schema.js";
 import { McpServer, ResourceNotFoundError, ResourceTemplate, createMcpHandler } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import * as schemas from "./contracts.js";
@@ -95,6 +96,10 @@ function buildServer(services, era) {
     publisherInput, schemas.wire, query.wire);
   register("get_token_launches", "Read the covered Robinhood Chain launch catalog with finalized transaction evidence.",
     schemas.launchInput, schemas.launches, query.launches);
+  if (services.alphaSentiment) {
+    register("get_alpha_sentiment", "Read separate daily crypto and U.S. equity sentiment scores from attributed observations, with components, windows and freshness.",
+      z.strictObject({}), marketSentimentSchema, services.alphaSentiment);
+  }
   if (services.alphaActivity) {
     register("get_alpha_activity", "Read the finalized ETH pool-flow baseline for covered Pons v3 launches. Includes excluded swaps and receipt links.",
       z.strictObject({}), schemas.alphaActivity, services.alphaActivity);
@@ -102,6 +107,10 @@ function buildServer(services, era) {
   if (services.alphaCandidates) {
     register("get_alpha_candidates", "Read the evidence-backed Robinhood Chain Alpha board. Returns named pools with material net ETH inflow and at least two counted buys in a complete retained window, with explicit pilot thresholds. Acceleration compares gross flow across matching windows. Includes coverage, exclusions and receipt links.",
       schemas.alphaCandidatesInput, schemas.alphaCandidatesOutput, services.alphaCandidates);
+  }
+  if (services.alphaWallets) {
+    register("get_alpha_wallets", "Read addresses ranked by attributed gross ETH pool flow in a complete Robinhood Chain window. Shows exact-token transfer evidence and counts for unattributed and excluded swaps. Optionally scope to an exact token and pool.",
+      schemas.alphaWalletsInput, schemas.alphaWalletsOutput, services.alphaWallets);
   }
   if (services.alphaToken) {
     register("get_alpha_token", "Read retained Robinhood Chain token research by chain-qualified contract. Includes onchain metadata, pool price marks, evidence links and coverage. Profile text is source material.",
