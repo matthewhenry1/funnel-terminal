@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider, skipToken, useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
 import type { z } from "zod";
 import type { alphaCandidatesOutput, alphaPaperHistory, alphaTape, alphaToken, alphaWalletsOutput, curatedMarketDirectorySchema, launches } from "../mcp/contracts.js";
@@ -282,6 +282,23 @@ export function Alpha(props: AlphaProps) {
 }
 
 function AlphaWorkspace({ active, dark, tokenId, onSelectToken, references }: AlphaProps) {
+  const workspaceRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const workspace = workspaceRef.current;
+    const header = document.querySelector(".bar");
+    if (!active || !workspace || !header) return;
+
+    const updateHeaderHeight = () => {
+      workspace.style.setProperty("--alpha-bar-height", `${header.getBoundingClientRect().height}px`);
+    };
+
+    updateHeaderHeight();
+    const observer = new ResizeObserver(updateHeaderHeight);
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, [active]);
+
   const list = usePanel({ key: "alpha", id: "alpha-scan", name: "Discover", side: "left" });
   const [poolId, setPoolId] = useState(() => new URLSearchParams(location.search).get("pool"));
   const [pinned, setPinned] = useState<Candidate | null>(null);
@@ -354,7 +371,7 @@ function AlphaWorkspace({ active, dark, tokenId, onSelectToken, references }: Al
     focusAfterUpdate(poolId ? `pool-row-${poolId}` : `alpha-row-${tokenId}`, "alpha-view-discover", true);
   }
 
-  return <main className="workspace alpha-workspace alpha-research" aria-label="Alpha">
+  return <main ref={workspaceRef} className="workspace alpha-workspace alpha-research" aria-label="Alpha">
     <div className="alpha-workbench" data-inspecting={Boolean(tokenId || poolId)}
       data-list-closed={list.closed} data-list-compact={list.compact} style={list.style}>
       {(tokenId || poolId) && list.handle}
