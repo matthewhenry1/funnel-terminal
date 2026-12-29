@@ -28,3 +28,11 @@
   .alpha-discovery th, .alpha-discovery td { padding-inline: 5px; }
   .alpha-discovery-source { margin-inline-start: 0; }
 }
+
+.alpha-discovery-networks {
+  width: fit-content;
+  margin-block: 12px 1px;
+}
+.alpha-launch-discovery th:first-child { width: 62%; }
+.alpha-launch-discovery .alpha-launch-receipt { margin-inline-start: auto; color: var(--accent); }
+.alpha-launch-discovery .alpha-launch-receipt:hover { text-decoration: underline; text-underline-offset: 3px; }

@@ -1,7 +1,8 @@
 import { useState } from "react";
 import type { z } from "zod";
+import type { launches } from "../mcp/contracts.js";
 import type { alphaDiscoveryOutput } from "../onchain/alpha-discovery.js";
-import { age, stamp, TokenGlyph } from "./AlphaActivity.js";
+import { age, short, stamp, TokenGlyph } from "./AlphaActivity.js";
 import "./alpha-discovery.css";
 
 type Discovery = z.infer<typeof alphaDiscoveryOutput>;
@@ -20,6 +21,7 @@ export function AlphaDiscovery({ data, error, mode, onMode }: {
   const delayed = data?.state === "stale" || (error && retrievedAt !== null);
   const pending = !error && (!data || data.reason === "pending_collection");
   const status = pending ? "Checking Jupiter…" : delayed ? "Delayed" :
+    data?.reason === "rate_limited" ? "Jupiter rate limited" :
     error || data?.state === "unavailable" ? "Feed unavailable" : null;
 
   return <section className="alpha-discovery" aria-labelledby="alpha-discovery-title">
@@ -59,5 +61,48 @@ export function AlphaDiscovery({ data, error, mode, onMode }: {
       </tr>)}</tbody>
     </table> : !status && <p className="alpha-empty" role="status">
       {memeFilter ? "Jupiter hasn’t tagged any tokens in this list as memes." : "Jupiter returned an empty list."}</p>}
+  </section>;
+}
+
+type Launches = z.infer<typeof launches>;
+
+export function AlphaLaunchDiscovery({ data, error }: { data: Launches | null; error: boolean }) {
+  const now = Date.now();
+  const through = data?.coverage?.throughAt ?? null;
+  const entries = data?.launches ?? [];
+  const symbolCounts = new Map<string, number>();
+  for (const launch of entries) {
+    const symbol = launch.identity?.symbol;
+    if (symbol) symbolCounts.set(symbol, (symbolCounts.get(symbol) ?? 0) + 1);
+  }
+  const status = error || data?.state === "unavailable" ? "Launch feed unavailable" :
+    !data ? "Checking Robinhood Chain…" : through !== null && now - through > 30 * 60_000 ? "Delayed" : null;
+  return <section className="alpha-discovery alpha-launch-discovery" aria-labelledby="alpha-launch-discovery-title">
+    <header className="alpha-discovery-header">
+      <h2 id="alpha-launch-discovery-title">New Pons launches</h2>
+      <div className="alpha-discovery-source">
+        {status && <span role="status">{status}</span>}
+        {through !== null && <time dateTime={new Date(through).toISOString()} title={stamp.format(through)}>
+          Finalized through {stamp.format(through)}
+        </time>}
+      </div>
+    </header>
+    {entries.length > 0 ? <table aria-label="Finalized Pons launches">
+      <thead><tr><th scope="col">Token</th><th scope="col">Launched</th><th scope="col">Receipt</th></tr></thead>
+      <tbody>{entries.map(launch => <tr key={launch.evidenceId}>
+        <th scope="row">
+          <a href={`/alpha/${launch.id}`} title={launch.contract}>
+            <TokenGlyph identity={launch.identity} contract={launch.contract} imageUrl={launch.identity?.imageUrl}/>
+            <span><strong>{launch.identity?.symbol || short(launch.contract)}</strong>
+              <small>{(symbolCounts.get(launch.identity?.symbol ?? "") ?? 0) > 1 ?
+                short(launch.contract) : launch.identity?.name || short(launch.contract)}</small></span>
+          </a>
+        </th>
+        <td><time dateTime={new Date(launch.launchedAt).toISOString()} title={stamp.format(launch.launchedAt)}>
+          {age(launch.launchedAt, now)} ago</time></td>
+        <td><a className="alpha-launch-receipt" href={launch.sourceUrl} target="_blank" rel="noreferrer"
+          aria-label={`Launch receipt for ${launch.identity?.symbol || short(launch.contract)}`}>View ↗</a></td>
+      </tr>)}</tbody>
+    </table> : !status && <p className="alpha-empty" role="status">No finalized Pons launches in the retained catalog.</p>}
   </section>;
 }

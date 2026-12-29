@@ -2,11 +2,11 @@ import { QueryClient, QueryClientProvider, skipToken, useQuery } from "@tanstack
 import { useEffect, useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
 import type { z } from "zod";
-import type { alphaCandidatesOutput, alphaTape, alphaToken, alphaWalletsOutput, curatedMarketDirectorySchema } from "../mcp/contracts.js";
+import type { alphaCandidatesOutput, alphaTape, alphaToken, alphaWalletsOutput, curatedMarketDirectorySchema, launches } from "../mcp/contracts.js";
 import { AlphaResearchDetail, SwapReceipts, TokenGlyph, age, formatSwapCount, short, stamp } from "./AlphaActivity.js";
 import type { marketSentimentSchema } from "../market/sentiment-schema.js";
 import type { alphaDiscoveryOutput } from "../onchain/alpha-discovery.js";
-import { AlphaDiscovery } from "./AlphaDiscovery.js";
+import { AlphaDiscovery, AlphaLaunchDiscovery } from "./AlphaDiscovery.js";
 import { AlphaSentiment } from "./AlphaSentiment.js";
 import { AlphaWallets } from "./AlphaWallets.js";
 import { TokenArtwork } from "./TokenArtwork.js";
@@ -304,9 +304,13 @@ function CandidateBoard({ board, error, tokenId, poolId, inspect, children }: {
   const [sort, setSort] = useState("signal");
   const [view, setView] = useState<"pools" | "discover" | "signals" | "wallets">(tokenId ? "signals" : "pools");
   type Discovery = z.infer<typeof alphaDiscoveryOutput>;
+  const [discoveryNetwork, setDiscoveryNetwork] = useState<"robinhood" | "solana">("robinhood");
   const [discoveryMode, setDiscoveryMode] = useState<Discovery["mode"]>("trending");
-  const discovery = useAlphaData<Discovery>(view === "discover" && !tokenId && !poolId
+  const discovering = view === "discover" && !tokenId && !poolId;
+  const discovery = useAlphaData<Discovery>(discovering && discoveryNetwork === "solana"
     ? "/api/alpha/discovery?mode=" + discoveryMode : null);
+  const launchDiscovery = useAlphaData<z.infer<typeof launches>>(discovering && discoveryNetwork === "robinhood"
+    ? "/api/alpha/launches?limit=25" : null);
   const sentiment = useAlphaData<z.infer<typeof marketSentimentSchema>>(!tokenId && !poolId ? "/api/alpha/sentiment" : null, 300_000);
   const wallets = useAlphaData<z.infer<typeof alphaWalletsOutput>>(view === "wallets" && !tokenId && !poolId
     ? "/api/alpha/wallets" : null);
@@ -357,7 +361,16 @@ function CandidateBoard({ board, error, tokenId, poolId, inspect, children }: {
     </div>}
     <div hidden={view !== "pools"}>{children(view === "pools" ? navigation : null)}</div>
     {view !== "pools" && <div className="alpha-toolbar alpha-signal-toolbar">{navigation}</div>}
-    {view === "discover" && !tokenId && !poolId && <AlphaDiscovery {...discovery} mode={discoveryMode} onMode={setDiscoveryMode}/>}
+    {discovering && <>
+      <div className="alpha-views alpha-discovery-networks" role="group" aria-label="Discovery network">
+        {(["robinhood", "solana"] as const).map(network => <button type="button" key={network}
+          aria-pressed={discoveryNetwork === network} onClick={() => setDiscoveryNetwork(network)}>
+          {network === "robinhood" ? "Robinhood" : "Solana"}
+        </button>)}
+      </div>
+      {discoveryNetwork === "robinhood" ? <AlphaLaunchDiscovery {...launchDiscovery}/> :
+        <AlphaDiscovery {...discovery} mode={discoveryMode} onMode={setDiscoveryMode}/>}
+    </>}
     {view === "wallets" && !tokenId && !poolId && <AlphaWallets data={wallets.data} error={wallets.error}/>}
     {view === "signals" && <section className="panel alpha-board" data-compact={rows.length === 0 || undefined} aria-label="Alpha signals">
       <header className="section-head alpha-board-head">
