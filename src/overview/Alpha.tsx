@@ -174,7 +174,7 @@ function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect,
   const [view, setView] = useState<"discover" | "wallets">("discover");
   const [network, setNetwork] = useState<DiscoveryNetwork>("");
   const [label, setLabel] = useState<DiscoveryLabel>("");
-  const [walletNetwork, setWalletNetwork] = useState<"solana" | "robinhood">("solana");
+  const [walletNetwork, setWalletNetwork] = useState<"robinhood" | "solana">("robinhood");
   const [history, setHistory] = useState<{ cursor?: number } | null>(null);
   const inspecting = !!(tokenId || poolId);
   const discovering = active && view === "discover";
@@ -265,9 +265,9 @@ function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect,
         <label>
           <span className="visually-hidden">Wallet network</span>
           <select className="glass-control" value={walletNetwork}
-            onChange={event => setWalletNetwork(event.currentTarget.value === "robinhood" ? "robinhood" : "solana")}>
-            <option value="solana">Solana</option>
+            onChange={event => setWalletNetwork(event.currentTarget.value === "solana" ? "solana" : "robinhood")}>
             <option value="robinhood">Robinhood Chain</option>
+            <option value="solana">Solana (research)</option>
           </select>
         </label>
       </header>

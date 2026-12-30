@@ -18,7 +18,7 @@ export function AlphaWalletLeaders({ data, error }: { data: Leaders | null; erro
   return <section className="panel alpha-wallets" aria-labelledby="alpha-wallet-leaders-title">
     <header className="alpha-wallets-head">
       <div>
-        <h3 id="alpha-wallet-leaders-title">Solana traders</h3>
+        <h3 id="alpha-wallet-leaders-title">Solana wallet research</h3>
         <p>Lifetime · Pump and PumpSwap</p>
       </div>
       {data?.retrievedAt != null && <p className="alpha-wallets-through">
@@ -50,7 +50,7 @@ export function AlphaWalletLeaders({ data, error }: { data: Leaders | null; erro
       <details className="alpha-proof">
         <summary>Ranking and coverage</summary>
         <p>Net SOL flow is SOL received minus SOL spent on covered trades. Median hold uses the provider’s recent sample.
-          This ranking nominates wallets for research. Paper eligibility requires receipt verification and a delayed buy and sell test.</p>
+          These addresses are research leads for Solana pools. Paper eligibility requires receipt verification and a delayed buy and sell test on the same network.</p>
       </details>
     </footer>}
   </section>;
