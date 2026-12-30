@@ -475,6 +475,667 @@
       "gaps": [
         "Initial manually reviewed filing excerpts and annual financials. Broader narrative classification is pending."
       ]
+    },
+    {
+      "sealedAt": 1798597551727,
+      "revision": "c663ad9e4e50aff53218a8cfa02c5601780bdae021665daeb610581cb33ed99b",
+      "cik": "0000320193",
+      "extraction": {
+        "version": 1,
+        "model": "gpt-5.4-nano-2026-03-17",
+        "inputTokens": 12122,
+        "outputTokens": 4004
+      },
+      "documents": [
+        {
+          "accession": "0000320193-26-000026",
+          "publisher": "Apple Inc.",
+          "form": "10-K",
+          "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm",
+          "publishedAt": 1793711115000,
+          "retrievedAt": 1798597487746,
+          "role": "issuer"
+        },
+        {
+          "accession": "0001801368-26-000057",
+          "publisher": "MP Materials Corp.",
+          "form": "10-Q",
+          "url": "https://www.sec.gov/Archives/edgar/data/1801368/000180136826000057/mp-20260930.htm",
+          "publishedAt": 1793920436000,
+          "retrievedAt": 1798597501417,
+          "role": "counterparty"
+        }
+      ],
+      "claims": [
+        {
+          "category": "business",
+          "subject": "Products and services",
+          "statement": "Apple sells consumer devices and related services.",
+          "status": "reported",
+          "terms": [
+            "consumer electronics"
+          ],
+          "id": "40ce3a6d277bc6782f71f82e8c13bc9edb60f31b0566bf2b285b02e1892a1f54",
+          "accession": "0000320193-26-000026",
+          "section": "Item 1",
+          "quote": "The Company designs, manufactures and markets smartphones, personal computers, tablets, wearables and accessories, and sells a variety of related services."
+        },
+        {
+          "category": "growth",
+          "subject": "Services revenue",
+          "statement": "Apple attributed fiscal 2026 Services sales growth primarily to advertising and cloud services.",
+          "status": "reported",
+          "terms": [
+            "advertising",
+            "cloud services"
+          ],
+          "id": "d71eb429110b213c98ab01e30135f6320bca32e39bb753962cfd88223c0adc07",
+          "accession": "0000320193-26-000026",
+          "section": "Item 7",
+          "quote": "Services net sales increased during 2026 compared to 2025 primarily due to higher net sales from advertising and cloud services."
+        },
+        {
+          "category": "risk",
+          "subject": "Rare earth supply",
+          "statement": "Apple identified disruption in rare earth and other commodity markets as a supply risk.",
+          "status": "risk_disclosure",
+          "terms": [
+            "rare earth",
+            "raw materials"
+          ],
+          "id": "af3368dc229ba2c4e3f5cfd57dd584169a8c5503dbb055dae3116d5eb8e3db77",
+          "accession": "0000320193-26-000026",
+          "section": "Item 1A",
+          "quote": "rare earths, and other raw materials, could result in significant disruptions."
+        },
+        {
+          "category": "business",
+          "subject": "Services offerings",
+          "statement": "Apple sells fee-based support products under the AppleCare brand that provide priority access to Apple technical support, access to the global Apple authorized service network for repair and replacement services, and in many cases additional coverage for instances of accidental damage or theft and loss, depending on the country and type of product.",
+          "status": "reported",
+          "terms": [
+            "AppleCare",
+            "technical support",
+            "repair services"
+          ],
+          "id": "567cf216e909e4f805e0f375ef72f45840e1fa21658342ef2ba6e46facb6a7d1",
+          "accession": "0000320193-26-000026",
+          "section": "Item 1",
+          "quote": "The Company offers a portfolio of fee-based service and support products under the AppleCare® brand. The offerings provide priority access to Apple technical support, access to the global Apple authorized service network for repair and replacement services, and in many cases additional coverage for instances of accidental damage or theft and loss, depending on the country and type of product."
+        },
+        {
+          "category": "business",
+          "subject": "Sales channels",
+          "statement": "Apple sells its products directly to customers through its retail and online stores and its direct sales force, and sells its services in the same markets through its various service platforms; it also uses indirect distribution channels such as third-party cellular network carriers and other resellers for products and certain services.",
+          "status": "reported",
+          "terms": [
+            "retail stores",
+            "cellular network carriers",
+            "resellers"
+          ],
+          "id": "23d14ab894ba3bcf1deefc75020f1ba56256fe972eb64f929b20437210cd48fa",
+          "accession": "0000320193-26-000026",
+          "section": "Item 1",
+          "quote": "The Company sells its products and resells third-party products in most of its major markets directly to customers through its retail and online stores and its direct sales force. The Company sells its services in the same markets through its various service platforms. The Company also employs a variety of indirect distribution channels, such as third-party cellular network carriers and other resellers, for the sale of its products and certain of its services."
+        },
+        {
+          "category": "strategy",
+          "subject": "Product and service innovation",
+          "statement": "Apple identifies timely launches of new products, services and technologies as important to its ability to compete.",
+          "status": "reported",
+          "terms": [],
+          "id": "357ba1d8435b452929ea9257e2aaad6a6d0492ac06f77a5a8466bf8af9efc63d",
+          "accession": "0000320193-26-000026",
+          "section": "Item 1",
+          "quote": "The Company’s ability to compete successfully depends heavily on ensuring the continuing and timely introduction of innovative new products, services and technologies."
+        },
+        {
+          "category": "strategy",
+          "subject": "Integrated product development",
+          "statement": "Apple designs and develops nearly the entire solution for its products, including the hardware, operating system, numerous software applications and related services.",
+          "status": "reported",
+          "terms": [],
+          "id": "8a59bca5a3bb9607c00260b140ba3287ce0461220467b1b728ba75e04cdcd972",
+          "accession": "0000320193-26-000026",
+          "section": "Item 1",
+          "quote": "The Company designs and develops nearly the entire solution for its products, including the hardware, operating system, numerous software applications and related services."
+        },
+        {
+          "category": "investment",
+          "subject": "AI investment",
+          "statement": "Apple states it has made significant investments in building artificial intelligence features and related infrastructure across its products and services.",
+          "status": "reported",
+          "terms": [
+            "artificial intelligence",
+            "AI infrastructure"
+          ],
+          "id": "3cc27ca0873b77e956f18cdd73d5f1f484843a212d9bab97dfe0c51bb87f8575",
+          "accession": "0000320193-26-000026",
+          "section": "Item 1",
+          "quote": "The Company also competes with a number of companies in the development and deployment of artificial intelligence and has made significant investments in building artificial intelligence features and related infrastructure across its products and services."
+        },
+        {
+          "category": "infrastructure",
+          "subject": "Third-party cloud providers",
+          "statement": "Apple relies on third-party cloud providers for compute and storage alongside its own data centers.",
+          "status": "reported",
+          "terms": [
+            "cloud providers",
+            "compute capacity",
+            "storage",
+            "data centers"
+          ],
+          "id": "2b5843e706424a07f8ce98e32bf7f7569408773ec42b7875d7af8c68e09cc3c9",
+          "accession": "0000320193-26-000026",
+          "section": "Item 1",
+          "quote": "In addition to its own data center infrastructure, the Company relies on third-party cloud service providers to meet these compute and storage needs."
+        },
+        {
+          "category": "risk",
+          "subject": "Semiconductors, memory and storage",
+          "statement": "Apple states it is experiencing supply constraints and rising costs driven by industry-wide supply-demand imbalances for key components, including advanced semiconductors, memory and storage, and expects these trends to intensify for memory and storage components.",
+          "status": "reported",
+          "terms": [
+            "semiconductors",
+            "memory",
+            "storage",
+            "component shortages"
+          ],
+          "id": "e4176cf675e90cf159884830984d4906212e21b816dc01c7c75e68b0332e97c2",
+          "accession": "0000320193-26-000026",
+          "section": "Item 7",
+          "quote": "The Company is experiencing supply constraints and rising costs driven by industry-wide supply-demand imbalances for key components, including advanced semiconductors, memory and storage. The Company expects these trends to intensify for memory and storage components."
+        },
+        {
+          "category": "infrastructure",
+          "subject": "Global facilities including data centers",
+          "statement": "As of September 26, 2026, Apple owned or leased properties in the U.S. and abroad for research, data centers, stores and other operations.",
+          "status": "reported",
+          "terms": [
+            "data centers",
+            "facilities",
+            "real estate"
+          ],
+          "id": "10a01c633a09f86f8c042d65b0d602f23b860ea76aa2eeadfdeee7752d37d7c8",
+          "accession": "0000320193-26-000026",
+          "section": "Item 2",
+          "quote": "As of September 26, 2026, the Company owned or leased facilities and land for corporate functions, R&D, data centers, retail and other purposes at locations throughout the U.S. and in various places outside the U.S."
+        },
+        {
+          "category": "regulation",
+          "subject": "U.S. import tariffs",
+          "statement": "Apple states that beginning in the second quarter of 2025 new tariffs were announced on imports to the U.S., including additional tariffs on imports from multiple countries including China mainland, India, Japan, South Korea, Taiwan, Vietnam and the EU.",
+          "status": "reported",
+          "terms": [
+            "tariffs",
+            "import duties",
+            "China",
+            "India",
+            "Taiwan",
+            "Vietnam"
+          ],
+          "id": "27847e611c9310054149c254fa9433fee05b3d6fdfe41c337db003513521f0b8",
+          "accession": "0000320193-26-000026",
+          "section": "Item 7",
+          "quote": "Beginning in the second quarter of 2025, new tariffs were announced on imports to the U.S., including additional tariffs on imports from China mainland, India, Japan, South Korea, Taiwan, Vietnam and the EU, among others."
+        },
+        {
+          "category": "risk",
+          "subject": "Foreign exchange risk",
+          "statement": "Apple states it is exposed to foreign exchange rate risk primarily because it is a net receiver of currencies other than the U.S. dollar, and that changes in exchange rates—particularly a strengthening of the U.S. dollar—will negatively affect Apple’s net sales and gross margins as expressed in U.S. dollars.",
+          "status": "reported",
+          "terms": [
+            "foreign exchange",
+            "U.S. dollar",
+            "currency"
+          ],
+          "id": "eda583591ff38413b9a7ea2a548235e45243a229d7435240da8c6a9b7ea20053",
+          "accession": "0000320193-26-000026",
+          "section": "Item 7A",
+          "quote": "The Company’s exposure to foreign exchange rate risk relates primarily to the Company being a net receiver of currencies other than the U.S. dollar. Changes in exchange rates, and in particular a strengthening of the U.S. dollar, will negatively affect the Company’s net sales and gross margins as expressed in U.S. dollars."
+        },
+        {
+          "category": "risk",
+          "subject": "Data center power, water and land",
+          "statement": "Apple identifies power, water and land availability, construction delays and permitting as constraints on data center expansion.",
+          "status": "reported",
+          "terms": [
+            "data centers",
+            "power",
+            "water",
+            "land",
+            "permitting",
+            "construction"
+          ],
+          "id": "6feec199be2e98b8f7550ba496a1ce0d25a973fc0a513e138990681086c556dd",
+          "accession": "0000320193-26-000026",
+          "section": "Item 1",
+          "quote": "The ability of the Company and its third-party providers to timely build, expand and operate data centers is subject to operational challenges and other external factors, including restrictions on international trade, supply chain constraints, access to financing, construction delays, the availability of power, water and land, labor shortages, public sentiment, as well as existing and evolving laws governing the permitting, zoning, operation and taxation of data"
+        },
+        {
+          "category": "supplier",
+          "subject": "MP Materials",
+          "statement": "MP Materials disclosed a long-term agreement to develop, manufacture and supply magnets to Apple and build recycling capacity at Mountain Pass.",
+          "status": "reported",
+          "terms": [
+            "MP Materials",
+            "magnets",
+            "rare earth magnets",
+            "rare earths"
+          ],
+          "id": "8d15fde0bc4787e06f402b7636f58a090621468ff62d80c78b3db73bc25c6ac4",
+          "accession": "0001801368-26-000057",
+          "section": "Item 1",
+          "quote": "In July 2025, the Company entered into a definitive, long-term supply agreement with Apple Inc. (“Apple”) for the development, manufacture, and supply of magnets from the Company’s Independence Facility, as well as the development and installation of scaled recycling capabilities at Mountain Pass to produce the contained rare earths from post-industrial and post-consumer recycled rare earth feedstocks."
+        },
+        {
+          "category": "investment",
+          "subject": "Magnet purchase prepayments",
+          "statement": "Apple agreed to make prepayments for the purchase of magnets under the agreement, subject to specified milestones, in an aggregate amount of $200.0 million.",
+          "status": "planned",
+          "terms": [
+            "magnets",
+            "MP Materials",
+            "prepayments"
+          ],
+          "id": "b0e856fd269318045d134699b3c143f36af4691c56d048fbe42922d7b5dc6747",
+          "accession": "0001801368-26-000057",
+          "section": "Item 1",
+          "quote": "In connection with the agreement, and subject to achieving specified milestones, Apple agreed to make prepayments in the aggregate amount of $200.0 million for the purchase of magnets from the Company."
+        },
+        {
+          "category": "infrastructure",
+          "subject": "Rare-earth recycling at Mountain Pass",
+          "statement": "Under the Apple agreement, MP Materials plans magnet recycling capacity at Mountain Pass with dedicated NdPr and heavy rare-earth separation.",
+          "status": "planned",
+          "terms": [
+            "Mountain Pass",
+            "magnet recycling",
+            "rare earth",
+            "NdPr",
+            "MP Materials"
+          ],
+          "id": "00667714f07c026be717ccd4612c850528035f04ce1fb5f7034742e502476fe7",
+          "accession": "0001801368-26-000057",
+          "section": "Item 2",
+          "quote": "Additionally, as part of our agreement with Apple Inc. (NASDAQ: AAPL) (“Apple”), we will develop and install scaled magnet recycling capabilities at Mountain Pass with dedicated capacity for both NdPr and heavy rare earth separation."
+        }
+      ],
+      "financials": {
+        "source": "SEC Company Facts",
+        "sourceUrl": "https://data.sec.gov/api/xbrl/companyfacts/CIK0000320193.json",
+        "retrievedAt": 1798597486924,
+        "observations": [
+          {
+            "metric": "revenue",
+            "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+            "value": 478834000000,
+            "unit": "USD",
+            "periodStart": 1759017600000,
+            "periodEnd": 1790380800000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "revenue",
+            "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+            "value": 416161000000,
+            "unit": "USD",
+            "periodStart": 1727568000000,
+            "periodEnd": 1758931200000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "revenue",
+            "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+            "value": 391035000000,
+            "unit": "USD",
+            "periodStart": 1696118400000,
+            "periodEnd": 1727481600000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "grossProfit",
+            "tag": "GrossProfit",
+            "value": 233602000000,
+            "unit": "USD",
+            "periodStart": 1759017600000,
+            "periodEnd": 1790380800000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "grossProfit",
+            "tag": "GrossProfit",
+            "value": 195201000000,
+            "unit": "USD",
+            "periodStart": 1727568000000,
+            "periodEnd": 1758931200000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "grossProfit",
+            "tag": "GrossProfit",
+            "value": 180683000000,
+            "unit": "USD",
+            "periodStart": 1696118400000,
+            "periodEnd": 1727481600000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "operatingIncome",
+            "tag": "OperatingIncomeLoss",
+            "value": 158063000000,
+            "unit": "USD",
+            "periodStart": 1759017600000,
+            "periodEnd": 1790380800000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "operatingIncome",
+            "tag": "OperatingIncomeLoss",
+            "value": 133050000000,
+            "unit": "USD",
+            "periodStart": 1727568000000,
+            "periodEnd": 1758931200000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "operatingIncome",
+            "tag": "OperatingIncomeLoss",
+            "value": 123216000000,
+            "unit": "USD",
+            "periodStart": 1696118400000,
+            "periodEnd": 1727481600000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "netIncome",
+            "tag": "NetIncomeLoss",
+            "value": 132175000000,
+            "unit": "USD",
+            "periodStart": 1759017600000,
+            "periodEnd": 1790380800000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "netIncome",
+            "tag": "NetIncomeLoss",
+            "value": 112010000000,
+            "unit": "USD",
+            "periodStart": 1727568000000,
+            "periodEnd": 1758931200000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "netIncome",
+            "tag": "NetIncomeLoss",
+            "value": 93736000000,
+            "unit": "USD",
+            "periodStart": 1696118400000,
+            "periodEnd": 1727481600000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "operatingCashFlow",
+            "tag": "NetCashProvidedByUsedInOperatingActivities",
+            "value": 145097000000,
+            "unit": "USD",
+            "periodStart": 1759017600000,
+            "periodEnd": 1790380800000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "operatingCashFlow",
+            "tag": "NetCashProvidedByUsedInOperatingActivities",
+            "value": 111482000000,
+            "unit": "USD",
+            "periodStart": 1727568000000,
+            "periodEnd": 1758931200000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "operatingCashFlow",
+            "tag": "NetCashProvidedByUsedInOperatingActivities",
+            "value": 118254000000,
+            "unit": "USD",
+            "periodStart": 1696118400000,
+            "periodEnd": 1727481600000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "capitalExpenditure",
+            "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+            "value": 9041000000,
+            "unit": "USD",
+            "periodStart": 1759017600000,
+            "periodEnd": 1790380800000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "capitalExpenditure",
+            "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+            "value": 12715000000,
+            "unit": "USD",
+            "periodStart": 1727568000000,
+            "periodEnd": 1758931200000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "capitalExpenditure",
+            "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+            "value": 9447000000,
+            "unit": "USD",
+            "periodStart": 1696118400000,
+            "periodEnd": 1727481600000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "researchAndDevelopment",
+            "tag": "ResearchAndDevelopmentExpense",
+            "value": 45765000000,
+            "unit": "USD",
+            "periodStart": 1759017600000,
+            "periodEnd": 1790380800000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "researchAndDevelopment",
+            "tag": "ResearchAndDevelopmentExpense",
+            "value": 34550000000,
+            "unit": "USD",
+            "periodStart": 1727568000000,
+            "periodEnd": 1758931200000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "researchAndDevelopment",
+            "tag": "ResearchAndDevelopmentExpense",
+            "value": 31370000000,
+            "unit": "USD",
+            "periodStart": 1696118400000,
+            "periodEnd": 1727481600000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "cash",
+            "tag": "CashAndCashEquivalentsAtCarryingValue",
+            "value": 36305000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1790380800000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "cash",
+            "tag": "CashAndCashEquivalentsAtCarryingValue",
+            "value": 35934000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1758931200000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "cash",
+            "tag": "CashAndCashEquivalentsAtCarryingValue",
+            "value": 29943000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1727481600000,
+            "accession": "0000320193-25-000079",
+            "filedOn": "2025-10-31",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019325000079/0000320193-25-000079-index.htm"
+          },
+          {
+            "metric": "assets",
+            "tag": "Assets",
+            "value": 404548000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1790380800000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "assets",
+            "tag": "Assets",
+            "value": 359241000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1758931200000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "assets",
+            "tag": "Assets",
+            "value": 364980000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1727481600000,
+            "accession": "0000320193-25-000079",
+            "filedOn": "2025-10-31",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019325000079/0000320193-25-000079-index.htm"
+          },
+          {
+            "metric": "liabilities",
+            "tag": "Liabilities",
+            "value": 292455000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1790380800000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "liabilities",
+            "tag": "Liabilities",
+            "value": 285508000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1758931200000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "liabilities",
+            "tag": "Liabilities",
+            "value": 308030000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1727481600000,
+            "accession": "0000320193-25-000079",
+            "filedOn": "2025-10-31",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019325000079/0000320193-25-000079-index.htm"
+          },
+          {
+            "metric": "equity",
+            "tag": "StockholdersEquity",
+            "value": 112093000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1790380800000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "equity",
+            "tag": "StockholdersEquity",
+            "value": 73733000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1758931200000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "equity",
+            "tag": "StockholdersEquity",
+            "value": 56950000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1727481600000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          }
+        ]
+      },
+      "gaps": [
+        "10-K 0000320193-26-000026 used bounded filing excerpts.",
+        "10-K 0000320193-26-000026 contained rejected evidence references.",
+        "Segment claims were not verified in this run. Contract pricing, procurement share and near-term cost pass-through remain undisclosed in the reviewed passages."
+      ]
     }
   ],
   "NVDA": [

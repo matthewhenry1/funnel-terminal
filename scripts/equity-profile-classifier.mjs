@@ -3,7 +3,7 @@ import { z } from "zod";
 import { claimFields } from "../src/research/profile-contract.js";
 
 export const version = 1;
-export const defaultModel = "gpt-4.1-nano-2025-04-14";
+export const defaultModel = "gpt-5.4-nano-2026-03-17";
 const output = z.strictObject({ claims: z.array(z.strictObject({
   ...claimFields, passageId: z.string(), quote: z.string().min(20).max(650),
 })).max(18) });
