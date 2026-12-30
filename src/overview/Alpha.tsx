@@ -1,3 +1,4 @@
+import type { listProfilesOutput } from "../research/profile-contract.js";
 import { QueryClient, QueryClientProvider, skipToken, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
@@ -161,7 +162,40 @@ function tickerNames(rows: Array<{ identity: Candidate["identity"]; id: string }
   });
 }
 
-function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect, inspectToken, inspectPool }: {
+function EquityCoverage({ active, onProfile }: {
+  active: boolean; onProfile: (id: string, trigger: HTMLButtonElement) => void;
+}) {
+  const profiles = useAlphaData<z.infer<typeof listProfilesOutput>>(active ? "/api/company-profiles" : null, false);
+  const [sort, setSort] = useState<"instrumentId" | "name" | "state">("instrumentId");
+  const [ascending, setAscending] = useState(true);
+  const rows = (profiles.data?.issuers ?? []).toSorted((a, b) =>
+    (ascending ? 1 : -1) * a[sort].localeCompare(b[sort]));
+  function column(field: typeof sort, name: string) {
+    return <th scope="col" aria-sort={sort === field ? (ascending ? "ascending" : "descending") : undefined}>
+      <button type="button" className="watch-sort" onClick={() => {
+        setAscending(sort !== field || !ascending);
+        setSort(field);
+      }}>{name}</button>
+    </th>;
+  }
+  return <section className="panel" aria-label="Equity coverage">
+    {profiles.error || !profiles.data ? <p className="empty" role="status">
+      {profiles.error ? "Equity coverage could not be loaded." : "Loading equity coverage…"}
+    </p> : <div className="profile-table"><table>
+      <thead><tr>{column("instrumentId", "Ticker")}{column("name", "Company")}{column("state", "Coverage")}</tr></thead>
+      <tbody>{rows.map(row => <tr key={row.instrumentId}>
+        <th scope="row">{row.instrumentId}</th>
+        <td><button type="button" className="watch-sort" aria-haspopup="dialog"
+          onClick={event => onProfile(row.instrumentId, event.currentTarget)}>{row.name}</button></td>
+        <td>{row.isStale ? "Review due" : row.state === "unavailable" ? "Awaiting publication" :
+          row.state === "partial" ? "Partial" : "Available"}</td>
+      </tr>)}</tbody>
+    </table></div>}
+  </section>;
+}
+
+function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect, inspectToken, inspectPool, onProfile }: {
+  onProfile: (id: string, trigger: HTMLButtonElement) => void;
   active: boolean; board: Board | null; error: boolean; tokenId?: string | null; poolId?: string | null;
   pools: ReturnType<typeof useAlphaData<z.infer<typeof curatedMarketDirectorySchema>>>;
   inspect: (event: MouseEvent<HTMLAnchorElement>, candidate: Candidate) => void;
@@ -169,7 +203,7 @@ function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect,
   inspectPool: (event: MouseEvent<HTMLAnchorElement>, market: CuratedMarket) => void;
 }) {
   const now = Date.now();
-  const [view, setView] = useState<"discover" | "wallets">("discover");
+  const [view, setView] = useState<"discover" | "wallets" | "equities">("discover");
   const [network, setNetwork] = useState<DiscoveryNetwork>("");
   const [label, setLabel] = useState<DiscoveryLabel>("");
   const [history, setHistory] = useState<{ cursor?: number } | null>(null);
@@ -206,6 +240,8 @@ function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect,
     <button type="button" id="alpha-view-discover" aria-pressed={view === "discover"} onClick={() => openView("discover")}>Discover</button>
     {!inspecting && <button type="button" id="alpha-view-wallets" aria-pressed={view === "wallets"}
       onClick={() => openView("wallets")}>Wallets</button>}
+    {!inspecting && <button type="button" id="alpha-view-equities" aria-pressed={view === "equities"}
+      onClick={() => openView("equities")}>Equities</button>}
   </nav>;
   const tools = <div className="alpha-discovery-tools">
     {navigation}
@@ -254,6 +290,7 @@ function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect,
         inspectPublication={openPaper} discoverActive={discovering}
         paperHistory={view === "discover" ? paperHistory : null}/>
     </div>
+    {view === "equities" && !inspecting && <EquityCoverage active={active} onProfile={onProfile}/>}
     {view === "wallets" && !inspecting && <AlphaWallets data={wallets.data} error={wallets.error}/>}
   </div>;
 }
@@ -271,7 +308,7 @@ function PaperHistoryPanel({ initialCursor }: { initialCursor?: number }) {
     } : undefined}/>;
 }
 
-type AlphaProps = { active: boolean; dark: boolean; tokenId?: string | null; onSelectToken?: (id: string | null) => void; references?: UsdReference[] };
+type AlphaProps = { active: boolean; dark: boolean; tokenId?: string | null; onSelectToken?: (id: string | null) => void; references?: UsdReference[]; onProfile: (id: string, trigger: HTMLButtonElement) => void };
 
 export function Alpha(props: AlphaProps) {
   const [client] = useState(() => new QueryClient({
@@ -281,7 +318,7 @@ export function Alpha(props: AlphaProps) {
   return <QueryClientProvider client={client}><AlphaWorkspace {...props}/></QueryClientProvider>;
 }
 
-function AlphaWorkspace({ active, dark, tokenId, onSelectToken, references }: AlphaProps) {
+function AlphaWorkspace({ active, dark, tokenId, onSelectToken, onProfile, references }: AlphaProps) {
   const workspaceRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -376,7 +413,7 @@ function AlphaWorkspace({ active, dark, tokenId, onSelectToken, references }: Al
       data-list-closed={list.closed} data-list-compact={list.compact} style={list.style}>
       {(tokenId || poolId) && list.handle}
       <DiscoveryBoard active={active} board={board.data} error={board.error} tokenId={tokenId} poolId={poolId}
-        pools={pool} inspect={inspect} inspectToken={inspectToken} inspectPool={inspectPool}/>
+        pools={pool} inspect={inspect} inspectToken={inspectToken} inspectPool={inspectPool} onProfile={onProfile}/>
       {(tokenId || poolId) && <aside className="alpha-detail-view" aria-label="Token evidence">
         {poolId ? <>
           <div className="alpha-detail-nav"><a id="alpha-detail-back" href="/alpha" onClick={closeDetail}>← Discover</a></div>

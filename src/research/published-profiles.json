@@ -1,0 +1,1363 @@
+{
+  "AAPL": [
+    {
+      "sealedAt": 1798596447997,
+      "revision": "3709302b4d853e17340aa98db8b921679f4c98f71aa81177e13d83a0aa843873",
+      "cik": "0000320193",
+      "extraction": {
+        "version": 1,
+        "model": null,
+        "inputTokens": 0,
+        "outputTokens": 0
+      },
+      "documents": [
+        {
+          "accession": "0000320193-26-000026",
+          "publisher": "Apple Inc.",
+          "form": "10-K",
+          "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm",
+          "publishedAt": 1793711115000,
+          "retrievedAt": 1798596382647,
+          "role": "issuer"
+        },
+        {
+          "accession": "0001801368-26-000057",
+          "publisher": "MP Materials Corp.",
+          "form": "10-Q",
+          "url": "https://www.sec.gov/Archives/edgar/data/1801368/000180136826000057/mp-20260930.htm",
+          "publishedAt": 1793920436000,
+          "retrievedAt": 1798596387670,
+          "role": "counterparty"
+        }
+      ],
+      "claims": [
+        {
+          "category": "business",
+          "subject": "Products and services",
+          "statement": "Apple sells consumer devices and related services.",
+          "status": "reported",
+          "terms": [
+            "consumer electronics"
+          ],
+          "id": "40ce3a6d277bc6782f71f82e8c13bc9edb60f31b0566bf2b285b02e1892a1f54",
+          "accession": "0000320193-26-000026",
+          "section": "Item 1",
+          "quote": "The Company designs, manufactures and markets smartphones, personal computers, tablets, wearables and accessories, and sells a variety of related services."
+        },
+        {
+          "category": "growth",
+          "subject": "Services revenue",
+          "statement": "Apple attributed fiscal 2026 Services sales growth primarily to advertising and cloud services.",
+          "status": "reported",
+          "terms": [
+            "advertising",
+            "cloud services"
+          ],
+          "id": "d71eb429110b213c98ab01e30135f6320bca32e39bb753962cfd88223c0adc07",
+          "accession": "0000320193-26-000026",
+          "section": "Item 7",
+          "quote": "Services net sales increased during 2026 compared to 2025 primarily due to higher net sales from advertising and cloud services."
+        },
+        {
+          "category": "risk",
+          "subject": "Rare earth supply",
+          "statement": "Apple identified disruption in rare earth and other commodity markets as a supply risk.",
+          "status": "risk_disclosure",
+          "terms": [
+            "rare earth",
+            "raw materials"
+          ],
+          "id": "af3368dc229ba2c4e3f5cfd57dd584169a8c5503dbb055dae3116d5eb8e3db77",
+          "accession": "0000320193-26-000026",
+          "section": "Item 1A",
+          "quote": "rare earths, and other raw materials, could result in significant disruptions."
+        },
+        {
+          "category": "supplier",
+          "subject": "MP Materials",
+          "statement": "MP Materials disclosed a long-term magnet development, manufacturing and supply agreement with Apple.",
+          "status": "reported",
+          "terms": [
+            "MP Materials",
+            "magnets",
+            "rare earth magnets"
+          ],
+          "id": "4071e7ee2edc3c08ee3d302ffc8252f1fca4581fbf8d897d964d53c2d894174c",
+          "accession": "0001801368-26-000057",
+          "section": "Item 1",
+          "quote": "long-term supply agreement with Apple Inc. (“Apple”) for the development, manufacture, and supply of magnets"
+        },
+        {
+          "category": "investment",
+          "subject": "Magnet purchase prepayments",
+          "statement": "MP Materials disclosed $200 million in aggregate Apple prepayments for magnet purchases tied to milestones.",
+          "status": "planned",
+          "terms": [
+            "magnets",
+            "MP Materials"
+          ],
+          "id": "f3c7f8f22b09d66e739161d5a4e9cbdf8f607fb23b2e6ff813a19b00419fbfa6",
+          "accession": "0001801368-26-000057",
+          "section": "Item 1",
+          "quote": "subject to achieving specified milestones, Apple agreed to make prepayments in the aggregate amount of $200.0 million for the purchase of magnets"
+        }
+      ],
+      "financials": {
+        "source": "SEC Company Facts",
+        "sourceUrl": "https://data.sec.gov/api/xbrl/companyfacts/CIK0000320193.json",
+        "retrievedAt": 1798596383104,
+        "observations": [
+          {
+            "metric": "revenue",
+            "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+            "value": 478834000000,
+            "unit": "USD",
+            "periodStart": 1759017600000,
+            "periodEnd": 1790380800000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "revenue",
+            "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+            "value": 416161000000,
+            "unit": "USD",
+            "periodStart": 1727568000000,
+            "periodEnd": 1758931200000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "revenue",
+            "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+            "value": 391035000000,
+            "unit": "USD",
+            "periodStart": 1696118400000,
+            "periodEnd": 1727481600000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "grossProfit",
+            "tag": "GrossProfit",
+            "value": 233602000000,
+            "unit": "USD",
+            "periodStart": 1759017600000,
+            "periodEnd": 1790380800000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "grossProfit",
+            "tag": "GrossProfit",
+            "value": 195201000000,
+            "unit": "USD",
+            "periodStart": 1727568000000,
+            "periodEnd": 1758931200000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "grossProfit",
+            "tag": "GrossProfit",
+            "value": 180683000000,
+            "unit": "USD",
+            "periodStart": 1696118400000,
+            "periodEnd": 1727481600000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "operatingIncome",
+            "tag": "OperatingIncomeLoss",
+            "value": 158063000000,
+            "unit": "USD",
+            "periodStart": 1759017600000,
+            "periodEnd": 1790380800000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "operatingIncome",
+            "tag": "OperatingIncomeLoss",
+            "value": 133050000000,
+            "unit": "USD",
+            "periodStart": 1727568000000,
+            "periodEnd": 1758931200000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "operatingIncome",
+            "tag": "OperatingIncomeLoss",
+            "value": 123216000000,
+            "unit": "USD",
+            "periodStart": 1696118400000,
+            "periodEnd": 1727481600000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "netIncome",
+            "tag": "NetIncomeLoss",
+            "value": 132175000000,
+            "unit": "USD",
+            "periodStart": 1759017600000,
+            "periodEnd": 1790380800000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "netIncome",
+            "tag": "NetIncomeLoss",
+            "value": 112010000000,
+            "unit": "USD",
+            "periodStart": 1727568000000,
+            "periodEnd": 1758931200000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "netIncome",
+            "tag": "NetIncomeLoss",
+            "value": 93736000000,
+            "unit": "USD",
+            "periodStart": 1696118400000,
+            "periodEnd": 1727481600000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "operatingCashFlow",
+            "tag": "NetCashProvidedByUsedInOperatingActivities",
+            "value": 145097000000,
+            "unit": "USD",
+            "periodStart": 1759017600000,
+            "periodEnd": 1790380800000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "operatingCashFlow",
+            "tag": "NetCashProvidedByUsedInOperatingActivities",
+            "value": 111482000000,
+            "unit": "USD",
+            "periodStart": 1727568000000,
+            "periodEnd": 1758931200000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "operatingCashFlow",
+            "tag": "NetCashProvidedByUsedInOperatingActivities",
+            "value": 118254000000,
+            "unit": "USD",
+            "periodStart": 1696118400000,
+            "periodEnd": 1727481600000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "capitalExpenditure",
+            "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+            "value": 9041000000,
+            "unit": "USD",
+            "periodStart": 1759017600000,
+            "periodEnd": 1790380800000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "capitalExpenditure",
+            "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+            "value": 12715000000,
+            "unit": "USD",
+            "periodStart": 1727568000000,
+            "periodEnd": 1758931200000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "capitalExpenditure",
+            "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+            "value": 9447000000,
+            "unit": "USD",
+            "periodStart": 1696118400000,
+            "periodEnd": 1727481600000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "researchAndDevelopment",
+            "tag": "ResearchAndDevelopmentExpense",
+            "value": 45765000000,
+            "unit": "USD",
+            "periodStart": 1759017600000,
+            "periodEnd": 1790380800000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "researchAndDevelopment",
+            "tag": "ResearchAndDevelopmentExpense",
+            "value": 34550000000,
+            "unit": "USD",
+            "periodStart": 1727568000000,
+            "periodEnd": 1758931200000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "researchAndDevelopment",
+            "tag": "ResearchAndDevelopmentExpense",
+            "value": 31370000000,
+            "unit": "USD",
+            "periodStart": 1696118400000,
+            "periodEnd": 1727481600000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "cash",
+            "tag": "CashAndCashEquivalentsAtCarryingValue",
+            "value": 36305000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1790380800000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "cash",
+            "tag": "CashAndCashEquivalentsAtCarryingValue",
+            "value": 35934000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1758931200000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "cash",
+            "tag": "CashAndCashEquivalentsAtCarryingValue",
+            "value": 29943000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1727481600000,
+            "accession": "0000320193-25-000079",
+            "filedOn": "2025-10-31",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019325000079/0000320193-25-000079-index.htm"
+          },
+          {
+            "metric": "assets",
+            "tag": "Assets",
+            "value": 404548000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1790380800000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "assets",
+            "tag": "Assets",
+            "value": 359241000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1758931200000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "assets",
+            "tag": "Assets",
+            "value": 364980000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1727481600000,
+            "accession": "0000320193-25-000079",
+            "filedOn": "2025-10-31",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019325000079/0000320193-25-000079-index.htm"
+          },
+          {
+            "metric": "liabilities",
+            "tag": "Liabilities",
+            "value": 292455000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1790380800000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "liabilities",
+            "tag": "Liabilities",
+            "value": 285508000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1758931200000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "liabilities",
+            "tag": "Liabilities",
+            "value": 308030000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1727481600000,
+            "accession": "0000320193-25-000079",
+            "filedOn": "2025-10-31",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019325000079/0000320193-25-000079-index.htm"
+          },
+          {
+            "metric": "equity",
+            "tag": "StockholdersEquity",
+            "value": 112093000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1790380800000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "equity",
+            "tag": "StockholdersEquity",
+            "value": 73733000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1758931200000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          },
+          {
+            "metric": "equity",
+            "tag": "StockholdersEquity",
+            "value": 56950000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1727481600000,
+            "accession": "0000320193-26-000026",
+            "filedOn": "2026-11-03",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+          }
+        ]
+      },
+      "gaps": [
+        "Initial manually reviewed filing excerpts and annual financials. Broader narrative classification is pending."
+      ]
+    }
+  ],
+  "NVDA": [
+    {
+      "sealedAt": 1798596448137,
+      "revision": "7f2276b8ae49b5c539a6fc310a58b47571ca5a5166588ec26541790477c0d1f6",
+      "cik": "0001045810",
+      "extraction": {
+        "version": 1,
+        "model": null,
+        "inputTokens": 0,
+        "outputTokens": 0
+      },
+      "documents": [
+        {
+          "accession": "0001045810-26-000021",
+          "publisher": "NVIDIA CORP",
+          "form": "10-K",
+          "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm",
+          "publishedAt": 1772055739000,
+          "retrievedAt": 1798596384162,
+          "role": "issuer"
+        }
+      ],
+      "claims": [
+        {
+          "category": "business",
+          "subject": "AI infrastructure",
+          "statement": "NVIDIA describes its business as data-center-scale AI infrastructure.",
+          "status": "reported",
+          "terms": [
+            "AI infrastructure",
+            "data centers"
+          ],
+          "id": "c9ff073f5d0d6799ce8ce4eab33ee751340fcb61f219c3ad9daa1d8065331042",
+          "accession": "0001045810-26-000021",
+          "section": "Item 1",
+          "quote": "NVIDIA is now a data center scale AI infrastructure company"
+        },
+        {
+          "category": "segment",
+          "subject": "Operating segments",
+          "statement": "NVIDIA reports Compute & Networking and Graphics as its two operating segments.",
+          "status": "reported",
+          "terms": [
+            "Compute & Networking",
+            "Graphics"
+          ],
+          "id": "51a68fed88dafbb0b835b435982d231e03b00737fe1e1d1130fb68d90f260a7e",
+          "accession": "0001045810-26-000021",
+          "section": "Item 7",
+          "quote": "Our two operating segments are \"Compute & Networking\" and \"Graphics.\""
+        },
+        {
+          "category": "regulation",
+          "subject": "Export controls",
+          "statement": "NVIDIA identifies changes in export controls among the policy risks it faces.",
+          "status": "risk_disclosure",
+          "terms": [
+            "export controls",
+            "tariffs"
+          ],
+          "id": "4d9bec9a7484724e88968901509d6c671347be23e3fb0fad860739a8f9e2cde1",
+          "accession": "0001045810-26-000021",
+          "section": "Item 1A",
+          "quote": "governmental policies, such as export controls, increased restrictions on gaming usage, or tariffs"
+        }
+      ],
+      "financials": {
+        "source": "SEC Company Facts",
+        "sourceUrl": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001045810.json",
+        "retrievedAt": 1798596384654,
+        "observations": [
+          {
+            "metric": "revenue",
+            "tag": "Revenues",
+            "value": 215938000000,
+            "unit": "USD",
+            "periodStart": 1737936000000,
+            "periodEnd": 1769299200000,
+            "accession": "0001045810-26-000021",
+            "filedOn": "2026-02-25",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/0001045810-26-000021-index.htm"
+          },
+          {
+            "metric": "revenue",
+            "tag": "Revenues",
+            "value": 130497000000,
+            "unit": "USD",
+            "periodStart": 1706486400000,
+            "periodEnd": 1737849600000,
+            "accession": "0001045810-26-000021",
+            "filedOn": "2026-02-25",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/0001045810-26-000021-index.htm"
+          },
+          {
+            "metric": "revenue",
+            "tag": "Revenues",
+            "value": 60922000000,
+            "unit": "USD",
+            "periodStart": 1675036800000,
+            "periodEnd": 1706400000000,
+            "accession": "0001045810-26-000021",
+            "filedOn": "2026-02-25",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/0001045810-26-000021-index.htm"
+          },
+          {
+            "metric": "grossProfit",
+            "tag": "GrossProfit",
+            "value": 153463000000,
+            "unit": "USD",
+            "periodStart": 1737936000000,
+            "periodEnd": 1769299200000,
+            "accession": "0001045810-26-000021",
+            "filedOn": "2026-02-25",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/0001045810-26-000021-index.htm"
+          },
+          {
+            "metric": "grossProfit",
+            "tag": "GrossProfit",
+            "value": 97858000000,
+            "unit": "USD",
+            "periodStart": 1706486400000,
+            "periodEnd": 1737849600000,
+            "accession": "0001045810-26-000021",
+            "filedOn": "2026-02-25",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/0001045810-26-000021-index.htm"
+          },
+          {
+            "metric": "grossProfit",
+            "tag": "GrossProfit",
+            "value": 44301000000,
+            "unit": "USD",
+            "periodStart": 1675036800000,
+            "periodEnd": 1706400000000,
+            "accession": "0001045810-26-000021",
+            "filedOn": "2026-02-25",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/0001045810-26-000021-index.htm"
+          },
+          {
+            "metric": "operatingIncome",
+            "tag": "OperatingIncomeLoss",
+            "value": 130387000000,
+            "unit": "USD",
+            "periodStart": 1737936000000,
+            "periodEnd": 1769299200000,
+            "accession": "0001045810-26-000021",
+            "filedOn": "2026-02-25",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/0001045810-26-000021-index.htm"
+          },
+          {
+            "metric": "operatingIncome",
+            "tag": "OperatingIncomeLoss",
+            "value": 81453000000,
+            "unit": "USD",
+            "periodStart": 1706486400000,
+            "periodEnd": 1737849600000,
+            "accession": "0001045810-26-000021",
+            "filedOn": "2026-02-25",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/0001045810-26-000021-index.htm"
+          },
+          {
+            "metric": "operatingIncome",
+            "tag": "OperatingIncomeLoss",
+            "value": 32972000000,
+            "unit": "USD",
+            "periodStart": 1675036800000,
+            "periodEnd": 1706400000000,
+            "accession": "0001045810-26-000021",
+            "filedOn": "2026-02-25",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/0001045810-26-000021-index.htm"
+          },
+          {
+            "metric": "netIncome",
+            "tag": "NetIncomeLoss",
+            "value": 120067000000,
+            "unit": "USD",
+            "periodStart": 1737936000000,
+            "periodEnd": 1769299200000,
+            "accession": "0001045810-26-000021",
+            "filedOn": "2026-02-25",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/0001045810-26-000021-index.htm"
+          },
+          {
+            "metric": "netIncome",
+            "tag": "NetIncomeLoss",
+            "value": 72880000000,
+            "unit": "USD",
+            "periodStart": 1706486400000,
+            "periodEnd": 1737849600000,
+            "accession": "0001045810-26-000021",
+            "filedOn": "2026-02-25",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/0001045810-26-000021-index.htm"
+          },
+          {
+            "metric": "netIncome",
+            "tag": "NetIncomeLoss",
+            "value": 29760000000,
+            "unit": "USD",
+            "periodStart": 1675036800000,
+            "periodEnd": 1706400000000,
+            "accession": "0001045810-26-000021",
+            "filedOn": "2026-02-25",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/0001045810-26-000021-index.htm"
+          },
+          {
+            "metric": "operatingCashFlow",
+            "tag": "NetCashProvidedByUsedInOperatingActivities",
+            "value": 102718000000,
+            "unit": "USD",
+            "periodStart": 1737936000000,
+            "periodEnd": 1769299200000,
+            "accession": "0001045810-26-000021",
+            "filedOn": "2026-02-25",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/0001045810-26-000021-index.htm"
+          },
+          {
+            "metric": "operatingCashFlow",
+            "tag": "NetCashProvidedByUsedInOperatingActivities",
+            "value": 64089000000,
+            "unit": "USD",
+            "periodStart": 1706486400000,
+            "periodEnd": 1737849600000,
+            "accession": "0001045810-26-000021",
+            "filedOn": "2026-02-25",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/0001045810-26-000021-index.htm"
+          },
+          {
+            "metric": "operatingCashFlow",
+            "tag": "NetCashProvidedByUsedInOperatingActivities",
+            "value": 28090000000,
+            "unit": "USD",
+            "periodStart": 1675036800000,
+            "periodEnd": 1706400000000,
+            "accession": "0001045810-26-000021",
+            "filedOn": "2026-02-25",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/0001045810-26-000021-index.htm"
+          },
+          {
+            "metric": "capitalExpenditure",
+            "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+            "value": 138735000,
+            "unit": "USD",
+            "periodStart": 1296432000000,
+            "periodEnd": 1327795200000,
+            "accession": "0001045810-12-000013",
+            "filedOn": "2012-03-13",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581012000013/0001045810-12-000013-index.htm"
+          },
+          {
+            "metric": "capitalExpenditure",
+            "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+            "value": 97890000,
+            "unit": "USD",
+            "periodStart": 1264982400000,
+            "periodEnd": 1296345600000,
+            "accession": "0001045810-12-000013",
+            "filedOn": "2012-03-13",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581012000013/0001045810-12-000013-index.htm"
+          },
+          {
+            "metric": "capitalExpenditure",
+            "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+            "value": 77601000,
+            "unit": "USD",
+            "periodStart": 1232928000000,
+            "periodEnd": 1264896000000,
+            "accession": "0001045810-12-000013",
+            "filedOn": "2012-03-13",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581012000013/0001045810-12-000013-index.htm"
+          },
+          {
+            "metric": "researchAndDevelopment",
+            "tag": "ResearchAndDevelopmentExpense",
+            "value": 18497000000,
+            "unit": "USD",
+            "periodStart": 1737936000000,
+            "periodEnd": 1769299200000,
+            "accession": "0001045810-26-000021",
+            "filedOn": "2026-02-25",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/0001045810-26-000021-index.htm"
+          },
+          {
+            "metric": "researchAndDevelopment",
+            "tag": "ResearchAndDevelopmentExpense",
+            "value": 12914000000,
+            "unit": "USD",
+            "periodStart": 1706486400000,
+            "periodEnd": 1737849600000,
+            "accession": "0001045810-26-000021",
+            "filedOn": "2026-02-25",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/0001045810-26-000021-index.htm"
+          },
+          {
+            "metric": "researchAndDevelopment",
+            "tag": "ResearchAndDevelopmentExpense",
+            "value": 8675000000,
+            "unit": "USD",
+            "periodStart": 1675036800000,
+            "periodEnd": 1706400000000,
+            "accession": "0001045810-26-000021",
+            "filedOn": "2026-02-25",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/0001045810-26-000021-index.htm"
+          },
+          {
+            "metric": "cash",
+            "tag": "CashAndCashEquivalentsAtCarryingValue",
+            "value": 10605000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1769299200000,
+            "accession": "0001045810-26-000021",
+            "filedOn": "2026-02-25",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/0001045810-26-000021-index.htm"
+          },
+          {
+            "metric": "cash",
+            "tag": "CashAndCashEquivalentsAtCarryingValue",
+            "value": 8589000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1737849600000,
+            "accession": "0001045810-26-000021",
+            "filedOn": "2026-02-25",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/0001045810-26-000021-index.htm"
+          },
+          {
+            "metric": "cash",
+            "tag": "CashAndCashEquivalentsAtCarryingValue",
+            "value": 7280000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1706400000000,
+            "accession": "0001045810-25-000023",
+            "filedOn": "2025-02-26",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581025000023/0001045810-25-000023-index.htm"
+          },
+          {
+            "metric": "assets",
+            "tag": "Assets",
+            "value": 206803000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1769299200000,
+            "accession": "0001045810-26-000021",
+            "filedOn": "2026-02-25",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/0001045810-26-000021-index.htm"
+          },
+          {
+            "metric": "assets",
+            "tag": "Assets",
+            "value": 111601000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1737849600000,
+            "accession": "0001045810-26-000021",
+            "filedOn": "2026-02-25",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/0001045810-26-000021-index.htm"
+          },
+          {
+            "metric": "assets",
+            "tag": "Assets",
+            "value": 65728000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1706400000000,
+            "accession": "0001045810-25-000023",
+            "filedOn": "2025-02-26",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581025000023/0001045810-25-000023-index.htm"
+          },
+          {
+            "metric": "liabilities",
+            "tag": "Liabilities",
+            "value": 49510000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1769299200000,
+            "accession": "0001045810-26-000021",
+            "filedOn": "2026-02-25",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/0001045810-26-000021-index.htm"
+          },
+          {
+            "metric": "liabilities",
+            "tag": "Liabilities",
+            "value": 32274000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1737849600000,
+            "accession": "0001045810-26-000021",
+            "filedOn": "2026-02-25",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/0001045810-26-000021-index.htm"
+          },
+          {
+            "metric": "liabilities",
+            "tag": "Liabilities",
+            "value": 22750000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1706400000000,
+            "accession": "0001045810-25-000023",
+            "filedOn": "2025-02-26",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581025000023/0001045810-25-000023-index.htm"
+          },
+          {
+            "metric": "equity",
+            "tag": "StockholdersEquity",
+            "value": 157293000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1769299200000,
+            "accession": "0001045810-26-000021",
+            "filedOn": "2026-02-25",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/0001045810-26-000021-index.htm"
+          },
+          {
+            "metric": "equity",
+            "tag": "StockholdersEquity",
+            "value": 79327000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1737849600000,
+            "accession": "0001045810-26-000021",
+            "filedOn": "2026-02-25",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/0001045810-26-000021-index.htm"
+          },
+          {
+            "metric": "equity",
+            "tag": "StockholdersEquity",
+            "value": 42978000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1706400000000,
+            "accession": "0001045810-26-000021",
+            "filedOn": "2026-02-25",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/0001045810-26-000021-index.htm"
+          }
+        ]
+      },
+      "gaps": [
+        "Initial manually reviewed filing excerpts and annual financials. Broader narrative classification is pending."
+      ]
+    }
+  ],
+  "MSFT": [
+    {
+      "sealedAt": 1798596448272,
+      "revision": "5aa57aa7d5b05ff099d10b898432dd177bfaf0ad9a3af20cc506d9ea6478c8fc",
+      "cik": "0000789019",
+      "extraction": {
+        "version": 1,
+        "model": null,
+        "inputTokens": 0,
+        "outputTokens": 0
+      },
+      "documents": [
+        {
+          "accession": "0001193125-26-323660",
+          "publisher": "MICROSOFT CORP",
+          "form": "10-K",
+          "url": "https://www.sec.gov/Archives/edgar/data/789019/000119312526323660/msft-20260630.htm",
+          "publishedAt": 1785355681000,
+          "retrievedAt": 1798596385960,
+          "role": "issuer"
+        }
+      ],
+      "claims": [
+        {
+          "category": "segment",
+          "subject": "Operating segments",
+          "statement": "Microsoft reports Productivity and Business Processes, Intelligent Cloud, and More Personal Computing.",
+          "status": "reported",
+          "terms": [
+            "Intelligent Cloud",
+            "More Personal Computing",
+            "Productivity and Business Processes"
+          ],
+          "id": "495c0f74ec477762884e88ec398dee85b792c3d7d38b7df18edbbc7c2be7a235",
+          "accession": "0001193125-26-323660",
+          "section": "Item 1",
+          "quote": "three segments: Productivity and Business Processes, Intelligent Cloud, and More Personal Computing."
+        },
+        {
+          "category": "strategy",
+          "subject": "Cloud and edge platform",
+          "statement": "Microsoft lists building its cloud and edge platform as a core ambition.",
+          "status": "planned",
+          "terms": [
+            "cloud",
+            "intelligent edge"
+          ],
+          "id": "d3009e43086b1e7ab0ae7a09bda5da0f7b33d25656087a319d696401bc9759b7",
+          "accession": "0001193125-26-323660",
+          "section": "Item 1",
+          "quote": "Build the intelligent cloud and intelligent edge platform to provide a foundation for our customers’ digital workloads"
+        },
+        {
+          "category": "risk",
+          "subject": "Capital requirements",
+          "statement": "Microsoft disclosed that its investments require substantial capital spending and continued access to capital.",
+          "status": "risk_disclosure",
+          "terms": [
+            "capital expenditures",
+            "capital access"
+          ],
+          "id": "e54ad87216ee3aba73c71679b288aea2f1fca54ef5a8e29d1bc04174f3cb8b42",
+          "accession": "0001193125-26-323660",
+          "section": "Item 1A",
+          "quote": "require substantial and increasing capital expenditures and continued access to capital"
+        }
+      ],
+      "financials": {
+        "source": "SEC Company Facts",
+        "sourceUrl": "https://data.sec.gov/api/xbrl/companyfacts/CIK0000789019.json",
+        "retrievedAt": 1798596386480,
+        "observations": [
+          {
+            "metric": "revenue",
+            "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+            "value": 331839000000,
+            "unit": "USD",
+            "periodStart": 1751328000000,
+            "periodEnd": 1782777600000,
+            "accession": "0001193125-26-323660",
+            "filedOn": "2026-07-29",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/789019/000119312526323660/0001193125-26-323660-index.htm"
+          },
+          {
+            "metric": "revenue",
+            "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+            "value": 281724000000,
+            "unit": "USD",
+            "periodStart": 1719792000000,
+            "periodEnd": 1751241600000,
+            "accession": "0001193125-26-323660",
+            "filedOn": "2026-07-29",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/789019/000119312526323660/0001193125-26-323660-index.htm"
+          },
+          {
+            "metric": "revenue",
+            "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+            "value": 245122000000,
+            "unit": "USD",
+            "periodStart": 1688169600000,
+            "periodEnd": 1719705600000,
+            "accession": "0001193125-26-323660",
+            "filedOn": "2026-07-29",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/789019/000119312526323660/0001193125-26-323660-index.htm"
+          },
+          {
+            "metric": "grossProfit",
+            "tag": "GrossProfit",
+            "value": 225465000000,
+            "unit": "USD",
+            "periodStart": 1751328000000,
+            "periodEnd": 1782777600000,
+            "accession": "0001193125-26-323660",
+            "filedOn": "2026-07-29",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/789019/000119312526323660/0001193125-26-323660-index.htm"
+          },
+          {
+            "metric": "grossProfit",
+            "tag": "GrossProfit",
+            "value": 193893000000,
+            "unit": "USD",
+            "periodStart": 1719792000000,
+            "periodEnd": 1751241600000,
+            "accession": "0001193125-26-323660",
+            "filedOn": "2026-07-29",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/789019/000119312526323660/0001193125-26-323660-index.htm"
+          },
+          {
+            "metric": "grossProfit",
+            "tag": "GrossProfit",
+            "value": 171008000000,
+            "unit": "USD",
+            "periodStart": 1688169600000,
+            "periodEnd": 1719705600000,
+            "accession": "0001193125-26-323660",
+            "filedOn": "2026-07-29",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/789019/000119312526323660/0001193125-26-323660-index.htm"
+          },
+          {
+            "metric": "operatingIncome",
+            "tag": "OperatingIncomeLoss",
+            "value": 155237000000,
+            "unit": "USD",
+            "periodStart": 1751328000000,
+            "periodEnd": 1782777600000,
+            "accession": "0001193125-26-323660",
+            "filedOn": "2026-07-29",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/789019/000119312526323660/0001193125-26-323660-index.htm"
+          },
+          {
+            "metric": "operatingIncome",
+            "tag": "OperatingIncomeLoss",
+            "value": 128528000000,
+            "unit": "USD",
+            "periodStart": 1719792000000,
+            "periodEnd": 1751241600000,
+            "accession": "0001193125-26-323660",
+            "filedOn": "2026-07-29",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/789019/000119312526323660/0001193125-26-323660-index.htm"
+          },
+          {
+            "metric": "operatingIncome",
+            "tag": "OperatingIncomeLoss",
+            "value": 109433000000,
+            "unit": "USD",
+            "periodStart": 1688169600000,
+            "periodEnd": 1719705600000,
+            "accession": "0001193125-26-323660",
+            "filedOn": "2026-07-29",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/789019/000119312526323660/0001193125-26-323660-index.htm"
+          },
+          {
+            "metric": "netIncome",
+            "tag": "NetIncomeLoss",
+            "value": 133749000000,
+            "unit": "USD",
+            "periodStart": 1751328000000,
+            "periodEnd": 1782777600000,
+            "accession": "0001193125-26-323660",
+            "filedOn": "2026-07-29",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/789019/000119312526323660/0001193125-26-323660-index.htm"
+          },
+          {
+            "metric": "netIncome",
+            "tag": "NetIncomeLoss",
+            "value": 101832000000,
+            "unit": "USD",
+            "periodStart": 1719792000000,
+            "periodEnd": 1751241600000,
+            "accession": "0001193125-26-323660",
+            "filedOn": "2026-07-29",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/789019/000119312526323660/0001193125-26-323660-index.htm"
+          },
+          {
+            "metric": "netIncome",
+            "tag": "NetIncomeLoss",
+            "value": 88136000000,
+            "unit": "USD",
+            "periodStart": 1688169600000,
+            "periodEnd": 1719705600000,
+            "accession": "0001193125-26-323660",
+            "filedOn": "2026-07-29",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/789019/000119312526323660/0001193125-26-323660-index.htm"
+          },
+          {
+            "metric": "operatingCashFlow",
+            "tag": "NetCashProvidedByUsedInOperatingActivities",
+            "value": 182935000000,
+            "unit": "USD",
+            "periodStart": 1751328000000,
+            "periodEnd": 1782777600000,
+            "accession": "0001193125-26-323660",
+            "filedOn": "2026-07-29",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/789019/000119312526323660/0001193125-26-323660-index.htm"
+          },
+          {
+            "metric": "operatingCashFlow",
+            "tag": "NetCashProvidedByUsedInOperatingActivities",
+            "value": 136162000000,
+            "unit": "USD",
+            "periodStart": 1719792000000,
+            "periodEnd": 1751241600000,
+            "accession": "0001193125-26-323660",
+            "filedOn": "2026-07-29",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/789019/000119312526323660/0001193125-26-323660-index.htm"
+          },
+          {
+            "metric": "operatingCashFlow",
+            "tag": "NetCashProvidedByUsedInOperatingActivities",
+            "value": 118548000000,
+            "unit": "USD",
+            "periodStart": 1688169600000,
+            "periodEnd": 1719705600000,
+            "accession": "0001193125-26-323660",
+            "filedOn": "2026-07-29",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/789019/000119312526323660/0001193125-26-323660-index.htm"
+          },
+          {
+            "metric": "capitalExpenditure",
+            "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+            "value": 115948000000,
+            "unit": "USD",
+            "periodStart": 1751328000000,
+            "periodEnd": 1782777600000,
+            "accession": "0001193125-26-323660",
+            "filedOn": "2026-07-29",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/789019/000119312526323660/0001193125-26-323660-index.htm"
+          },
+          {
+            "metric": "capitalExpenditure",
+            "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+            "value": 64551000000,
+            "unit": "USD",
+            "periodStart": 1719792000000,
+            "periodEnd": 1751241600000,
+            "accession": "0001193125-26-323660",
+            "filedOn": "2026-07-29",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/789019/000119312526323660/0001193125-26-323660-index.htm"
+          },
+          {
+            "metric": "capitalExpenditure",
+            "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+            "value": 44477000000,
+            "unit": "USD",
+            "periodStart": 1688169600000,
+            "periodEnd": 1719705600000,
+            "accession": "0001193125-26-323660",
+            "filedOn": "2026-07-29",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/789019/000119312526323660/0001193125-26-323660-index.htm"
+          },
+          {
+            "metric": "researchAndDevelopment",
+            "tag": "ResearchAndDevelopmentExpense",
+            "value": 35562000000,
+            "unit": "USD",
+            "periodStart": 1751328000000,
+            "periodEnd": 1782777600000,
+            "accession": "0001193125-26-323660",
+            "filedOn": "2026-07-29",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/789019/000119312526323660/0001193125-26-323660-index.htm"
+          },
+          {
+            "metric": "researchAndDevelopment",
+            "tag": "ResearchAndDevelopmentExpense",
+            "value": 32488000000,
+            "unit": "USD",
+            "periodStart": 1719792000000,
+            "periodEnd": 1751241600000,
+            "accession": "0001193125-26-323660",
+            "filedOn": "2026-07-29",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/789019/000119312526323660/0001193125-26-323660-index.htm"
+          },
+          {
+            "metric": "researchAndDevelopment",
+            "tag": "ResearchAndDevelopmentExpense",
+            "value": 29510000000,
+            "unit": "USD",
+            "periodStart": 1688169600000,
+            "periodEnd": 1719705600000,
+            "accession": "0001193125-26-323660",
+            "filedOn": "2026-07-29",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/789019/000119312526323660/0001193125-26-323660-index.htm"
+          },
+          {
+            "metric": "cash",
+            "tag": "CashAndCashEquivalentsAtCarryingValue",
+            "value": 20935000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1782777600000,
+            "accession": "0001193125-26-323660",
+            "filedOn": "2026-07-29",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/789019/000119312526323660/0001193125-26-323660-index.htm"
+          },
+          {
+            "metric": "cash",
+            "tag": "CashAndCashEquivalentsAtCarryingValue",
+            "value": 30242000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1751241600000,
+            "accession": "0001193125-26-323660",
+            "filedOn": "2026-07-29",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/789019/000119312526323660/0001193125-26-323660-index.htm"
+          },
+          {
+            "metric": "cash",
+            "tag": "CashAndCashEquivalentsAtCarryingValue",
+            "value": 18315000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1719705600000,
+            "accession": "0000950170-25-100235",
+            "filedOn": "2025-07-30",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/789019/000095017025100235/0000950170-25-100235-index.htm"
+          },
+          {
+            "metric": "assets",
+            "tag": "Assets",
+            "value": 758376000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1782777600000,
+            "accession": "0001193125-26-323660",
+            "filedOn": "2026-07-29",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/789019/000119312526323660/0001193125-26-323660-index.htm"
+          },
+          {
+            "metric": "assets",
+            "tag": "Assets",
+            "value": 619003000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1751241600000,
+            "accession": "0001193125-26-323660",
+            "filedOn": "2026-07-29",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/789019/000119312526323660/0001193125-26-323660-index.htm"
+          },
+          {
+            "metric": "assets",
+            "tag": "Assets",
+            "value": 512163000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1719705600000,
+            "accession": "0000950170-25-100235",
+            "filedOn": "2025-07-30",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/789019/000095017025100235/0000950170-25-100235-index.htm"
+          },
+          {
+            "metric": "liabilities",
+            "tag": "Liabilities",
+            "value": 315989000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1782777600000,
+            "accession": "0001193125-26-323660",
+            "filedOn": "2026-07-29",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/789019/000119312526323660/0001193125-26-323660-index.htm"
+          },
+          {
+            "metric": "liabilities",
+            "tag": "Liabilities",
+            "value": 275524000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1751241600000,
+            "accession": "0001193125-26-323660",
+            "filedOn": "2026-07-29",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/789019/000119312526323660/0001193125-26-323660-index.htm"
+          },
+          {
+            "metric": "liabilities",
+            "tag": "Liabilities",
+            "value": 243686000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1719705600000,
+            "accession": "0000950170-25-100235",
+            "filedOn": "2025-07-30",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/789019/000095017025100235/0000950170-25-100235-index.htm"
+          },
+          {
+            "metric": "equity",
+            "tag": "StockholdersEquity",
+            "value": 442387000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1782777600000,
+            "accession": "0001193125-26-323660",
+            "filedOn": "2026-07-29",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/789019/000119312526323660/0001193125-26-323660-index.htm"
+          },
+          {
+            "metric": "equity",
+            "tag": "StockholdersEquity",
+            "value": 343479000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1751241600000,
+            "accession": "0001193125-26-323660",
+            "filedOn": "2026-07-29",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/789019/000119312526323660/0001193125-26-323660-index.htm"
+          },
+          {
+            "metric": "equity",
+            "tag": "StockholdersEquity",
+            "value": 268477000000,
+            "unit": "USD",
+            "periodStart": null,
+            "periodEnd": 1719705600000,
+            "accession": "0001193125-26-323660",
+            "filedOn": "2026-07-29",
+            "sourceUrl": "https://www.sec.gov/Archives/edgar/data/789019/000119312526323660/0001193125-26-323660-index.htm"
+          }
+        ]
+      },
+      "gaps": [
+        "Initial manually reviewed filing excerpts and annual financials. Broader narrative classification is pending."
+      ]
+    }
+  ]
+}

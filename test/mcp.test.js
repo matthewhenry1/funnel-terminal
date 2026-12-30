@@ -81,7 +81,7 @@ test("official MCP client discovers typed read-only tools and reads a shared mar
   const { data, services } = fixture();
   const client = await connect(t, services);
   const tools = await client.listTools();
-  assert.equal(tools.tools.length, 10);
+  assert.equal(tools.tools.length, 14);
   assert.ok(tools.tools.every(tool => tool.annotations.readOnlyHint && tool.outputSchema.type === "object"));
   const resultValuation = await client.callTool({ name: "get_company_valuations", arguments: { companyId: "stripe" } });
   assert.equal(resultValuation.isError, undefined);
@@ -154,7 +154,7 @@ test("resource reads are first-class and legacy clients do not negotiate subscri
   const list = await client.listResources();
   assert.ok(list.resources.some(entry => entry.uri === resourceUris.news));
   const templates = await client.listResourceTemplates();
-  assert.equal(templates.resourceTemplates.length, 2);
+  assert.equal(templates.resourceTemplates.length, 3);
   const read = await client.readResource({ uri: resourceUris.quote("NVDA") });
   assert.equal(JSON.parse(read.contents[0].text).quotes[0].value, 100);
   await assert.rejects(client.readResource({ uri: resourceUris.quote("UNKNOWN") }), /resource/i);

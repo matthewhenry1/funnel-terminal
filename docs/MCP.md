@@ -73,3 +73,13 @@ Connect authorized paper clients to `/mcp/execution`. The [Trade contract](TRADE
 ## Onchain trade
 
 Use the [wallet MCP connector](../src/trade/wallet-mcp-client.js) to connect an Ethereum or Solana signer to `/mcp/trade`. The connector exchanges a wallet signature for a short-lived execution session and renews it without manual credentials. It exposes route discovery, quotes, unsigned preparation and receipt verification. The signer broadcasts the transaction. [Trade and wallet execution](TRADE-PLAN.md#agent-tools)
+
+## Equity research profiles
+
+- `list_company_profiles` lists covered watchlist companies with an optional `query` matching ticker or issuer name. Each row carries coverage, latest revision and its publication time.
+- `get_company_profile` accepts `instrumentId` and optional `asOf` in UTC Unix milliseconds. It returns the last reviewed revision available at that time, filing-attributed claims, annual financial observations, and explicit missing or partial coverage.
+- `list_company_profile_revisions` accepts `instrumentId`, optional `before` and optional `limit`. Use the returned `nextBefore` to page through prior revisions and their publication times to replay a profile.
+- `search_company_exposures` accepts a `query` and optional `instrumentId` and `asOf`. It matches normalized phrases in retained exposure subjects and terms, with up to 50 matches and issuer coverage. Matches include claim, revision and filing evidence.
+- `market://companies/{instrumentId}/profile` resolves the latest published profile or its coverage state. Re-read after reconnect. Profile revisions are published with the app build.
+
+The corresponding browser APIs are `GET /api/company-profiles`, `GET /api/company-profile`, `GET /api/company-profile-history` and `GET /api/company-exposures` with the same fields. They share stored revisions and perform no collection. [Equity profile plan](EQUITY-PROFILES.md)

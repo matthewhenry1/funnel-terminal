@@ -1,3 +1,5 @@
+import * as profileSchemas from "../research/profile-contract.js";
+import { companyProfiles } from "../research/profiles.js";
 import { alphaDiscoveryInput, alphaDiscoveryOutput } from "../onchain/alpha-discovery.js";
 import { marketSentimentSchema } from "../market/sentiment-schema.js";
 import { McpServer, ResourceNotFoundError, ResourceTemplate, createMcpHandler } from "@modelcontextprotocol/server";
@@ -54,6 +56,15 @@ function buildServer(services, era) {
   function register(name, description, inputSchema, outputSchema, run) {
     server.registerTool(name, { description, inputSchema, outputSchema, annotations }, async args => structured(await run(args)));
   }
+
+  register("list_company_profiles", "List covered watchlist issuers and their published profile coverage.",
+    profileSchemas.listProfilesInput, profileSchemas.listProfilesOutput, companyProfiles.list);
+  register("get_company_profile", "Read financial observations and disclosed company claims with filing evidence. Use asOf for the revision published by that UTC Unix millisecond.",
+    profileSchemas.getProfileInput, profileSchemas.getProfileOutput, companyProfiles.get);
+  register("list_company_profile_revisions", "List an issuer's published profile revisions newest first. Use nextBefore to page, and sealedAt as get_company_profile's asOf to replay a revision.",
+    profileSchemas.profileHistoryInput, profileSchemas.profileHistoryOutput, companyProfiles.history);
+  register("search_company_exposures", "Search published exposure subjects and terms, including suppliers, materials and geographies. Results include filing evidence and retained coverage.",
+    profileSchemas.searchExposuresInput, profileSchemas.searchExposuresOutput, companyProfiles.search);
 
   const sharePrice = z.strictObject({
     companyId: z.string(), shareClass: z.string(), shares: z.number().positive(),
@@ -160,6 +171,19 @@ function buildServer(services, era) {
         " perpetual with one week of hourly candles, mark, oracle, funding and best bid and ask"),
       async uri => resource(uri, await services.perpetualHistory(market)));
   }
+  server.registerResource("company-profile", new ResourceTemplate("market://companies/{instrumentId}/profile", {
+    list: async () => ({ resources: companyProfiles.list({}).issuers.map(({ instrumentId, name }) => ({
+      name: name + " company profile", uri: "market://companies/" + instrumentId + "/profile",
+      mimeType: jsonMimeType,
+    })) }),
+  }), resourceMetadata("Published company research with filing evidence"),
+  async (uri, { instrumentId }) => {
+    const id = resourceArgument(uri, profileSchemas.getProfileInput.shape.instrumentId, instrumentId);
+    const result = companyProfiles.get({ instrumentId: id });
+    if (!result.issuer) throw new ResourceNotFoundError(uri.href);
+    return resource(uri, result);
+  });
+
   server.registerResource("market-overview", resourceUris.overview, resourceMetadata("Current market and wire snapshot"),
     async uri => resource(uri, await query.overview()));
   server.registerResource("market-quotes", resourceUris.quotes, resourceMetadata("All catalog quotes, including explicit coverage gaps"),

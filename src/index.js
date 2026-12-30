@@ -1,3 +1,5 @@
+import * as profileSchemas from "./research/profile-contract.js";
+import { companyProfiles } from "./research/profiles.js";
 import { alpacaConfigured, alpacaEquityIds, queryAlpacaNews, unavailableAlpacaNews } from "./market/alpaca.js";
 import { articleListSnapshot } from "./market/news-discovery.js";
 import { filingWire, hasCompanyNews, queryCompanyNews } from "./market/company-news.js";
@@ -593,6 +595,22 @@ function serve(request, env = {}, context) {
       headers["Content-Type"] = "application/json";
       return new Response(response.body, { headers });
     }).catch(() => Response.json({ error: "Hyperliquid perpetual unavailable" }, { status: 503, headers }));
+  }
+  if (["/api/company-profiles", "/api/company-profile", "/api/company-profile-history", "/api/company-exposures"].includes(pathname)) {
+    if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
+    const [schema, read] = pathname === "/api/company-profiles" ? [profileSchemas.listProfilesInput, companyProfiles.list] :
+      pathname === "/api/company-profile" ? [profileSchemas.getProfileInput, companyProfiles.get] :
+      pathname === "/api/company-profile-history" ? [profileSchemas.profileHistoryInput, companyProfiles.history] :
+        [profileSchemas.searchExposuresInput, companyProfiles.search];
+    const fields = Object.fromEntries(searchParams);
+    for (const key of ["asOf", "before", "limit"]) {
+      if (/^\d+$/.test(fields[key] ?? "")) fields[key] = Number(fields[key]);
+    }
+    const parsed = schema.safeParse(fields);
+    if (!parsed.success || searchParams.size !== Object.keys(fields).length) {
+      return Response.json({ error: "invalid_company_profile_query" }, { status: 400 });
+    }
+    return Response.json(read(parsed.data), { headers: { "Cache-Control": "no-store" } });
   }
   if (pathname === "/api/alpha/discovery") {
     if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });

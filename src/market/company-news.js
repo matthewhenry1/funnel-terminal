@@ -1,11 +1,11 @@
 import { instruments } from "./instruments.js";
 
-const ciks = {
+export const filingCiks = Object.freeze({
   AAPL: "0000320193", AMZN: "0001018724", ANT: "0002130357", GOOGL: "0001652044",
   META: "0001326801", MSFT: "0000789019", NET: "0001477333", NVDA: "0001045810", TSLA: "0001318605",
-};
+});
 const publisher = { id: "sec", name: "SEC EDGAR" };
-export const filingIds = Object.keys(ciks);
+export const filingIds = Object.keys(filingCiks);
 const currentReportSubjects = {
   "1.01": "Material agreement", "1.02": "Material agreement termination",
   "2.01": "Acquisition or disposition", "2.02": "Operating results",
@@ -16,11 +16,11 @@ const currentReportSubjects = {
 };
 
 export function hasCompanyNews(id) {
-  return Object.hasOwn(ciks, id);
+  return Object.hasOwn(filingCiks, id);
 }
 
 async function loadSubmissions(id, fetcher) {
-  const cik = ciks[id];
+  const cik = filingCiks[id];
   const response = await fetcher(`https://data.sec.gov/submissions/CIK${cik}.json`, {
     headers: {
       Accept: "application/json",
@@ -88,9 +88,9 @@ export async function loadFilingEvents(id, fetcher = fetch, now = Date.now) {
     }
     filings.push({
       id: "sec:" + accession, schemaVersion: 1, topic: "sec.filing", source: publisher.name,
-      instrumentId: id, cik: ciks[id], accession, form: type, publishedAt, receivedAt,
+      instrumentId: id, cik: filingCiks[id], accession, form: type, publishedAt, receivedAt,
       itemCodes: reportItems(recent, index),
-      sourceUrl: filingUrl(ciks[id], accession), amendsAccession: null,
+      sourceUrl: filingUrl(filingCiks[id], accession), amendsAccession: null,
     });
   }
   return { receivedAt, earliestPublishedAt, filings };
@@ -100,7 +100,7 @@ export async function queryCompanyNews(id) {
   const retrievedAt = Date.now();
   const wire = { source: publisher.name, retrievedAt, sources: [], items: [], state: "available" };
   if (!hasCompanyNews(id)) return wire;
-  const cik = ciks[id];
+  const cik = filingCiks[id];
   try {
     const recent = await loadSubmissions(id, fetch);
     wire.items = recent.form.flatMap((form, index) => {

@@ -6,7 +6,7 @@ Build persistent research coverage for the listed companies in the Markets watch
 
 Pilot AAPL, NVDA and MSFT to test materials and manufacturing exposure, semiconductor supply and export controls, and cloud infrastructure investment. Expand to the remaining watchlist issuers as their listings, SEC identities and disclosures are verified. Use the existing instrument ID to link the watchlist and charts, and the SEC CIK to identify the reporting issuer across ticker changes. Show partial and unavailable coverage explicitly.
 
-Open the overlay through an accessible company-name control in the watchlist. Keep chart selection available. Reuse Markets controls and data surfaces, support deep links to the same company, and return focus to the invoking control on close. Follow the [design guide](DESIGN.md) for small screens, keyboard access and color schemes.
+Open the overlay through the company name in the watchlist, the Company Profile result in Cmd+K or Ctrl+K, or Alpha’s Equities table. Keep chart selection available. Reuse Markets controls and data surfaces, support deep links to the same company, and return focus to the invoking control on close. Follow the [design guide](DESIGN.md) for small screens, keyboard access and color schemes.
 
 | Section | Information |
 | --- | --- |
@@ -41,6 +41,25 @@ Use Apple and a hypothetical headline about rising neodymium prices. Apple's ann
 A match should trace neodymium through magnets and the supply agreement to AAPL. Present higher component costs and supply disruption as hypotheses. Show disclosed domestic sourcing and recycling plans as possible mitigations. Leave procurement share, price pass-through, timing and financial magnitude unknown unless independently supported. Wire retains the original headline, link and timestamps. Show the exposure and its evidence in the research view.
 
 To evaluate a sell-the-news hypothesis, reconstruct which facts and expectations were available when the headline was received. Examine comparable pre- and post-event returns against a stated benchmark and relevant peers, relative volume and prior disclosures. Report the measurement window and coverage. A price move near a headline leaves causation unresolved.
+
+## Run and review the pilot
+
+Local and hosted builds read the same checked-in revisions. AAPL, NVDA and MSFT ship with manually reviewed SEC excerpts and three years of available annual facts. Other covered watchlist companies show their publication status in Alpha. Collection and publication run as local commands. Browser and MCP requests perform zero provider calls and zero database reads or writes for this pilot. Publishing updates the bundled snapshot for the next build.
+
+Use Node 22. Set `SEC_USER_AGENT` to your organization and contact email, and provide `OPENAI_API_KEY` in the collector process environment. Keep the key local to collection. See the [OpenAI API quickstart](https://developers.openai.com/api/docs/quickstart).
+
+```sh
+npm run equity:profiles -- collect AAPL
+npm run equity:profiles -- publish AAPL
+```
+
+After collection, open `.equity-profile-work/AAPL.draft.json`, check each statement against its filing passage, remove weak claims, and set `reviewed` to `true` before running publish. Repeat with NVDA, MSFT or another covered ticker. Commit the reviewed snapshot for the next application build. Use `collect AAPL --facts-only` for SEC facts without OpenAI. A facts-only draft cannot replace a published classified profile.
+
+The default is the pinned `gpt-4.1-nano-2025-04-14` snapshot at $0.10 per million input tokens and $0.40 per million output tokens. For example, 25,000 input and 3,000 output tokens cost about $0.0037. The CLI reports actual billed token counts from new completions. Set `EQUITY_PROFILE_MODEL` to evaluate another Responses model with Structured Outputs against the same evidence. [GPT-4.1 nano pricing and capabilities](https://developers.openai.com/api/docs/models/gpt-4.1-nano)
+
+Collection covers the latest annual report, the latest subsequent quarterly report where available, their latest matching amendments, one recent material current report and the named Apple counterparty filing. Each document sends at most 18 excerpts of up to 3,000 characters to a single schema-constrained request capped at 6,000 output tokens. Identical inputs reuse local results keyed by issuer, accession, passages, extraction version and model. Only exact contiguous quotes from the submitted excerpt are accepted for review. A successful quote match establishes provenance. Review checks whether it supports the full claim. Company Facts are retrieved separately and annual history uses standard US GAAP tags and source accessions.
+
+Use `list_company_profiles`, `get_company_profile`, `list_company_profile_revisions` and `search_company_exposures`, or read `market://companies/{instrumentId}/profile` for a published snapshot. See the [MCP contract](MCP.md#equity-research-profiles) for inputs and coverage. Live Wire matching and market response replay follow the profile collection pilot.
 
 ## Rollout and acceptance
 

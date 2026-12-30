@@ -1,3 +1,4 @@
+import { profileIssuer } from "../research/coverage.js";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AssetMark } from "./AssetMark.js";
 import { TokenArtwork } from "./TokenArtwork.js";
@@ -6,7 +7,7 @@ import type { SwapRoute } from "./TradeAssetPicker.js";
 
 type Instrument = { id: string; name: string; group: string };
 type Result = { key: string; title: string; detail: string; category: string;
-  destination: { instrument: string } | { path: string } | { external: string };
+  destination: { instrument: string } | { profile: string } | { path: string } | { external: string };
   art: { symbol: string; chain?: string; address?: string | null } };
 
 export function SearchIcon() {
@@ -22,9 +23,10 @@ export function SearchClear({ onClear }: { onClear: () => void }) {
   </button>;
 }
 
-export function TickerSearch({ instruments, onSelect, onNavigate, onClose }: {
+export function TickerSearch({ instruments, onSelect, onProfile, onNavigate, onClose }: {
   instruments: Instrument[];
   onSelect: (id: string) => void;
+  onProfile: (id: string) => void;
   onNavigate: (path: string) => void;
   onClose: () => void;
 }) {
@@ -50,6 +52,17 @@ export function TickerSearch({ instruments, onSelect, onNavigate, onClose }: {
     ranked.push({ rank, result: { key: "market-" + item.id, title: item.group === "private" ? item.name : item.id,
       detail: item.group === "private" ? "Valuation" : item.name, category: "Markets", destination: { instrument: item.id },
       art: { symbol: item.id } } });
+  }
+  if (term && !target) {
+    for (const item of instruments) {
+      const issuer = profileIssuer(item.id);
+      if (!issuer) continue;
+      const rank = assetQueryRank(term.replace(/\s+(?:company )?profile$/, ""), item.id, item.name);
+      if (!Number.isFinite(rank)) continue;
+      ranked.push({ rank: rank + 0.05, result: { key: "profile-" + item.id, title: issuer.name,
+        detail: item.id + " · Company profile", category: "Research", destination: { profile: item.id },
+        art: { symbol: item.id } } });
+    }
   }
   for (const pool of pools) {
     const art = { symbol: pool.symbol, chain: pool.chain, address: pool.token };
@@ -140,6 +153,7 @@ export function TickerSearch({ instruments, onSelect, onNavigate, onClose }: {
 
   function choose(result: Result) {
     if ("instrument" in result.destination) onSelect(result.destination.instrument);
+    else if ("profile" in result.destination) onProfile(result.destination.profile);
     else if ("path" in result.destination) onNavigate(result.destination.path);
     else {
       open(result.destination.external, "_blank", "noopener,noreferrer");

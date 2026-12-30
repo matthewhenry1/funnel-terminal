@@ -18,6 +18,8 @@ import { HistoryPlot } from "./HistoryPlot.js";
 import { ChartPanel, InstrumentTitle, MarketReading } from "./MarketCard.js";
 import type { ChartStyle, MarketReadingProps } from "./MarketCard.js";
 import { AssetMark } from "./AssetMark.js";
+import { CompanyProfile } from "./CompanyProfile.js";
+import { profileIssuer } from "../research/coverage.js";
 import { Watchlist } from "./Watchlist.js";
 import { Wire } from "./Wire.js";
 import { Skeleton, ViewSkeleton } from "./Skeleton.js";
@@ -865,11 +867,21 @@ function readRoute() {
   const marketMode: MarketMode = preference === "listed" || preference === "perpetual" ? preference : null;
   const alphaSelection = view === "alpha" ? symbol : history.state?.alphaToken;
   const alphaToken: string | null = /^4663:0x[0-9a-f]{40}$/.test(alphaSelection ?? "") ? alphaSelection : null;
-  return { view, instrument, tradeInstrument, paperTrade, fixture, marketMode, alphaToken };
+  const company = profileIssuer(params.get("company")?.toUpperCase()) ?? null;
+  return { company, view, instrument, tradeInstrument, paperTrade, fixture, marketMode, alphaToken };
 }
 
 function App() {
   const [route, setRoute] = useState(readRoute);
+  const profileTrigger = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (route.company || !profileTrigger.current) return;
+    const trigger = profileTrigger.current;
+    profileTrigger.current = null;
+    const frame = requestAnimationFrame(() => (trigger.isConnected ? trigger : document.getElementById("open-search"))
+      ?.focus({ preventScroll: true }));
+    return () => cancelAnimationFrame(frame);
+  }, [route.company]);
   const { view, instrument, tradeInstrument, paperTrade, fixture, marketMode, alphaToken } = route;
   const [openedAlpha, setOpenedAlpha] = useState(view === "alpha");
   const [openedTrade, setOpenedTrade] = useState(view === "trade");
@@ -892,7 +904,7 @@ function App() {
     if (path !== location.pathname + location.search) history.pushState(next, "", path);
     if (next.view === "alpha") setOpenedAlpha(true);
     if (next.view === "trade") setOpenedTrade(true);
-    setRoute(next);
+    setRoute({ ...next, company: null });
   }
 
   function setInstrument(id: string, mode = perpetualMarket(id) ? marketMode : null) {
@@ -1065,7 +1077,7 @@ function App() {
 
   useEffect(() => {
     function handleShortcut(event: KeyboardEvent) {
-      if (event.defaultPrevented || document.querySelector(".wallet-dialog[open]") || event.altKey || event.shiftKey || !(event.metaKey || event.ctrlKey) ||
+      if (event.defaultPrevented || document.querySelector(".wallet-dialog[open], .company-profile[open]") || event.altKey || event.shiftKey || !(event.metaKey || event.ctrlKey) ||
           event.key.toLowerCase() !== "k") return;
       event.preventDefault();
       setSearchOpen(true);
@@ -1113,6 +1125,28 @@ function App() {
     requestAnimationFrame(() => document.getElementById("open-search")?.focus({ preventScroll: true }));
   }
 
+  function openProfile(id: string, trigger?: HTMLElement) {
+    if (!profileIssuer(id)) return;
+    profileTrigger.current = trigger ?? document.getElementById("open-search");
+    setSearchOpen(false);
+    const url = new URL(location.href);
+    url.searchParams.set("company", id);
+    history.pushState({ ...history.state, companyOverlay: true }, "", url);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }
+
+  function closeProfile() {
+    if (history.state?.companyOverlay === true) {
+      history.back();
+      return;
+    }
+    const url = new URL(location.href);
+    url.searchParams.delete("company");
+    history.replaceState(history.state, "", url);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    requestAnimationFrame(() => document.getElementById("open-search")?.focus({ preventScroll: true }));
+  }
+
   function openSearchDestination(path: string) {
     closeSearch();
     if (path === location.pathname + location.search) return;
@@ -1153,11 +1187,13 @@ function App() {
         <Appearance dark={dark} onChange={setTheme}/>
       </div>
     </div></header>
-    {searchOpen && <TickerSearch instruments={quotes.filter(item => item.state !== "unconnected" || item.disclosure || benchmarks[item.id] || externalSymbols[item.id])}
-      onClose={closeSearch} onNavigate={openSearchDestination} onSelect={id => { setSearchOpen(false); focusInstrument(id); }}/> }
+    {searchOpen && <TickerSearch instruments={quotes.filter(item => item.state !== "unconnected" || item.disclosure || benchmarks[item.id] || externalSymbols[item.id] || profileIssuer(item.id))}
+      onClose={closeSearch} onProfile={openProfile} onNavigate={openSearchDestination} onSelect={id => { setSearchOpen(false); focusInstrument(id); }}/> }
+    {route.company && <CompanyProfile key={route.company.instrumentId} id={route.company.instrumentId}
+      name={route.company.name} onClose={closeProfile}/>}
     {openedAlpha && <div style={{ display: "contents" }} hidden={view !== "alpha"}>
       <Suspense fallback={<ViewSkeleton view="alpha"/>}>
-        <AlphaResearch active={view === "alpha"} dark={dark} tokenId={alphaToken} references={usdReferences} onSelectToken={id => navigate({ ...route, view: "alpha", alphaToken: id })}/>
+        <AlphaResearch active={view === "alpha"} dark={dark} tokenId={alphaToken} references={usdReferences} onProfile={openProfile} onSelectToken={id => navigate({ ...route, view: "alpha", alphaToken: id })}/>
       </Suspense>
     </div>}
     {openedTrade && <div style={{ display: "contents" }} hidden={view !== "trade"}>
@@ -1271,7 +1307,7 @@ function App() {
               <CompanyNews key={quote.id} id={quote.id} name={quote.name} articles={officialWire?.items ?? []}
                 hasFilings={hasCompanyNews(quote.id)} hasReporting={alpacaHistoryIds.includes(quote.id)}/>}
           </section>
-          <Watchlist items={tracked} selectedId={instrument}
+          <Watchlist items={tracked} selectedId={instrument} onProfile={openProfile}
             onSelect={(id, moveFocus) => moveFocus ? focusInstrument(id) : setInstrument(id)}
             sortValue={(item, column) => column === "change" ? displayedChange(item).change :
               item.shareMark?.sharePriceUsd ?? item.disclosure?.valuationUsd ?? item.value}
