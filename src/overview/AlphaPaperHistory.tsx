@@ -1,6 +1,8 @@
 import { Fragment, useState } from "react";
 import type { z } from "zod";
 import type { alphaPaperHistory } from "../mcp/contracts.js";
+import { AlphaSources } from "./AlphaSources.js";
+import { DataTable, DataTablePanel } from "./DataTable.js";
 import { PaperQuoteOutcomes, TokenGlyph, age, short, stamp } from "./AlphaActivity.js";
 import "./alpha-paper-history.css";
 
@@ -18,7 +20,7 @@ const exitStates: Record<Row["exits"][number]["status"], string> = {
   orphaned: "Reorganized", corrected: "Corrected", quoted: "Quoted",
 };
 const sampleLabels = {
-  not_sampled: "No sample", outside_sample_retention: "Outside quote retention", corrected: "Corrected",
+  not_sampled: "Not sampled", outside_sample_retention: "Outside quote retention", corrected: "Corrected",
 };
 const signalLabels: Record<Row["signal"], string> = {
   accelerating_buy_flow: "Volume acceleration", new_buy_flow: "Buying after a quiet window",
@@ -38,8 +40,9 @@ function stampTime(value: number) {
   return <time dateTime={new Date(value).toISOString()}>{stamp.format(value)}</time>;
 }
 
-export function AlphaPaperHistory({ data, error, loading, refresh, previous, next }: {
+export function AlphaPaperHistory({ data, error, loading, refresh, previous, next, sourcesId }: {
   data: History | null; error: boolean; loading: boolean; refresh: () => void; previous?: () => void; next?: () => void;
+  sourcesId: string;
 }) {
   const [horizon, setHorizon] = useState(60);
   const [expanded, setExpanded] = useState<number | null>(null);
@@ -48,24 +51,44 @@ export function AlphaPaperHistory({ data, error, loading, refresh, previous, nex
   const results = rows.map(row => row.exits.find(exit => exit.minutes === horizon));
   const measured = results.filter(result => result?.profitable != null);
   const wins = measured.filter(result => result?.profitable).length;
+  const sampled = rows.filter(row => row.sampleState === "sampled");
+  const skippedForLiquidity = sampled.filter(row =>
+    row.outcome?.observations[0]?.reason === "entry_exit_insufficient_liquidity").length;
+  const available = data?.state === "available";
+  const failed = error || data?.state === "unavailable";
+  const horizonLabel = horizons.find(([value]) => value === horizon)?.[1] ?? "1 hour";
+  const progress = [
+    `${rows.length} ${rows.length === 1 ? "signal" : "signals"} on this page`,
+    `${sampled.length} selected for testing`,
+    skippedForLiquidity > 0 ? `${skippedForLiquidity} skipped for liquidity` : null,
+  ].filter(Boolean).join(" · ");
 
-  return <section className="alpha-paper-history" aria-labelledby="alpha-paper-history-title">
-    <div className="alpha-paper-head">
-      <h2 id="alpha-paper-history-title" tabIndex={-1}>Signal paper history</h2>
-      <select className="glass-control" aria-label="Paper exit horizon" value={horizon}
+  return <DataTablePanel className="alpha-paper-history" aria-labelledby="alpha-paper-history-title">
+    <AlphaSources id={sourcesId} title="How paper results are measured">
+      <li>Robinhood Chain Pons signals. The test quotes a 0.01 ETH buy around 60 seconds after each sampled signal.</li>
+      <li>Exit quotes use the same pool and simulated position size. Returns include pool fees and price impact. Gas and additional slippage are excluded.</li>
+      <li>The collector skips some signals and requires a sell quote at entry before it tracks a position.</li>
+    </AlphaSources>
+    <header className="section-head alpha-paper-head">
+      <h2 id="alpha-paper-history-title" tabIndex={-1}>Would the signals have made money?</h2>
+      {available && rows.length > 0 && <select className="surface-picker" aria-label="Paper exit horizon" value={horizon}
         onChange={event => setHorizon(Number(event.currentTarget.value))}>
         {horizons.map(([value, label]) => <option key={value} value={value}>{label} exit</option>)}
-      </select>
-      <button type="button" className="glass-control" onClick={refresh} disabled={loading}>Refresh</button>
+      </select>}
+      {(available || failed) && <button type="button" className="surface-picker alpha-paper-refresh" onClick={refresh} disabled={loading}>
+        {failed ? "Retry" : "Refresh"}
+      </button>}
+    </header>
+    <div role="status" className="alpha-paper-summary">
+      {failed && !available ? <p>Paper results couldn’t load. Retry to check again.</p> :
+        loading && !data ? <p>Loading paper results…</p> : !rows.length ? <p>No signals recorded yet.</p> : <>
+          <p>{measured.length ? `${wins} of ${measured.length} measured exits profitable` : `No measured exits at ${horizonLabel} on this page.`}</p>
+          <small>{progress}</small>
+          {failed && <small>Refresh failed. Showing the last available results.</small>}
+        </>}
     </div>
-    <p className="muted">Simulated 0.01 ETH entry targeted 60s after publication. Returns include pool fees and quoted price impact. Transaction gas and additional slippage are excluded.</p>
-    <p role="status" className="muted">
-      {error || data?.state === "unavailable" ? "Paper history unavailable." :
-        loading && !data ? "Checking retained publications…" : !rows.length ? "No retained signal publications." :
-        `${rows.length} ${rows.length === 1 ? "publication" : "publications"} on this page · ${measured.length} measured ${measured.length === 1 ? "exit" : "exits"} · ${wins} profitable`}
-    </p>
-    {rows.length > 0 && <table aria-label="Paper outcomes by signal publication">
-      <thead><tr><th scope="col">Signal</th><th scope="col">Entry</th><th scope="col">Quote profit?</th></tr></thead>
+    {rows.length > 0 && <DataTable aria-label="Paper outcomes by signal publication">
+      <thead><tr><th scope="col">Signal</th><th scope="col">Simulated entry</th><th scope="col">Quote return</th></tr></thead>
       <tbody>{rows.map((row, index) => {
         const result = results[index];
         const symbol = row.identity.symbol || row.identity.name || short(row.id.split(":")[1]);
@@ -81,7 +104,7 @@ export function AlphaPaperHistory({ data, error, loading, refresh, previous, nex
                   title={stamp.format(row.publishedAt)}>{age(row.publishedAt, now)} ago</time></small>
               </span>
             </a></th>
-            <td>{entryLabel(row)}
+            <td>{row.sampleState === "sampled" ? entryLabel(row) : "—"}
               {entry?.blockAt != null && <small>+{Math.round((entry.blockAt - row.publishedAt) / 1000)}s</small>}</td>
             <td>{result?.status === "quoted" && result.returnPercent !== null ?
               <strong className={result.profitable ? "up" : result.returnPercent < 0 ? "down" : undefined}>
@@ -106,10 +129,10 @@ export function AlphaPaperHistory({ data, error, loading, refresh, previous, nex
           </td></tr>}
         </Fragment>;
       })}</tbody>
-    </table>}
+    </DataTable>}
     {(previous || next) && <nav className="alpha-paper-pages" aria-label="Paper history pages">
-      <button type="button" className="glass-control" disabled={!previous || loading} onClick={previous}>Newer</button>
-      <button type="button" className="glass-control" disabled={!next || loading} onClick={next}>Older</button>
+      <button type="button" className="surface-picker" disabled={!previous || loading} onClick={previous}>Newer</button>
+      <button type="button" className="surface-picker" disabled={!next || loading} onClick={next}>Older</button>
     </nav>}
-  </section>;
+  </DataTablePanel>;
 }

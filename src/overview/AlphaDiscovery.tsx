@@ -111,7 +111,7 @@ function metric(reading: Reading, isPercent = false, reason?: string) {
 }
 
 export function AlphaDiscovery({ robinhood, recent, trending, pools, board, boardError, network, label, onNetwork, onLabel,
-  tokenId, poolId, inspect, inspectToken, inspectPool, inspectPublication, discoverActive, sourcesId, paperHistory }: {
+  tokenId, poolId, inspect, inspectToken, inspectPool, inspectPublication, discoverActive, sourcesId }: {
   robinhood: Feed<Launches>; recent: Feed<Discovery>; trending: Feed<Discovery>; pools: Feed<Markets>;
   board: Board | null; boardError: boolean; network: DiscoveryNetwork; label: DiscoveryLabel;
   onNetwork: (value: DiscoveryNetwork) => void; onLabel: (value: DiscoveryLabel) => void;
@@ -120,7 +120,7 @@ export function AlphaDiscovery({ robinhood, recent, trending, pools, board, boar
   inspectToken: (event: MouseEvent<HTMLAnchorElement>, id: string) => void;
   inspectPool: (event: MouseEvent<HTMLAnchorElement>, market: Market) => void;
   inspectPublication: (cursor: number) => void;
-  discoverActive: boolean; sourcesId: string; paperHistory: ReactNode;
+  discoverActive: boolean; sourcesId: string;
 }) {
   const [search, setSearch] = useState("");
   const [minVolume, setMinVolume] = useState("");
@@ -322,7 +322,6 @@ export function AlphaDiscovery({ robinhood, recent, trending, pools, board, boar
       <button type="button" className="glass-control" disabled={failedFeeds.some(feed => feed.isFetching)}
         onClick={() => { for (const feed of failedFeeds) void feed.refetch(); }}>Retry</button>
     </div>}
-    {paperHistory}
     <DataTable aria-label="Alpha discovery">
       <thead><tr>{columns.map(([key, caption]) => <th key={key} scope="col" data-col={key} aria-label={caption}
         aria-sort={sort.key === key ? sort.ascending ? "ascending" : "descending" :

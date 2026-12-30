@@ -1,16 +1,19 @@
-.alpha-paper-history { margin-block: 18px; }
-.alpha-paper-history p { margin: 6px 0 10px; font-size: 12px; }
 .alpha-paper-head, .alpha-paper-pages { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .alpha-paper-head h2 { font-size: 15px; margin: 0 auto 0 0; }
-.alpha-paper-history table { width: 100%; table-layout: fixed; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-.alpha-paper-history th, .alpha-paper-history td { padding: 8px; border-bottom: 1px solid var(--border); text-align: start; }
-.alpha-paper-history thead th { color: var(--muted); font-size: 11px; }
+.alpha-paper-refresh { cursor: pointer; }
+.alpha-paper-refresh:disabled { cursor: default; }
+.alpha-paper-summary { display: grid; gap: 2px; padding: 0 var(--gutter) 10px; }
+.alpha-paper-summary p { margin: 0; font-size: 13px; }
+.alpha-paper-summary small { color: var(--muted); }
+.alpha-paper-history table { table-layout: fixed; }
+.alpha-paper-history :is(th, td) { padding-block: 6px; text-align: start; }
+.alpha-paper-history :is(th, td):first-child { padding-inline-start: var(--gutter); }
+.alpha-paper-history :is(th, td):last-child { padding-inline-end: var(--gutter); }
 .alpha-paper-history thead th:first-child { width: 45%; }
 .alpha-paper-history th:last-child, .alpha-paper-history td:last-child { text-align: end; }
 .alpha-paper-history th:last-child { width: 25%; }
 .alpha-paper-history tbody td { overflow-wrap: anywhere; white-space: normal; font-size: 12px; }
 .alpha-paper-history small { display: block; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
-.alpha-paper-history tbody tr:is(:hover, :focus-within) { background: var(--soft); }
 .alpha-paper-history tbody button { display: block; margin-inline-start: auto; padding-inline: 0; font: inherit; background: none; border: 0; color: var(--accent); cursor: pointer; min-height: 28px; }
 .alpha-paper-history .alpha-token-link::before, .alpha-paper-history .alpha-token-link::after { display: none; }
 .alpha-paper-history td.alpha-paper-evidence { text-align: start; white-space: normal; }
@@ -18,7 +21,7 @@
 .alpha-paper-evidence > dl > div { min-width: 0; max-width: 100%; }
 .alpha-paper-evidence > dl code { overflow-wrap: anywhere; white-space: normal; }
 .alpha-paper-evidence > dl dd { margin: 0; color: var(--ink); }
-.alpha-paper-pages { justify-content: end; margin-block: 10px; }
+.alpha-paper-pages { justify-content: end; padding: 8px var(--gutter); border-top: 1px solid var(--border); }
 @container (max-width: 640px) {
   .alpha-paper-history th, .alpha-paper-history td { padding-inline: 5px; }
   .alpha-paper-history thead th:first-child { width: 36%; }

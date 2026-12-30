@@ -135,13 +135,12 @@ function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect,
   inspectToken: (event: MouseEvent<HTMLAnchorElement>, id: string) => void;
   inspectPool: (event: MouseEvent<HTMLAnchorElement>, market: CuratedMarket) => void;
 }) {
-  const [view, setView] = useState<"discover" | "wallets">("discover");
+  const [view, setView] = useState<"discover" | "wallets" | "paper">("discover");
   const [network, setNetwork] = useState<DiscoveryNetwork>("");
   const [label, setLabel] = useState<DiscoveryLabel>("");
   const [walletNetwork, setWalletNetwork] = useState<WalletNetwork>("");
-  const [history, setHistory] = useState<{ cursor?: number } | null>(null);
+  const [paperCursor, setPaperCursor] = useState<number>();
   const sourcesId = useId();
-  const showPaperHistory = view === "discover" && !!history;
   const inspecting = !!(tokenId || poolId);
   const discovering = active && view === "discover";
   const browseJupiter = discovering && (network === "" || network === "solana");
@@ -164,23 +163,23 @@ function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect,
   }
 
   function openPaper(cursor?: number) {
-    setView("discover");
-    setHistory({ cursor });
-    focusAfterUpdate("alpha-paper-history-title", "alpha-board-title", true);
+    setPaperCursor(cursor);
+    setView("paper");
+    focusAfterUpdate(cursor === undefined ? "alpha-view-paper" : "alpha-paper-history-title", "alpha-view-paper", true);
   }
 
   const navigation = <nav className="alpha-views" aria-label="Alpha views">
     <button type="button" id="alpha-view-discover" aria-pressed={view === "discover"} onClick={() => openView("discover")}>Discover</button>
     {!inspecting && <button type="button" id="alpha-view-wallets" aria-pressed={view === "wallets"}
       onClick={() => openView("wallets")}>Wallets</button>}
+    {!inspecting && <button type="button" id="alpha-view-paper" aria-pressed={view === "paper"}
+      onClick={() => openPaper()}>Paper results</button>}
   </nav>;
   const tools = <div className="alpha-discovery-tools">
     {navigation}
     {!inspecting && <>
-      <button type="button" id="alpha-history-toggle" className="surface-picker"
-        aria-expanded={showPaperHistory} aria-controls={showPaperHistory ? "alpha-discovery-history" : undefined}
-        onClick={() => showPaperHistory ? setHistory(null) : openPaper()}>Paper history</button>
-      <button type="button" className="alpha-source-toggle" aria-label={view === "discover" ? "Discovery sources" : "Wallet sources"}
+      <button type="button" className="alpha-source-toggle"
+        aria-label={view === "discover" ? "Discovery sources" : view === "wallets" ? "Wallet sources" : "How paper results are measured"}
         title="Sources" popoverTarget={sourcesId + "-" + view}>
         <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.45" aria-hidden="true">
           <circle cx="10" cy="10" r="7.5"/><path d="M10 9v4.5m0-7v.25" strokeLinecap="round"/>
@@ -188,14 +187,6 @@ function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect,
       </button>
     </>}
   </div>;
-  const paperHistory = history && !inspecting && <div className="alpha-discovery-history" id="alpha-discovery-history">
-    <button type="button" className="glass-control alpha-history-close" onClick={() => {
-      setHistory(null);
-      focusAfterUpdate("alpha-history-toggle", "alpha-board-title", true);
-    }}>Close history</button>
-    <PaperHistoryPanel key={history.cursor ?? "latest"} initialCursor={history.cursor}/>
-  </div>;
-
   return <div className="alpha-scan" id="alpha-scan">
     <h1 id="alpha-board-title" className="visually-hidden" tabIndex={-1}>Alpha</h1>
     {!inspecting && <AlphaSentiment data={sentiment.data} error={sentiment.error}/>}
@@ -204,25 +195,28 @@ function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect,
       <AlphaDiscovery robinhood={launchDiscovery} recent={recent} trending={trending} pools={pools}
         network={network} label={label} onNetwork={setNetwork} onLabel={setLabel} board={board} boardError={error}
         tokenId={tokenId} poolId={poolId} inspect={inspect} inspectToken={inspectToken} inspectPool={inspectPool}
-        inspectPublication={openPaper} discoverActive={discovering} sourcesId={sourcesId + "-discover"}
-        paperHistory={view === "discover" ? paperHistory : null}/>
+        inspectPublication={openPaper} discoverActive={discovering} sourcesId={sourcesId + "-discover"}/>
     </div>
     {view === "wallets" && !inspecting && <AlphaTopWallets network={walletNetwork} onNetwork={setWalletNetwork}
       robinhood={wallets} solana={leaders} sourcesId={sourcesId + "-wallets"}/>}
+    {view === "paper" && !inspecting && <PaperHistoryPanel key={paperCursor ?? "latest"} initialCursor={paperCursor}
+      sourcesId={sourcesId + "-paper"}/>}
   </div>;
 }
 
-function PaperHistoryPanel({ initialCursor }: { initialCursor?: number }) {
+function PaperHistoryPanel({ initialCursor, sourcesId }: { initialCursor?: number; sourcesId: string }) {
   const [pages, setPages] = useState<number[]>(initialCursor === undefined ? [] : [initialCursor + 1]);
   const before = pages.at(-1);
   const path = "/api/alpha/paper-history" + (before === undefined ? "" : "?before=" + before);
   const query = useAlphaData<z.infer<typeof alphaPaperHistory>>(path, false);
-  return <AlphaPaperHistory data={query.data} error={query.error} loading={query.isFetching}
-    refresh={() => { void query.refetch(); }} previous={pages.length ? () => setPages(pages.slice(0, -1)) : undefined}
-    next={query.data?.nextBefore ? () => {
-      const cursor = query.data?.nextBefore;
-      if (cursor) setPages([...pages, cursor]);
-    } : undefined}/>;
+  function changePage(nextPages: number[]) {
+    setPages(nextPages);
+    focusAfterUpdate("alpha-paper-history-title", "alpha-view-paper", true);
+  }
+  const nextBefore = query.data?.nextBefore;
+  return <AlphaPaperHistory data={query.data} error={query.error} loading={query.isFetching} sourcesId={sourcesId}
+    refresh={() => { void query.refetch(); }} previous={pages.length ? () => changePage(pages.slice(0, -1)) : undefined}
+    next={nextBefore ? () => changePage([...pages, nextBefore]) : undefined}/>;
 }
 
 type AlphaProps = { active: boolean; dark: boolean; tokenId?: string | null; onSelectToken?: (id: string | null) => void; references?: UsdReference[] };
