@@ -1,21 +1,39 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
+import type { ChangeEvent } from "react";
 import type { z } from "zod";
 import { networks, providers } from "../research/traders/contract.js";
-import type { activityOutput, flowsOutput, positionsOutput, profileOutput, topOutput } from "../research/traders/contract.js";
+import type { activityOutput, positionsOutput, profileOutput, topOutput, traderTapeOutput } from "../research/traders/contract.js";
 import { short, stamp } from "./AlphaActivity.js";
-import { ColumnPicker, DataTable, DataTablePanel } from "./DataTable.js";
+import { ColumnPicker, DataTable, DataTablePanel, TableFilterIcon } from "./DataTable.js";
+import { AlphaSources } from "./AlphaSources.js";
 import { RowSkeleton } from "./Skeleton.js";
 import "./alpha-traders.css";
 
 type Top = z.infer<typeof topOutput>;
 type Row = Top["cohorts"][number]["rows"][number];
-type Board = Top & Pick<z.infer<typeof flowsOutput>, "flows">;
 type Detail = z.infer<typeof profileOutput> & Pick<z.infer<typeof positionsOutput>, "positions"> &
   Pick<z.infer<typeof activityOutput>, "activity">;
-type Sort = "pnl" | "winRatePct" | "positiveSnapshots";
+type Sort = "wallet" | "network" | "source" | "basis" | "pnl" | "winRatePct" | "positiveSnapshots";
+type Basis = Row["performance"]["basis"];
 
-const basisName = { realized: "Realized PnL", account_pnl: "Account PnL", fill_closed_pnl: "Closed-fill PnL" };
+
+const basisName = { realized: "Realized PnL", account_pnl: "Account PnL",
+  leaderboard_pnl: "Leaderboard PnL", fill_closed_pnl: "Closed-fill PnL" };
+const basisLabel: Record<Basis, string> = {
+  realized: "Realized", account_pnl: "Account", leaderboard_pnl: "Leaderboard", fill_closed_pnl: "Closed fills",
+};
+
+function comparisonScope(row: Row) {
+  const { source, unit, basis, timeframe, market, sourceUrl } = row.performance;
+  const publicRanking = source === "dextrading" && sourceUrl.startsWith("https://dextrading.com/top-traders?");
+  return [source, unit, basis, timeframe, market, publicRanking].join("|");
+}
+
+function rankingKey(row: Row) {
+  return row.trader.id + "|" + comparisonScope(row);
+}
+
 const periods = { "24h": "24 hours", "7d": "7 days", "30d": "30 days", lifetime: "Lifetime" };
 const statuses = { current: "Available", stale: "Last known", pending: "Awaiting first collection", disabled: "Collection disabled",
   unavailable: "Unavailable", quota_exhausted: "Quota exhausted" };
@@ -57,7 +75,7 @@ function Profile({ selected, active }: { selected: Row; active: boolean }) {
     {provider.labels.length > 0 && <p>{provider.labels.join(" · ")}</p>}
     {provider.typicalHoldMinutes !== null && <p>Typical hold {value(provider.typicalHoldMinutes, "min")}</p>}
     <h4>Performance history</h4>
-    {history.length ? <ul className="trader-lines">{history.slice(0, 12).map(row => <li key={[row.source, row.retrievedAt, row.observedAt].join(":")}>
+    {history.length ? <ul className="trader-lines">{history.slice(0, 12).map(row => <li key={[row.source, row.basis, row.unit, row.retrievedAt, row.observedAt].join(":")}>
       <span><Time at={row.observedAt ?? row.retrievedAt}/> · {basisName[row.basis]}</span>
       <strong>{value(row.pnl, row.unit, true)}</strong>
       {row.roiPct !== null && <span>{value(row.roiPct, "%")} ROI</span>}
@@ -90,18 +108,23 @@ function Profile({ selected, active }: { selected: Row; active: boolean }) {
 }
 
 export function AlphaTraders({ active }: { active: boolean }) {
-  const [network, setNetwork] = useState("");
+  const [network, setNetwork] = useState<keyof typeof networks | "">("");
+  const [source, setSource] = useState<keyof typeof providers | "">("");
+  const [basis, setBasis] = useState<Basis | "">("");
   const [timeframe, setTimeframe] = useState<keyof typeof periods>("30d");
-  const [sort, setSort] = useState<Sort>("pnl");
+  const [sort, setSort] = useState<Sort>("winRatePct");
   const [ascending, setAscending] = useState(false);
   const [selected, setSelected] = useState<Row>();
   const selectedButton = useRef<HTMLButtonElement | null>(null);
   const detail = useRef<HTMLHeadingElement>(null);
-  const filter = useRef<HTMLDivElement>(null);
+  const filter = useRef<HTMLButtonElement>(null);
   const detailId = useId();
-  const params = new URLSearchParams({ timeframe });
+  const filterId = useId();
+  const sourcesId = useId();
+  const params = new URLSearchParams({ timeframe, limit: "20" });
   if (network) params.set("network", network);
-  const { data, isError, isPlaceholderData, refetch } = useTraders<Board>("board?" + params, active, true);
+  if (source) params.set("source", source);
+  const { data, isError, isPlaceholderData, refetch } = useTraders<Top>("top?" + params, active, true);
 
   useEffect(() => {
     if (selected) detail.current?.focus();
@@ -115,99 +138,161 @@ export function AlphaTraders({ active }: { active: boolean }) {
 
   function sortBy(next: Sort) {
     setSort(next);
-    setAscending(next === sort && !ascending);
+    setAscending(next === effectiveSort ? !sortAscending : next === "wallet" || next === "network" || next === "source" || next === "basis");
   }
+
+  const rows = (data?.cohorts ?? []).flatMap(group => group.rows).filter(row =>
+    (!network || row.trader.network === network) && (!source || row.trader.source === source) &&
+    (!basis || row.performance.basis === basis));
+  const showWinRate = rows.some(row => row.performance.winRatePct !== null);
+  const showSnapshots = rows.some(row => row.sampledDays > 1);
+  const effectiveSort = (sort === "winRatePct" && !showWinRate) || (sort === "positiveSnapshots" && !showSnapshots) ? "pnl" : sort;
+  const sortScope = (row: Row) => effectiveSort === "pnl" ? row.performance.unit : comparisonScope(row);
+  const scopeOrder = new Map([...new Set(rows.map(sortScope))].map((scope, index) => [scope, index]));
 
   function sortValue(row: Row) {
-    return sort === "positiveSnapshots" ? (row.sampledDays ? row.positiveSnapshots / row.sampledDays : null) : row.performance[sort];
+    switch (effectiveSort) {
+      case "wallet": return row.trader.address;
+      case "network": return networks[row.trader.network];
+      case "source": return providers[row.trader.source].name;
+      case "basis": return basisLabel[row.performance.basis];
+      case "positiveSnapshots": return row.sampledDays > 1 ? row.positiveSnapshots / row.sampledDays : null;
+      default: return row.performance[effectiveSort];
+    }
   }
 
-  function ordered(rows: Row[]) {
-    return [...rows].sort((a, b) => {
-      const x = sortValue(a), y = sortValue(b);
-      if (x === null) return y === null ? 0 : 1;
-      if (y === null) return -1;
-      return ascending ? x - y : y - x;
-    });
-  }
+  const sortAscending = effectiveSort === sort ? ascending : false;
+  const orderedRows = rows.toSorted((a, b) => {
+    const x = sortValue(a), y = sortValue(b);
+    const direction = sortAscending ? 1 : -1;
+    if (typeof x === "string" && typeof y === "string") return direction * x.localeCompare(y);
+    if (effectiveSort !== "winRatePct") {
+      const scope = (scopeOrder.get(sortScope(a)) ?? 0) - (scopeOrder.get(sortScope(b)) ?? 0);
+      if (scope) return scope;
+    }
+    if (typeof x !== "number") return typeof y === "number" ? 1 : 0;
+    if (typeof y !== "number") return -1;
+    return direction * (x - y);
+  });
 
-  const sortHead = (key: Sort, label: string, className?: string) => <th scope="col" className={className}
-    aria-sort={sort === key ? ascending ? "ascending" : "descending" : undefined}>
-    <button type="button" onClick={() => sortBy(key)}>{label}{sort === key && <span aria-hidden="true">{ascending ? " ↑" : " ↓"}</span>}</button>
-  </th>;
+  const filters = {
+    network: { label: "Network", ariaLabel: "Trader network", value: network, selection: network ? networks[network] : "All networks",
+      options: [["", "All networks"], ...Object.entries(networks)],
+      onChange: (event: ChangeEvent<HTMLSelectElement>) => { setSelected(undefined); setNetwork(event.currentTarget.value as typeof network); } },
+    source: { label: "Source", ariaLabel: "Trader source", value: source, selection: source ? providers[source].name : "All sources",
+      options: [["", "All sources"], ...Object.entries(providers).map(([id, provider]) => [id, provider.name])],
+      onChange: (event: ChangeEvent<HTMLSelectElement>) => { setSelected(undefined); setSource(event.currentTarget.value as typeof source); } },
+    pnl: { label: "Period", ariaLabel: "Performance period", value: timeframe, selection: periods[timeframe], options: Object.entries(periods),
+      onChange: (event: ChangeEvent<HTMLSelectElement>) => {
+        setSelected(undefined); setTimeframe(event.currentTarget.value as typeof timeframe);
+      } },
+    basis: { label: "PnL basis", ariaLabel: "PnL basis", value: basis, selection: basis ? basisLabel[basis] : "All PnL bases",
+      options: [["", "All PnL bases"], ...Object.entries(basisLabel)],
+      onChange: (event: ChangeEvent<HTMLSelectElement>) => { setSelected(undefined); setBasis(event.currentTarget.value as typeof basis); } },
+  };
+  const options = (choices: string[][]) => choices.map(([id, caption]) => <option key={id} value={id}>{caption}</option>);
+  const coverageControl = data && <button type="button" className="trader-coverage-toggle" popoverTarget={sourcesId}
+    aria-label="Provider coverage" title="Provider coverage"><span aria-hidden="true">ⓘ</span></button>;
+  const sortHead = (key: Sort, label: string, className?: string, title?: string) => {
+    const config = key === "network" || key === "source" || key === "pnl" || key === "basis" ? filters[key] : null;
+    return <th scope="col" className={className} aria-sort={effectiveSort === key ? sortAscending ? "ascending" : "descending" : undefined}>
+      <div className="alpha-discovery-column-heading">
+        <button type="button" className="watch-sort" ref={key === "wallet" ? filter : undefined}
+          title={title} onClick={() => sortBy(key)}>{label}
+          {effectiveSort === key && <span aria-hidden="true">{sortAscending ? " ↑" : " ↓"}</span>}
+        </button>
+        {key === "wallet" && <button type="button" className="alpha-filter-toggle" popoverTarget={filterId}
+          title="Filter rankings" aria-label="Filter rankings" data-active={!!(network || source || basis || timeframe !== "30d") || undefined}>
+          <TableFilterIcon/>
+        </button>}
+        {config && <ColumnPicker aria-label={config.ariaLabel} title={config.selection}
+          className={"trader-inline-filter" + (key === "pnl" ? "" : " is-icon")}
+          trigger={key === "pnl" ? config.selection : <TableFilterIcon/>} value={config.value} onChange={config.onChange}
+          data-active={(key === "pnl" ? timeframe !== "30d" : !!config.value) || undefined}>
+          {options(config.options)}
+        </ColumnPicker>}
+        {key === "source" && coverageControl}
+      </div>
+    </th>;
+  };
 
   return <div className="alpha-traders" data-selected={selected ? "" : undefined}>
-    <DataTablePanel className="alpha-wallets trader-board" aria-label="Trader rankings">
-      <div className="trader-controls" ref={filter} tabIndex={-1}>
-        <ColumnPicker aria-label="Trader network" trigger={network ? networks[network as keyof typeof networks] : "All networks"}
-          value={network} onChange={event => { setSelected(undefined); setNetwork(event.currentTarget.value); }}>
-          <option value="">All networks</option>
-          {Object.entries(networks).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-        </ColumnPicker>
-        <ColumnPicker aria-label="Performance period" trigger={periods[timeframe]} value={timeframe}
-          onChange={event => { setSelected(undefined); setTimeframe(event.currentTarget.value as typeof timeframe); }}>
-          {Object.entries(periods).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-        </ColumnPicker>
-      </div>
+    <DataTablePanel className="trader-board" aria-label="Trader rankings">
       {isError && <p className="alpha-wallets-empty" role="status">Trader readings unavailable. <button type="button" onClick={() => void refetch()}>Retry</button></p>}
       {!data && !isError && <RowSkeleton label="Loading trader rankings"/>}
       {isPlaceholderData && <p className="trader-muted trader-inset" role="status">Updating coverage…</p>}
-      {data && !data.cohorts.length && <p className="alpha-wallets-empty" role="status">No trader rankings for this period and network.</p>}
-      {data && data.cohorts.length > 0 && <DataTable className="alpha-wallet-table trader-table">
-        <caption className="visually-hidden">Trader rankings by comparable source and network</caption>
-        <thead><tr><th scope="col">Trader</th>{sortHead("pnl", "PnL")}{sortHead("winRatePct", "Win rate", "trader-secondary")}
-          {sortHead("positiveSnapshots", "Positive snapshots")}</tr></thead>
-        {data.cohorts.map(group => {
-        const first = group.rows[0];
-        if (!first) return null;
-        const key = [group.lane, group.basis, group.timeframe, group.market].join(":");
-        const title = networks[first.trader.network] + " · " + providers[first.trader.source].name;
-        return <tbody key={key} className="trader-cohort">
-          <tr><th scope="rowgroup" colSpan={4} title={first.performance.coverage}>
-            <strong>{title}</strong>
-            <small>{basisName[group.basis]} · {periods[group.timeframe]} · Retrieved <Time at={first.performance.retrievedAt}/>
-              {first.performance.freshness === "stale" && " · Last known"}</small>
-          </th></tr>
-          {ordered(group.rows).map(row => {
-              const open = selected?.trader.id === row.trader.id && selected?.trader.source === row.trader.source;
-              return <tr className="alpha-wallet-row" key={row.trader.id} data-expanded={open ? "" : undefined}>
-                <th scope="row">
-                  <button type="button" className="alpha-wallet-address" title={row.trader.address} aria-label={"View trader " + row.trader.address}
-                    aria-expanded={open} aria-controls={open ? detailId : undefined}
-                    onClick={event => { selectedButton.current = event.currentTarget; setSelected(row); }}>
-                    {short(row.trader.address)}
-                  </button>
-                  {row.trader.labels[0] && <small>{row.trader.labels[0]}</small>}
-                  {row.performance.winRatePct !== null && <small className="trader-mobile-win">{value(row.performance.winRatePct, "%")} win rate</small>}
-                </th>
-                <td className={row.performance.pnl > 0 ? "up" : row.performance.pnl < 0 ? "down" : undefined}>
-                  {value(row.performance.pnl, group.unit, true)}</td>
-                <td className="trader-secondary">{value(row.performance.winRatePct, "%")}</td>
-                <td>{row.sampledDays ? row.positiveSnapshots + "/" + row.sampledDays : "—"}</td>
-              </tr>;
-          })}
-        </tbody>;
-      })}
-      </DataTable>}
-      {data && <section className="trader-inset trader-flows">
-        <h3>Buying and selling</h3>
-        {data.flows.length > 0 ? <ul className="trader-lines">{data.flows.map(row => <li key={[row.source, row.assetId, row.basis].join(":")}>
-          <strong><a href={row.sourceUrl}>{row.symbol} ↗</a></strong>
-          <span>{providers[row.source].name}{row.timeframe ? " · " + periods[row.timeframe] : ""}</span>
-          {row.walletCount !== null && <span>{row.walletCount} covered wallets</span>}
-          {row.buyWalletCount !== null && <span>{row.buyWalletCount} buy · {row.sellWalletCount ?? 0} sell</span>}
-          {(row.bought !== null || row.sold !== null) && <span>Buy {value(row.bought, row.unit ?? "")} · Sell {value(row.sold, row.unit ?? "")}</span>}
-          {row.freshness === "stale" && <span>Last known</span>}
-        </li>)}</ul> : <p className="trader-muted">No covered flow or same-side overlap in the retained window.</p>}
-        <details><summary>Provider coverage</summary>
-          <ul className="trader-lines">{data.coverage.map(row => <li key={row.lane}>
-            <a href={providers[row.source].url}>{providers[row.source].name} ↗</a>
-            <span>{networks[row.network]} · {statuses[row.status]}</span>
-            {row.retrievedAt !== null && <Time at={row.retrievedAt}/>}
-          </li>)}</ul>
-          <p className="trader-muted">Positive snapshots count observed days with positive rolling 30-day PnL. Wallet counts refer to distinct addresses.</p>
-        </details>
-      </section>}
+      {data && !isPlaceholderData && !rows.length && <p className="alpha-wallets-empty" role="status">No rankings match these filters.</p>}
+      <DataTable className="trader-table">
+        <caption className="visually-hidden">Wallet rankings. {rows.length} results. PnL sorts reported amounts within each currency. The basis column identifies the source methodology.</caption>
+        <thead><tr>
+          {sortHead("wallet", "Wallet", "trader-wallet-column")}
+          {sortHead("network", "Network", "trader-network-column")}
+          {sortHead("source", "Source", "trader-wide-column")}
+          {sortHead("pnl", "PnL", "trader-numeric", "Sort reported PnL within each currency")}
+          {sortHead("basis", "PnL basis", "trader-wide-column")}
+          {showWinRate && sortHead("winRatePct", "Win rate", "trader-numeric trader-wide-column")}
+          {showSnapshots && sortHead("positiveSnapshots", "Positive snapshots", "trader-numeric trader-wide-column")}
+        </tr></thead>
+        <tbody>{orderedRows.map(row => {
+          const key = rankingKey(row);
+          const open = selected && rankingKey(selected) === key;
+          const { pnl, unit, sourceUrl, observedAt, retrievedAt, freshness, basis, winRatePct } = row.performance;
+          const sourceName = providers[row.trader.source].name;
+          const sourceTime = observedAt === null ? "Retrieved " + stamp.format(retrievedAt) : "Source updated " + stamp.format(observedAt);
+          return <tr key={key} data-selected={open ? "" : undefined}>
+            <th scope="row">
+              <button type="button" className="trader-wallet-link alpha-wallet-address" title={row.trader.address}
+                aria-label={"View trader " + row.trader.address} aria-expanded={Boolean(open)} aria-controls={open ? detailId : undefined}
+                onClick={event => { selectedButton.current = event.currentTarget; setSelected(row); }}>
+                {short(row.trader.address)}
+              </button>
+            </th>
+            <td className="trader-network-column">
+              {networks[row.trader.network]}
+              <small className="trader-compact-context" title={sourceTime}>{sourceName}</small>
+            </td>
+            <td className="trader-wide-column">
+              <a href={sourceUrl} title={sourceTime}>{sourceName}</a>
+            </td>
+            <td className="trader-numeric">
+              <span className={pnl > 0 ? "up" : pnl < 0 ? "down" : undefined} title={value(pnl, unit)}>
+                {value(pnl, unit, true)}
+              </span>
+              <small className="trader-compact-context">{basisLabel[basis]}{winRatePct !== null && " · " + value(winRatePct, "%") + " win"}</small>
+              {freshness === "stale" && <small className="trader-stale">Last known</small>}
+            </td>
+            <td className="trader-wide-column">{basisLabel[basis]}</td>
+            {showWinRate && <td className="trader-numeric trader-wide-column">{value(winRatePct, "%")}</td>}
+            {showSnapshots && <td className="trader-numeric trader-wide-column">
+              {row.sampledDays > 1 ? row.positiveSnapshots + "/" + row.sampledDays : "—"}
+            </td>}
+          </tr>;
+        })}</tbody>
+      </DataTable>
+      <div className="alpha-filter-panel" popover="auto" id={filterId} role="dialog" aria-label="Ranking filters"
+        onToggle={event => {
+          if (event.currentTarget.matches(":popover-open")) event.currentTarget.querySelector("select")?.focus();
+        }}>
+        <div className="alpha-filter-panel-head">
+          <strong>Filters</strong>
+          <button type="button" className="surface-picker" popoverTarget={filterId} popoverTargetAction="hide">Done</button>
+        </div>
+        <div className="alpha-discovery-controls">{Object.values(filters).map(config => <label key={config.ariaLabel}>
+          {config.label}<select className="surface-picker" aria-label={config.ariaLabel}
+            value={config.value} onChange={config.onChange}>{options(config.options)}</select>
+        </label>)}</div>
+        {data && <button type="button" className="surface-picker" popoverTarget={sourcesId}>Provider coverage</button>}
+      </div>
+      {data && <AlphaSources id={sourcesId} title="Provider coverage">
+        {data.coverage.map(row => <li key={row.lane}>
+          <a href={row.source === "dextrading" ? "https://dextrading.com/top-traders?network=" + row.network : providers[row.source].url}>
+            {providers[row.source].name} ↗
+          </a>
+          {" · "}{networks[row.network]}{" · "}{statuses[row.status]}
+          {row.retrievedAt !== null && <> · <Time at={row.retrievedAt}/></>}
+        </li>)}
+        {showSnapshots && <li>Positive snapshots count observed days with positive rolling 30-day PnL.</li>}
+      </AlphaSources>}
     </DataTablePanel>
     {selected && <aside className="trader-detail" id={detailId} aria-labelledby={detailId + "-title"}
       onKeyDown={event => { if (event.key === "Escape") close(); }}>
@@ -216,4 +301,74 @@ export function AlphaTraders({ active }: { active: boolean }) {
       <Profile selected={selected} active={active}/>
     </aside>}
   </div>;
+}
+
+
+const tapeClock = new Intl.DateTimeFormat(undefined, {
+  timeZone: "UTC", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+});
+
+export function AlphaTraderTape({ active }: { active: boolean }) {
+  const [network, setNetwork] = useState<keyof typeof networks | "">("");
+  const [side, setSide] = useState<"buy" | "sell" | "">("");
+  const params = new URLSearchParams({ limit: "30" });
+  if (network) params.set("network", network);
+  if (side) params.set("side", side);
+  const { data, isFetching, isError, refetch } = useTraders<z.infer<typeof traderTapeOutput>>("tape?" + params, active);
+  const rows = data?.activity ?? [];
+  return <DataTablePanel className="trader-activity" aria-label="Tracked wallet fills">
+    <DataTable className="trader-table trader-tape">
+      <caption className="visually-hidden">Observed fills from tracked wallets in the past 24 hours, newest first</caption>
+      <thead><tr>
+        <th scope="col">Time UTC</th><th scope="col">Asset</th>
+        <th scope="col" className="trader-tape-side">
+          <div className="alpha-discovery-column-heading">
+            Side
+            <ColumnPicker className="is-icon" aria-label="Fill side" title={side || "All sides"} trigger={<TableFilterIcon/>}
+              value={side} data-active={!!side || undefined} onChange={event => setSide(event.currentTarget.value as typeof side)}>
+              <option value="">All sides</option><option value="buy">Buy</option><option value="sell">Sell</option>
+            </ColumnPicker>
+          </div>
+        </th>
+        <th scope="col" className="trader-wide-column">Action</th>
+        <th scope="col" className="trader-numeric">Notional</th>
+        <th scope="col" className="trader-wide-column">Wallet</th>
+        <th scope="col">
+          <div className="alpha-discovery-column-heading">
+            Network
+            <ColumnPicker className="is-icon" aria-label="Fill network" title={network ? networks[network] : "All networks"}
+              trigger={<TableFilterIcon/>} value={network} data-active={!!network || undefined}
+              onChange={event => setNetwork(event.currentTarget.value as typeof network)}>
+              <option value="">All networks</option>
+              {Object.entries(networks).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+            </ColumnPicker>
+          </div>
+        </th>
+      </tr></thead>
+      <tbody>{rows.map(row => {
+        const separator = row.traderId.indexOf(":");
+        const chain = row.traderId.slice(0, separator) as keyof typeof networks;
+        const wallet = row.traderId.slice(separator + 1);
+        return <tr key={row.id}>
+          <td>{row.observedAt === null ? "—" : <time dateTime={new Date(row.observedAt).toISOString()}
+            title={stamp.format(row.observedAt)}>{tapeClock.format(row.observedAt)}</time>}</td>
+          <th scope="row">
+            <a href={row.sourceUrl} title={providers[row.source].name + (row.receipt ? " · Transfer verified" : "")}>{row.symbol}</a>
+            <small className="trader-compact-context" title={wallet}>{short(wallet)}</small>
+          </th>
+          <td className={row.side === "buy" ? "up" : "down"}>
+            {row.side === "buy" ? "Buy" : "Sell"}
+            {row.action !== row.side && <small className="trader-compact-context trader-tape-action">{row.action}</small>}
+          </td>
+          <td className="trader-wide-column trader-tape-action">{row.action === row.side ? "—" : row.action}</td>
+          <td className="trader-numeric" title={value(row.value, row.unit)}>{value(row.value, row.unit, true)}</td>
+          <td className="trader-wide-column"><span className="alpha-wallet-address" title={wallet}>{short(wallet)}</span></td>
+          <td>{networks[chain]}</td>
+        </tr>;
+      })}</tbody>
+    </DataTable>
+    {isError && <p className="alpha-wallets-empty" role="status">Wallet fills unavailable. <button type="button" onClick={() => void refetch()}>Retry</button></p>}
+    {!data && isFetching && <RowSkeleton label="Loading tracked wallet fills" rows={4}/>}
+    {data && !rows.length && <p className="alpha-wallets-empty" role="status">No retained fills match these filters in the past 24 hours.</p>}
+  </DataTablePanel>;
 }

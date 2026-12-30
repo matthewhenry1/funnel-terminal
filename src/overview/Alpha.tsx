@@ -1,4 +1,4 @@
-import { AlphaTraders } from "./AlphaTraders.js";
+import { AlphaTraderTape, AlphaTraders } from "./AlphaTraders.js";
 import { assetIdForAddress } from "../research/asset-identity.js";
 import { InlineAssetProfile } from "./AssetProfile.js";
 import type { listProfilesOutput } from "../research/profile-contract.js";
@@ -10,13 +10,12 @@ import type { alphaCandidatesOutput, alphaPaperHistory, alphaTape, alphaToken, a
 import { AlphaResearchDetail, SwapReceipts, age, formatSwapCount, stamp } from "./AlphaActivity.js";
 import type { marketSentimentSchema } from "../market/sentiment-schema.js";
 import type { alphaDiscoveryOutput } from "../onchain/alpha-discovery.js";
-import { AlphaDiscovery, type DiscoveryLabel, type DiscoveryNetwork } from "./AlphaDiscovery.js";
+import { AlphaDiscovery, type DiscoveryLabel, type DiscoveryType } from "./AlphaDiscovery.js";
 import { AlphaPaperHistory } from "./AlphaPaperHistory.js";
 import { AlphaSentiment } from "./AlphaSentiment.js";
 import type { walletLeadersOutput } from "../onchain/alpha-wallet-leaders.js";
 import { AlphaTopWallets, type WalletNetwork } from "./AlphaTopWallets.js";
 import { AlphaWallets } from "./AlphaWallets.js";
-import { DataTable, DataTablePanel } from "./DataTable.js";
 import { RowSkeleton } from "./Skeleton.js";
 import { CuratedMarketDetail, type CuratedMarket, type PoolTape, type UsdReference } from "./CuratedMarketDetail.js";
 import { usePanel } from "./PanelHandle.js";
@@ -133,40 +132,8 @@ function PoolWalletActivity({ id, poolId }: { id: string; poolId: string }) {
   </details>;
 }
 
-function EquityCoverage({ active, onProfile }: {
-  active: boolean; onProfile: (id: string, trigger: HTMLButtonElement) => void;
-}) {
-  const profiles = useAlphaData<z.infer<typeof listProfilesOutput>>(active ? "/api/company-profiles" : null, false);
-  const [sort, setSort] = useState<"instrumentId" | "name" | "state">("instrumentId");
-  const [ascending, setAscending] = useState(true);
-  const rows = (profiles.data?.issuers ?? []).toSorted((a, b) =>
-    (ascending ? 1 : -1) * a[sort].localeCompare(b[sort]));
-  function column(field: typeof sort, name: string) {
-    return <th scope="col" aria-sort={sort === field ? (ascending ? "ascending" : "descending") : undefined}>
-      <button type="button" className="watch-sort" onClick={() => {
-        setAscending(sort !== field || !ascending);
-        setSort(field);
-      }}>{name}</button>
-    </th>;
-  }
-  return <DataTablePanel aria-label="Equity coverage">
-    {profiles.error || !profiles.data ? <p className="empty" role="status">
-      {profiles.error ? "Equity coverage could not be loaded." : "Loading equity coverage…"}
-    </p> : <div className="profile-table"><DataTable>
-      <thead><tr>{column("instrumentId", "Ticker")}{column("name", "Company")}{column("state", "Coverage")}</tr></thead>
-      <tbody>{rows.map(row => <tr key={row.instrumentId}>
-        <th scope="row">{row.instrumentId}</th>
-        <td><button type="button" className="watch-sort" aria-haspopup="dialog"
-          onClick={event => onProfile(row.instrumentId, event.currentTarget)}>{row.name}</button></td>
-        <td>{row.isStale ? "Review due" : row.state === "unavailable" ? "Awaiting publication" :
-          row.state === "partial" ? "Partial" : "Available"}</td>
-      </tr>)}</tbody>
-    </DataTable></div>}
-  </DataTablePanel>;
-}
-
 function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect, inspectToken, inspectPool, onProfile, onAssetProfile }: {
-  onProfile: (id: string, trigger: HTMLButtonElement) => void;
+  onProfile: (id: string, trigger: HTMLElement) => void;
   active: boolean; board: Board | null; error: boolean; tokenId?: string | null; poolId?: string | null;
   pools: ReturnType<typeof useAlphaData<z.infer<typeof curatedMarketDirectorySchema>>>;
   inspect: (event: MouseEvent<HTMLAnchorElement>, candidate: Candidate) => void;
@@ -174,31 +141,43 @@ function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect,
   inspectPool: (event: MouseEvent<HTMLAnchorElement>, market: CuratedMarket) => void;
   onAssetProfile: (id: string, trigger: HTMLElement) => void;
 }) {
-  const [view, setView] = useState<"discover" | "wallets" | "traders" | "paper" | "equities">("discover");
-  const [network, setNetwork] = useState<DiscoveryNetwork>("");
+  const [view, setView] = useState<"assets" | "wallets" | "paper">("assets");
+  const [walletView, setWalletView] = useState<"rankings" | "activity" | "flow">("rankings");
+  const [assetType, setAssetType] = useState<DiscoveryType>("");
   const [label, setLabel] = useState<DiscoveryLabel>("");
   const [walletNetwork, setWalletNetwork] = useState<WalletNetwork>("");
   const [paperCursor, setPaperCursor] = useState<number>();
   const sourcesId = useId();
-  const inspecting = !!(tokenId || poolId);
-  const discovering = active && view === "discover";
-  const browseJupiter = discovering && (network === "" || network === "solana");
+  const inspecting = Boolean(tokenId || poolId);
+  const currentView = inspecting ? "assets" : view;
+  const showingAssets = currentView === "assets";
+  const type = inspecting && assetType === "equity" ? "" : assetType;
+  const showingRankings = currentView === "wallets" && walletView === "rankings";
+  const showingActivity = currentView === "wallets" && walletView === "activity";
+  const showingPoolFlow = currentView === "wallets" && walletView === "flow";
+  const discovering = active && showingAssets;
+  const browseJupiter = discovering && (type === "" || type === "token" || type === "solana");
+  const browseEquities = discovering && !inspecting && (type === "" || type === "equity");
+  const equities = useAlphaData<z.infer<typeof listProfilesOutput>>(browseEquities ? "/api/company-profiles" : null, false);
   type Discovery = z.infer<typeof alphaDiscoveryOutput>;
   const recent = useAlphaData<Discovery>(browseJupiter ? "/api/alpha/discovery?mode=recent" : null);
   const trending = useAlphaData<Discovery>(browseJupiter ? "/api/alpha/discovery?mode=trending" : null, 300_000);
-  const launchDiscovery = useAlphaData<z.infer<typeof launches>>(discovering && (network === "" || network === "robinhood") ?
+  const launchDiscovery = useAlphaData<z.infer<typeof launches>>(discovering && (type === "" || type === "token" || type === "robinhood") ?
     "/api/alpha/launches?limit=25&includeMarketSnapshots=true" : null);
   const sentiment = useAlphaData<z.infer<typeof marketSentimentSchema>>(active && !inspecting ? "/api/alpha/sentiment" : null, 300_000);
-  const browsingWallets = active && view === "wallets" && !inspecting;
+  const browsingWallets = active && showingPoolFlow;
   const wallets = useAlphaData<z.infer<typeof alphaWalletsOutput>>(browsingWallets && (walletNetwork === "" || walletNetwork === "robinhood") ? "/api/alpha/wallets" : null);
   const leaders = useAlphaData<z.infer<typeof walletLeadersOutput>>(browsingWallets && (walletNetwork === "" || walletNetwork === "solana") ? "/api/alpha/wallet-leaders" : null, 300_000);
   useEffect(() => {
-    if (inspecting) setView("discover");
+    if (inspecting) {
+      setView("assets");
+      setAssetType(current => current === "equity" ? "" : current);
+    }
   }, [inspecting]);
 
   function openView(next: typeof view) {
+    if (next === "paper") setPaperCursor(undefined);
     setView(next);
-    focusAfterUpdate("alpha-view-" + next);
   }
 
   function openPaper(cursor?: number) {
@@ -207,45 +186,50 @@ function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect,
     focusAfterUpdate(cursor === undefined ? "alpha-view-paper" : "alpha-paper-history-title", "alpha-view-paper", true);
   }
 
-  const navigation = <nav className="alpha-views" aria-label="Alpha views">
-    <button type="button" id="alpha-view-discover" aria-pressed={view === "discover"} onClick={() => openView("discover")}>Discover</button>
-    {!inspecting && <button type="button" id="alpha-view-wallets" aria-pressed={view === "wallets"}
-      onClick={() => openView("wallets")}>Wallets</button>}
-    {!inspecting && <button type="button" id="alpha-view-traders" aria-pressed={view === "traders"}
-      onClick={() => openView("traders")}>Traders</button>}
-    {!inspecting && <button type="button" id="alpha-view-paper" aria-pressed={view === "paper"}
-      onClick={() => openPaper()}>Paper results</button>}
-    {!inspecting && <button type="button" id="alpha-view-equities" aria-pressed={view === "equities"}
-      onClick={() => openView("equities")}>Equities</button>}
-  </nav>;
+  const source = showingAssets ? { key: "discover", label: "Asset sources" } :
+    showingPoolFlow ? { key: "wallets", label: "Pool flow sources" } :
+    currentView === "paper" ? { key: "paper", label: "How paper results are measured" } : null;
   const tools = <div className="alpha-discovery-tools">
-    {navigation}
-    {!inspecting && view !== "equities" && view !== "traders" && <>
-      <button type="button" className="alpha-source-toggle"
-        aria-label={view === "discover" ? "Discovery sources" : view === "wallets" ? "Wallet sources" : "How paper results are measured"}
-        title="Sources" popoverTarget={sourcesId + "-" + view}>
-        <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.45" aria-hidden="true">
-          <circle cx="10" cy="10" r="7.5"/><path d="M10 9v4.5m0-7v.25" strokeLinecap="round"/>
-        </svg>
-      </button>
-    </>}
+    <nav className="alpha-views" aria-label="Alpha views">
+      <button type="button" id="alpha-view-assets" aria-pressed={currentView === "assets"}
+        onClick={() => openView("assets")}>Assets</button>
+      {!inspecting && <>
+        <button type="button" id="alpha-view-wallets" aria-pressed={currentView === "wallets"}
+          onClick={() => openView("wallets")}>Wallets</button>
+        <button type="button" id="alpha-view-paper" aria-pressed={currentView === "paper"}
+          onClick={() => openView("paper")}>Paper results</button>
+      </>}
+    </nav>
+    {!inspecting && currentView === "wallets" && <nav className="alpha-views alpha-subviews" aria-label="Wallet views">
+      <button type="button" aria-pressed={showingRankings} onClick={() => setWalletView("rankings")}>Rankings</button>
+      <button type="button" aria-pressed={showingActivity} onClick={() => setWalletView("activity")}>Activity</button>
+      <button type="button" aria-pressed={showingPoolFlow} onClick={() => setWalletView("flow")}>Pool flow</button>
+    </nav>}
+    {!inspecting && source && <button type="button" className="alpha-source-toggle"
+      aria-label={source.label} title="Sources" popoverTarget={sourcesId + "-" + source.key}>
+      <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.45" aria-hidden="true">
+        <circle cx="10" cy="10" r="7.5"/><path d="M10 9v4.5m0-7v.25" strokeLinecap="round"/>
+      </svg>
+    </button>}
   </div>;
   return <div className="alpha-scan" id="alpha-scan">
     <h1 id="alpha-board-title" className="visually-hidden" tabIndex={-1}>Alpha</h1>
     {!inspecting && <AlphaSentiment data={sentiment.data} error={sentiment.error}/>}
     {tools}
-    <div hidden={view !== "discover"}>
-      <AlphaDiscovery robinhood={launchDiscovery} recent={recent} trending={trending} pools={pools}
-        network={network} label={label} onNetwork={setNetwork} onLabel={setLabel} board={board} boardError={error}
+    <div hidden={!showingAssets}>
+      <AlphaDiscovery robinhood={launchDiscovery} recent={recent} trending={trending} pools={pools} equities={equities}
+        type={type} label={label} onType={setAssetType} onLabel={setLabel} onCompanyProfile={onProfile} board={board} boardError={error}
         tokenId={tokenId} poolId={poolId} inspect={inspect} inspectToken={inspectToken} inspectPool={inspectPool} onAssetProfile={onAssetProfile}
         inspectPublication={openPaper} discoverActive={discovering} sourcesId={sourcesId + "-discover"}/>
     </div>
-    {view === "wallets" && !inspecting && <AlphaTopWallets network={walletNetwork} onNetwork={setWalletNetwork}
+    {showingActivity && <AlphaTraderTape active={active}/>}
+    {showingPoolFlow && <AlphaTopWallets network={walletNetwork} onNetwork={setWalletNetwork}
       robinhood={wallets} solana={leaders} sourcesId={sourcesId + "-wallets"}/>}
-    {view === "traders" && !inspecting && <AlphaTraders active={active}/>}
-    {view === "paper" && !inspecting && <PaperHistoryPanel key={paperCursor ?? "latest"} initialCursor={paperCursor}
+    <div hidden={!showingRankings}>
+      <AlphaTraders active={active && showingRankings}/>
+    </div>
+    {currentView === "paper" && <PaperHistoryPanel key={paperCursor ?? "latest"} initialCursor={paperCursor}
       sourcesId={sourcesId + "-paper"}/>}
-    {view === "equities" && !inspecting && <EquityCoverage active={active} onProfile={onProfile}/>}
   </div>;
 }
 
@@ -264,7 +248,7 @@ function PaperHistoryPanel({ initialCursor, sourcesId }: { initialCursor?: numbe
     next={nextBefore ? () => changePage([...pages, nextBefore]) : undefined}/>;
 }
 
-type AlphaProps = { active: boolean; dark: boolean; tokenId?: string | null; onSelectToken?: (id: string | null) => void; references?: UsdReference[]; onProfile: (id: string, trigger: HTMLButtonElement) => void; onAssetProfile: (id: string, trigger: HTMLElement) => void };
+type AlphaProps = { active: boolean; dark: boolean; tokenId?: string | null; onSelectToken?: (id: string | null) => void; references?: UsdReference[]; onProfile: (id: string, trigger: HTMLElement) => void; onAssetProfile: (id: string, trigger: HTMLElement) => void };
 
 export function Alpha(props: AlphaProps) {
   const [client] = useState(() => new QueryClient({
@@ -292,7 +276,7 @@ function AlphaWorkspace({ active, dark, tokenId, onSelectToken, onProfile, onAss
     return () => observer.disconnect();
   }, [active]);
 
-  const list = usePanel({ key: "alpha", id: "alpha-scan", name: "Discover", side: "left" });
+  const list = usePanel({ key: "alpha", id: "alpha-scan", name: "Assets", side: "left" });
   const [poolId, setPoolId] = useState(() => new URLSearchParams(location.search).get("pool"));
   const [pinned, setPinned] = useState<Candidate | null>(null);
   const [pausedTape, setPausedTape] = useState<{ id: string; data: Tape | null; error: boolean } | null>(null);
@@ -362,7 +346,7 @@ function AlphaWorkspace({ active, dark, tokenId, onSelectToken, onProfile, onAss
       setPoolId(null);
       history.replaceState(history.state, "", "/alpha");
     } else onSelectToken?.(null);
-    focusAfterUpdate(poolId ? `pool-row-${poolId}` : `alpha-row-${tokenId}`, "alpha-view-discover", true);
+    focusAfterUpdate(poolId ? `pool-row-${poolId}` : `alpha-row-${tokenId}`, "alpha-view-assets", true);
   }
 
   return <main ref={workspaceRef} className="workspace alpha-workspace alpha-research" aria-label="Alpha">
@@ -373,7 +357,7 @@ function AlphaWorkspace({ active, dark, tokenId, onSelectToken, onProfile, onAss
         pools={pool} inspect={inspect} inspectToken={inspectToken} inspectPool={inspectPool} onProfile={onProfile} onAssetProfile={onAssetProfile}/>
       {(tokenId || poolId) && <aside className="alpha-detail-view" aria-label="Token evidence">
         {poolId ? <>
-          <div className="alpha-detail-nav"><a id="alpha-detail-back" href="/alpha" onClick={closeDetail}>← Discover</a></div>
+          <div className="alpha-detail-nav"><a id="alpha-detail-back" href="/alpha" onClick={closeDetail}>← Assets</a></div>
           {market ? <><CuratedMarketDetail key={market.id} market={market} dark={dark} delayed={poolTape.error} tape={frozen ? frozen.snapshot : poolTape.data}
             reference={references?.find(item => item.symbol === (market.quoteUnit === "SOL" ? "SOL" : market.chain === "eip155:1" ? "ETH" : null))}
             paused={Boolean(frozen)} onToggle={() => setPausedPool(frozen ? null : { id: market.id, snapshot: poolTape.data })}/>
@@ -383,7 +367,7 @@ function AlphaWorkspace({ active, dark, tokenId, onSelectToken, onProfile, onAss
         </> : <AlphaResearchDetail key={tokenId} token={detail.data} candidate={candidate ?? undefined} dark={dark}
             tape={displayedTape.data} tapeError={displayedTape.error} tapePaused={Boolean(paused)}
             toggleTape={() => setPausedTape(!paused && tokenId ? { id: tokenId, ...tape } : null)}
-            back={<a id="alpha-detail-back" className="alpha-back" href="/alpha" onClick={closeDetail} aria-label="Back to Discover" title="Back to Discover">←</a>}
+            back={<a id="alpha-detail-back" className="alpha-back" href="/alpha" onClick={closeDetail} aria-label="Back to Assets" title="Back to Assets">←</a>}
             error={detail.error} pending={!detail.data} signal={candidate ? <SignalSummary candidate={candidate}
               current={Boolean(boardCandidate && !board.error && Date.now() - candidate.window.throughAt <= (board.data?.lookbackMs ?? 0))}/> : undefined}
             evidence={candidate || (tokenId && signalPool) ? <>

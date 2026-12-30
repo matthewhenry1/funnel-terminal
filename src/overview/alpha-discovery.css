@@ -6,6 +6,8 @@
   min-width: 0;
 }
 .alpha-discovery-tools { margin-bottom: var(--surface-gap); }
+.alpha-discovery-tools .alpha-subviews { margin-inline-start: 4px; }
+.alpha-discovery-tools .alpha-subviews button { padding-inline: 10px; }
 .alpha-source-toggle {
   display: grid; place-items: center; width: 34px; min-height: 34px; padding: 0;
   border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer;
@@ -47,19 +49,19 @@
   display: flex; align-items: center; justify-content: end; gap: 5px; min-height: 39px;
 }
 [data-col="symbol"] .alpha-discovery-column-heading,
-[data-col="network"] .alpha-discovery-column-heading,
+[data-col="type"] .alpha-discovery-column-heading,
 [data-col="labels"] .alpha-discovery-column-heading,
 [data-col="signal"] .alpha-discovery-column-heading { justify-content: start; }
 .alpha-discovery-column-heading .watch-sort { flex: none; min-height: 36px; cursor: pointer; }
 .alpha-inline-search { flex: 1; min-width: 0; max-width: 205px; }
 .alpha-inline-search .alpha-filter-search { width: 100%; }
 .alpha-inline-search .alpha-filter-search input { min-height: 29px; }
-.alpha-discovery .alpha-filter-toggle {
+:is(.alpha-discovery, .trader-board, .trader-activity) .alpha-filter-toggle {
   display: none; min-width: 36px; min-height: 40px; padding: 2px;
   border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer;
 }
-.alpha-discovery .alpha-filter-toggle:hover { background: var(--soft); color: var(--ink); }
-.alpha-discovery .alpha-filter-toggle[data-active] { background: var(--accent-soft); color: var(--accent); }
+:is(.alpha-discovery, .trader-board, .trader-activity) .alpha-filter-toggle:hover { background: var(--soft); color: var(--ink); }
+:is(.alpha-discovery, .trader-board, .trader-activity) .alpha-filter-toggle[data-active] { background: var(--accent-soft); color: var(--accent); }
 
 .alpha-filter-panel {
   position: fixed; inset: auto 12px max(12px, env(safe-area-inset-bottom)); width: min(380px, calc(100% - 24px));
@@ -74,9 +76,9 @@
 .alpha-discovery-controls label { display: grid; gap: 3px; min-width: 0; color: var(--muted); font-size: 11px; }
 .alpha-discovery-controls .surface-picker { min-width: 0; text-align: start; background-color: var(--soft); }
 .alpha-discovery > table thead button:hover, .alpha-discovery [aria-sort] { color: var(--ink); }
-.alpha-discovery > table :is([data-col="symbol"], [data-col="network"], [data-col="labels"], [data-col="signal"]) { text-align: start; }
+.alpha-discovery > table :is([data-col="symbol"], [data-col="type"], [data-col="labels"], [data-col="signal"]) { text-align: start; }
 .alpha-discovery > table th[data-col="symbol"] { width: 20%; }
-.alpha-discovery > table th[data-col="network"] { width: 12%; }
+.alpha-discovery > table th[data-col="type"] { width: 12%; }
 .alpha-discovery > table th[data-col="labels"] { width: 12%; }
 .alpha-discovery > table th[data-col="volume"] { width: 12%; }
 .alpha-discovery > table th[data-col="signal"] { width: 16%; }
@@ -90,6 +92,7 @@
   display: flex; width: fit-content; max-width: 100%; align-items: center; gap: 8px; min-height: 44px;
   color: inherit; font-weight: 620; text-decoration: none;
 }
+.alpha-company-research { color: var(--accent); }
 .alpha-discovery-identity strong { font-size: 13px; font-weight: 620; }
 .alpha-discovery-identity:hover strong { text-decoration: underline; text-underline-offset: 3px; }
 .alpha-discovery-identity > span:last-child { min-width: 0; }
@@ -109,7 +112,7 @@
   .alpha-discovery .alpha-filter-toggle { display: inline-grid; place-items: center; }
 }
 @container (max-width: 800px) {
-  .alpha-discovery > table :is([data-col="network"], [data-col="fdv"]) { display: none; }
+  .alpha-discovery > table :is([data-col="type"], [data-col="fdv"]) { display: none; }
   .alpha-discovery > table .alpha-discovery-mobile:not(.alpha-discovery-compact-metric):not(:empty) { display: block; }
   .alpha-discovery > table th[data-col="symbol"] { width: 22%; }
   .alpha-discovery > table th[data-col="signal"] { width: 20%; }

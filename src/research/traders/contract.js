@@ -25,7 +25,7 @@ const time = z.int().nonnegative();
 const amount = z.number().nullable();
 const count = z.int().nonnegative().nullable();
 const timeframe = z.enum(["24h", "7d", "30d", "lifetime"]);
-const basis = z.enum(["realized", "account_pnl", "fill_closed_pnl"]);
+const basis = z.enum(["realized", "account_pnl", "leaderboard_pnl", "fill_closed_pnl"]);
 export const traderId = z.string().regex(/^(?:(?:robinhood|eth|hyperliquid):0x[0-9a-f]{40}|solana:[1-9A-HJ-NP-Za-km-z]{32,44})$/);
 
 export function walletId(network, address) {
@@ -83,6 +83,7 @@ const rankingRow = z.strictObject({
 export const topInput = z.strictObject({ ...filters, timeframe: timeframe.optional(), basis: basis.optional() });
 export const profileInput = z.strictObject({ id: traderId, source: source.optional() });
 export const walletInput = profileInput.extend({ limit });
+export const traderTapeInput = z.strictObject({ network: network.optional(), side: activity.shape.side.optional(), limit });
 export const flowsInput = z.strictObject({ ...filters, timeframe: flow.shape.timeframe.unwrap().optional() });
 const base = { schemaVersion: z.literal(1), revision: z.string().nullable(), coverage: z.array(laneStatus) };
 export const topOutput = z.strictObject({ ...base, cohorts: z.array(z.strictObject({
@@ -91,6 +92,7 @@ export const topOutput = z.strictObject({ ...base, cohorts: z.array(z.strictObje
 export const profileOutput = z.strictObject({ ...base, id: traderId, traders: z.array(trader), history: z.array(performance) });
 export const positionsOutput = z.strictObject({ ...base, id: traderId, positions: z.array(position) });
 export const activityOutput = z.strictObject({ ...base, id: traderId, activity: z.array(activity) });
+export const traderTapeOutput = z.strictObject({ ...base, activity: z.array(activity) });
 export const flowsOutput = z.strictObject({ ...base, flows: z.array(flow) });
 
 export const traderQueries = {
@@ -102,6 +104,6 @@ export const traderQueries = {
 };
 
 export const batchSchema = z.strictObject({
-  traders: z.array(trader).max(20), performance: z.array(performance).max(80),
+  traders: z.array(trader).max(22), performance: z.array(performance).max(80),
   positions: z.array(position).max(30), activity: z.array(activity).max(60), flows: z.array(flow).max(15),
 });

@@ -7,7 +7,7 @@ Terminal helps a reader or agent answer what just moved, what was reported, how 
 | Area | Purpose | Next proof |
 | --- | --- | --- |
 | Markets and Wire | A fast cross-market overview, instrument charts and attributable reporting across Markets, Tech, World and Crypto | Recover one NVDA or AAPL filing after a disconnect and reconstruct the evidence known at receipt. Compute the later equity move relative to SPY separately. |
-| Alpha | Persistent company coverage and a sortable cross-network discovery table with signal labels, paper history, sentiment and a Top Wallets feed. | Check new paper outcomes every 30 minutes. Verify established-pool momentum and wallet-gated new pairs against fixed controls. |
+| Alpha | Assets lists tokens and equities in one searchable table. Wallets groups trader rankings and observed wallet activity. Paper results holds the signal outcomes. | Check new paper outcomes every 30 minutes. Verify established-pool momentum and wallet-gated new pairs against fixed controls. |
 | Trade | One protocol-facing quote and execution interface for browser users and agents | Run an independent Durable Object through a retained NVDA trigger, two paper fills and a restart. Read identical receipt IDs and balances through the browser and authenticated MCP. |
 | Portfolio | Finalized balances for the connected wallet across supported networks and assets | Verify account isolation, wallet changes, and partial reads against public RPC. |
 

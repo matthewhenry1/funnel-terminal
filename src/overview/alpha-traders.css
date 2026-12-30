@@ -1,20 +1,42 @@
 .alpha-traders { min-width: 0; }
 .alpha-traders[data-selected] { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(300px, 1fr); gap: var(--surface-gap); }
-.trader-board { min-width: 0; align-self: start; }
-.trader-controls { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px var(--gutter); }
-.trader-cohort th[scope="rowgroup"] { border-top: 1px solid var(--border); padding-block: 8px; }
-.trader-cohort th[scope="rowgroup"] small { color: var(--muted); font-weight: 470; display: block; margin-top: 2px; }
-.trader-table { table-layout: auto; }
+.trader-board, .trader-activity { min-width: 0; align-self: start; container-type: inline-size; }
+.trader-table :is(th, td) { padding: 0 9px; text-align: start; white-space: nowrap; }
+.trader-table :is(th, td):first-child { padding-inline-start: var(--gutter); }
+.trader-table :is(th, td):last-child { padding-inline-end: var(--gutter); }
+.trader-table thead { color: var(--muted); font-size: 11px; }
+.trader-table th:not(.trader-numeric) .alpha-discovery-column-heading { justify-content: start; }
+.trader-table .trader-coverage-toggle { padding-inline: 5px; }
+.trader-table .trader-coverage-toggle:hover { color: var(--ink); }
+
+.trader-table tbody { font-size: 12px; }
+.trader-table tbody tr { height: 32px; border-top: 1px solid var(--border); }
+.trader-table tbody tr[data-selected] { background: var(--selected); }
+.trader-table .trader-numeric { text-align: end; }
 .trader-table th button {
-  min-height: 44px; padding: 0; border: 0; background: transparent; color: inherit; cursor: pointer; font: inherit;
+  min-height: 30px; padding: 0; border: 0; background: transparent; color: inherit; cursor: pointer; font: inherit;
 }
-.trader-table th[scope="row"] button { color: var(--accent); }
-.trader-table td { white-space: nowrap; font-variant-numeric: tabular-nums; }
-.trader-table .trader-mobile-win { display: none; }
+.trader-table th .trader-wallet-link { color: var(--accent); font-weight: 600; }
+.trader-table .trader-compact-context { display: none; }
+.trader-table .trader-stale { display: block; color: var(--muted); font-size: 10px; }
+.trader-tape .trader-tape-action { text-transform: capitalize; }
+.trader-tape time { color: var(--muted); }
+
+@container (max-width: 620px) {
+  .trader-table :is(.trader-wide-column, .trader-inline-filter) { display: none; }
+  .trader-board .trader-table .alpha-filter-toggle { display: inline-grid; place-items: center; min-width: 24px; }
+  .trader-table .alpha-discovery-column-heading { gap: 2px; }
+  .trader-table .trader-compact-context { display: block; color: var(--muted); font-size: 10px; }
+  .trader-table :is(th, td) { padding-inline: 5px; }
+  .trader-table :is(th, td):first-child { padding-inline-start: 8px; }
+  .trader-table :is(th, td):last-child { padding-inline-end: 8px; }
+  .trader-tape .terminal-column-picker { padding-inline: 0; }
+}
+@media (pointer: coarse) {
+  .trader-table th button { min-height: 44px; }
+}
 .trader-inset { padding-inline: var(--gutter); }
 .trader-muted { color: var(--muted); font-size: 12px; }
-.trader-flows { padding-block: 12px; border-top: 1px solid var(--border); font-size: 12px; }
-.trader-flows h3 { margin: 0; font-size: 14px; }
 .trader-detail { min-width: 0; align-self: start; padding: 12px var(--gutter); background: var(--panel);
   border: 1px solid var(--border); border-radius: var(--surface-radius); font-size: 12px; }
 .trader-detail h3 { margin-block: 8px 0; font-size: 16px; }
@@ -23,12 +45,9 @@
 .trader-lines { list-style: none; margin: 5px 0; padding: 0; }
 .trader-lines li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px;
   padding-block: 7px; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
-.alpha-traders a { color: var(--accent); }
+:is(.alpha-traders, .trader-activity) a { color: var(--accent); }
 .alpha-traders :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (max-width: 760px) {
   .alpha-traders[data-selected] { display: block; }
   .alpha-traders[data-selected] .trader-board { display: none; }
-  .trader-table .trader-secondary { display: none; }
-  .trader-table .trader-mobile-win { display: block; }
-  .trader-table th:first-child { white-space: normal; }
 }

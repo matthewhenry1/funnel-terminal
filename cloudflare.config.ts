@@ -4,6 +4,8 @@ import * as entrypoint from "./src/index.js" with { type: "cf-worker" };
 const hostname = process.env.OVERVIEW_HOSTNAME;
 const alphaBoardId = process.env.ALPHA_BOARD_D1_ID;
 const workerName = process.env.OVERVIEW_WORKER_NAME ?? "funnel-terminal";
+const previewRankings = !hostname && alphaBoardId === "00000000-0000-4000-8000-000000000001" &&
+  process.env.TRADER_PREVIEW_RANKINGS === "1";
 export default defineConfig({
   worker: {
     name: workerName,
@@ -17,6 +19,7 @@ export default defineConfig({
       MARKET_COLLECTOR: bindings.durableObject({ worker: workerName, exportName: "MarketCollector" }),
       ASSET_PROFILE_LOG: bindings.durableObject({ worker: workerName, exportName: "AssetProfileLog" }),
       ALPHA_COLLECTOR: bindings.durableObject({ worker: workerName, exportName: "AlphaCollector" }),
+      ...(previewRankings ? { TRADER_PREVIEW_RANKINGS: bindings.text("1") } : {}),
       ...(alphaBoardId ? { ALPHA_BOARD: { type: "d1", id: alphaBoardId } } : {}),
       NEWS_DISCOVERY: bindings.durableObject({ worker: workerName, exportName: "NewsDiscoveryLog" }),
       PROFILE_GENERATION: bindings.durableObject({ worker: workerName, exportName: "ProfileGeneration" }),

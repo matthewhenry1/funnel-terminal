@@ -104,10 +104,16 @@ test("retained trader reads share one projection and replay immutable, deduplica
     assert.ok(tool.output.safeParse(http).success);
   }
   const beforeBoard = readModel.reads;
-  const board = await browser("board", {});
+  const board = await browser("board", { timeframe: "30d" });
   assert.equal(readModel.reads, beforeBoard + 1);
   assert.equal(board.cohorts[0].rows[0].positiveSnapshots, 1);
   assert.equal(board.flows[0].buyWalletCount, 2);
+  assert.deepEqual(board.recentActivity.map(event => event.symbol), ["BTC", "BTC"]);
+  const tape = await browser("tape", { network: "hyperliquid", side: "buy" });
+  assert.deepEqual(tape.activity.map(event => event.id), board.recentActivity.map(event => event.id));
+  assert.deepEqual((await browser("tape", { side: "sell" })).activity, []);
+  db.exec("UPDATE alpha_trader_readings SET summary = json_remove(summary, '$.recentActivity')");
+  assert.deepEqual(await browser("tape", { network: "hyperliquid", side: "buy" }), tape);
   assert.equal(calls, 8);
   assert.equal(collectorCalls, 0);
 

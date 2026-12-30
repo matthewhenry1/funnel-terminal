@@ -64,10 +64,19 @@ function overlap(batch, now) {
   }).slice(0, 8);
 }
 
+const recentActivityLimit = 30;
+const sortsRecent = (a, b) => (b.observedAt ?? b.retrievedAt) - (a.observedAt ?? a.retrievedAt);
+
+export function traderSummary(lane, reading, samples) {
+  const { batch, ...status } = reading;
+  return { ...status, cohorts: traderCohorts(lane, batch ?? emptyBatch(), samples),
+    recentActivity: [...(batch?.activity ?? [])].sort(sortsRecent).slice(0, recentActivityLimit),
+    flows: batch ? [...batch.flows, ...overlap(batch, status.retrievedAt)] : [] };
+}
+
 export async function publishTraderReading(db, lane, reading, samples) {
   const { batch, ...status } = reading;
-  const summary = { ...status, cohorts: traderCohorts(lane, batch ?? emptyBatch(), samples),
-    flows: batch ? [...batch.flows, ...overlap(batch, status.retrievedAt)] : [] };
+  const summary = traderSummary(lane, reading, samples);
   const payload = { ...status, batch, samples };
   return db.prepare(`INSERT INTO alpha_trader_readings (lane, checked_at, summary, payload) VALUES (?, ?, ?, ?)
     ON CONFLICT(lane) DO UPDATE SET checked_at = excluded.checked_at, summary = excluded.summary, payload = excluded.payload
@@ -76,19 +85,23 @@ export async function publishTraderReading(db, lane, reading, samples) {
 }
 
 const pickWallet = value => value.slice(0, value.indexOf(":"));
-const sortsRecent = (a, b) => (b.observedAt ?? b.retrievedAt) - (a.observedAt ?? a.retrievedAt);
 const latestCapture = (a, b) => b.retrievedAt - a.retrievedAt;
 const keyForPerformance = row => row.traderId + "|" + row.source + "|" + comparison(row) + "|" + (row.observedAt ?? row.retrievedAt);
 
-async function loadReadings(env, args, detailed, now) {
+async function loadReadings(env, args, kind, now) {
   const selected = Object.entries(lanes).filter(([, [source, network]]) =>
     (!args.source || source === args.source) && (!(args.id || args.network) || network === (args.network ?? pickWallet(args.id))));
-  const enabled = selected.filter(([lane]) => traderLaneEnabled(env, lane)).map(([lane]) => lane);
+  const enabled = selected.filter(([lane, [source]]) =>
+    traderLaneEnabled(env, lane) || (source === "dextrading" && env.TRADER_PREVIEW_RANKINGS === "1"))
+    .map(([lane]) => lane);
   const readings = new Map();
   let failed = false;
   if (enabled.length && env.ALPHA_BOARD) {
     try {
-      const column = detailed ? "payload" : "summary";
+      const detailed = ["detail", "profile", "positions", "activity"].includes(kind);
+      const column = kind === "tape" ? `CASE WHEN json_type(summary, '$.recentActivity') = 'array' THEN summary
+        ELSE json_set(summary, '$.recentActivity', COALESCE(json_extract(payload, '$.batch.activity'), json('[]'))) END` :
+        detailed ? "payload" : "summary";
       const tableQuery = `SELECT lane, ${column} AS data FROM alpha_trader_readings`;
       const entries = enabled.length === Object.keys(lanes).length ? [] : enabled;
       const where = entries.length ? ` WHERE lane IN (${entries.map(() => "?").join(",")})` : "";
@@ -171,9 +184,23 @@ function summary(kind, args, projection, now) {
 }
 
 export async function readTraders(env, kind, args, now = Date.now()) {
-  const detailed = kind === "detail" || ["profile", "positions", "activity"].includes(kind);
-  const projection = await loadReadings(env, args, detailed, now);
-  if (kind === "board") return { ...summary("top", args, projection, now), flows: summary("flows", args, projection, now).flows };
+  const detailed = ["detail", "profile", "positions", "activity"].includes(kind);
+  const projection = await loadReadings(env, args, kind, now);
+  if (kind === "tape") {
+    const activity = projection.usable.flatMap(({ reading, stale }) => (reading.recentActivity ?? [])
+      .filter(row => row.observedAt !== null && row.observedAt >= now - day && (!args.side || row.side === args.side))
+      .map(row => freshness(row, stale))).sort(sortsRecent).slice(0, args.limit ?? 30);
+    return { ...projection.base, activity };
+  }
+  if (kind === "board") {
+    const { timeframe, ...activityFilters } = args;
+    const recentActivity = projection.usable.flatMap(({ reading, stale }) => (reading.recentActivity ?? [])
+      .filter(row => row.observedAt !== null && row.observedAt >= now - day &&
+        (!args.market || row.assetId === args.market))
+      .map(row => freshness(row, stale))).sort(sortsRecent).slice(0, recentActivityLimit);
+    return { ...summary("top", args, projection, now), recentActivity,
+      flows: summary("flows", activityFilters, projection, now).flows };
+  }
   if (kind === "detail") return { ...details("profile", args, projection, now),
     positions: details("positions", args, projection, now).positions, activity: details("activity", args, projection, now).activity };
   return detailed ? details(kind, args, projection, now) : summary(kind, args, projection, now);

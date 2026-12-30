@@ -26,6 +26,8 @@ const eligible = leaderboardRows.flatMap(row => {
   return [{ address: row.ethAddress, leaderboardMonthPnl: month.pnl, leaderboardMonthVolume: month.vlm }];
 });
 const cohort = [...new Map(eligible.sort((a, b) => Number(b.leaderboardMonthPnl) - Number(a.leaderboardMonthPnl))
-  .map(row => [row.address, row])).values()].slice(0, 10);
-console.log(JSON.stringify({ sourceUrl: url, retrievedAt: Date.now(), bytes, methodology: "Positive monthly leaderboard PnL and reported trading volume",
+  .map(row => [row.address, row])).values()].slice(0, 20);
+const modified = Date.parse(response.headers.get("Last-Modified") ?? "");
+console.log(JSON.stringify({ sourceUrl: url, observedAt: Number.isFinite(modified) ? modified : null,
+  retrievedAt: Date.now(), bytes, methodology: "Positive monthly leaderboard PnL and reported trading volume",
   entries: leaderboardRows.length, cohort }, null, 2));

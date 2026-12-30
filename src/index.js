@@ -1,5 +1,5 @@
 import { handleAssetResearch } from "./research/asset-research-route.js";
-import { traderQueries } from "./research/traders/contract.js";
+import { traderQueries, traderTapeInput } from "./research/traders/contract.js";
 import { readTraders, scheduledTraderLane } from "./research/traders/readings.js";
 import { assetRoutes, readAsset, serveAssetRead } from "./research/asset-profiles.js";
 import { handleProfileGeneration, handleProfileGenerationMcp } from "./research/profile-generation-route.js";
@@ -639,7 +639,7 @@ function serve(request, env = {}, context) {
     if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
     const kind = pathname.slice("/api/alpha/traders/".length);
     const schemaKind = kind === "board" ? "top" : kind;
-    const definition = kind === "detail" ? traderQueries.positions :
+    const definition = kind === "tape" ? { input: traderTapeInput } : kind === "detail" ? traderQueries.positions :
       Object.hasOwn(traderQueries, schemaKind) ? traderQueries[schemaKind] : null;
     if (!definition) return Response.json({ error: "Trader view not found" }, { status: 404 });
     const query = Object.fromEntries(searchParams);
