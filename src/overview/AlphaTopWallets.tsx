@@ -45,15 +45,16 @@ export function AlphaTopWallets({ network, onNetwork, robinhood, solana }: {
   const loading = [robinhoodStatus, solanaStatus].includes("Checking…");
   const countLabel = loading && total === 0 ? "Checking wallets…" : count.format(total) + (total === 1 ? " wallet" : " wallets");
 
+  const networkFilter = <select className="surface-picker" aria-label="Wallet network" value={network}
+    onChange={event => onNetwork(event.currentTarget.value as WalletNetwork)}>
+    <option value="">All networks</option>
+    <option value="robinhood">Robinhood Chain</option>
+    <option value="solana">Solana</option>
+  </select>;
+
   return <section className="alpha-wallets" aria-labelledby="alpha-top-wallets-title">
     <div className="alpha-discovery-toolbar alpha-top-wallets-toolbar">
       <h2 id="alpha-top-wallets-title">Top Wallets</h2>
-      <select className="glass-control" aria-label="Wallet network" value={network}
-        onChange={event => onNetwork(event.currentTarget.value as WalletNetwork)}>
-        <option value="">All networks</option>
-        <option value="robinhood">Robinhood Chain</option>
-        <option value="solana">Solana</option>
-      </select>
       <span className="alpha-toolbar-status" role="status">{countLabel}
         {robinhoodStatus && <> · Pons {robinhoodStatus.toLowerCase()}</>}
         {showRobinhood && coverage && activity.length === 0 && <> · Pons 0 wallets</>}
@@ -61,12 +62,18 @@ export function AlphaTopWallets({ network, onNetwork, robinhood, solana }: {
       </span>
     </div>
     <div className="alpha-top-wallets-scroll" role="region" aria-label="Wallet results" tabIndex={0}>
-      <table className="alpha-wallet-table alpha-top-wallets-table">
+      <table className="terminal-data-table alpha-wallet-table alpha-top-wallets-table">
         <caption className="visually-hidden">Wallets ranked within each network and source window</caption>
-        <thead><tr><th scope="col">Wallet</th><th scope="col" className="alpha-wallet-network">Network</th>
+        <thead><tr><th scope="col">Wallet</th>
+          <th scope="col" className="alpha-wallet-network" aria-label="Network">
+            <span>Network</span>
+            <div className="alpha-wallet-column-filter">{networkFilter}</div>
+          </th>
           <th scope="col">Net quote flow</th><th scope="col" className="alpha-wallet-desktop-metric">Activity</th>
           <th scope="col" className="alpha-wallet-desktop-metric">Median hold</th>
-          <th scope="col"><span className="visually-hidden">Evidence and history</span></th></tr></thead>
+          <th scope="col"><span className="visually-hidden">Evidence and history</span></th></tr>
+          <tr className="alpha-wallet-narrow-header"><td colSpan={4}>{networkFilter}</td></tr>
+        </thead>
         <tbody>
           {activity.map((wallet, index) => <AddressActivity key={"robinhood:" + wallet.address} wallet={wallet} rank={index + 1}/>)}
           {leaders.map(wallet => <tr className="alpha-wallet-row" key={"solana:" + wallet.address}>

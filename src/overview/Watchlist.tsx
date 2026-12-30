@@ -182,7 +182,7 @@ export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, s
     <p id="watchlist-reorder-help" className="visually-hidden">Drag to reorder, press Alt and an arrow key, or open move options.</p>
     <p className="visually-hidden" role="status" aria-live="polite">{announcement}</p>
     <div className="watchlist-scroll" ref={scrollArea}>
-    <table><thead><tr>
+    <table className="terminal-data-table"><thead><tr>
       <th scope="col" aria-label="Instrument"/>
       {sortHeader("value", "Value (USD)")}
       {sortHeader("change", "Change")}

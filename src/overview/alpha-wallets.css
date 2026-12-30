@@ -1,3 +1,7 @@
+.alpha-wallet-narrow-header { display: none; }
+.alpha-top-wallets-table thead th { vertical-align: top; padding-block: 8px; }
+.alpha-wallet-column-filter { margin-top: 3px; }
+.alpha-wallet-column-filter .surface-picker { max-width: 100%; field-sizing: content; }
 .alpha-top-wallets-toolbar h2 { margin: 0; font-size: 15px; }
 .alpha-top-wallets-toolbar .alpha-toolbar-status { margin-inline-start: auto; }
 .alpha-top-wallets-scroll { position: relative; min-width: 0; overflow-x: auto; }
@@ -17,13 +21,13 @@
 .alpha-wallets-empty { margin: 0; border-top: 1px solid var(--border); padding: 16px var(--gutter); color: var(--muted); font-size: 12px; }
 
 .alpha-wallet-table { width: 100%; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
-.alpha-wallet-table :is(th, td) { padding: 6px 9px; border-top: 1px solid var(--border); text-align: end; }
+.alpha-wallet-table :is(th, td) { padding: 5px 9px; text-align: end; }
 .alpha-wallet-table :is(th, td):first-child { padding-inline-start: var(--gutter); text-align: start; }
 .alpha-wallet-table :is(th, td):last-child { padding-inline-end: var(--gutter); }
 .alpha-wallet-table thead { color: var(--muted); font-size: 11px; }
 .alpha-wallet-table thead th { font-weight: 560; white-space: nowrap; }
 .alpha-wallet-table tbody { font-size: 12px; }
-.alpha-wallet-row:is(:hover, :focus-within, [data-expanded]) { background: var(--soft); }
+.alpha-wallet-row[data-expanded] { background: var(--soft); }
 .alpha-wallet-row th { font-weight: 600; }
 .alpha-wallet-row small { display: block; color: var(--muted); font-size: 10px; font-weight: 470; }
 .alpha-wallet-address { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; text-decoration: none; white-space: nowrap; }
@@ -64,6 +68,9 @@
 .alpha-wallets-foot details p { margin: 5px 0 0; line-height: 1.45; }
 
 @media (max-width: 620px) {
+  .alpha-wallet-column-filter { display: none; }
+  .alpha-wallet-narrow-header { display: table-row; }
+  .alpha-wallet-narrow-header .surface-picker { min-height: 40px; }
   .alpha-top-wallets-table .alpha-wallet-mobile-detail { display: block; white-space: normal; }
   .alpha-top-wallets-table .alpha-wallet-desktop-metric, .alpha-wallet-history span { display: none; }
   .alpha-top-wallets-table .alpha-wallet-network, .alpha-top-wallets-table th { white-space: normal; }

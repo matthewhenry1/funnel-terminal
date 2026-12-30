@@ -110,7 +110,7 @@ export function AlphaWallets({ data, error }: { data: WalletBoard | null; error:
       <strong>{count.format(totals.attributedSwaps)} of {count.format(totals.observedSwaps)} swaps attributed</strong>
       {" · "}{count.format(totals.unattributedSwaps)} unattributed{" · "}{count.format(totals.excludedSwaps)} excluded
     </p>}
-    {rows.length ? <table className="alpha-wallet-table">
+    {rows.length ? <table className="terminal-data-table alpha-wallet-table">
       <caption className="visually-hidden">Addresses with attributed pool activity. Amounts in ETH.</caption>
       <thead><tr><th scope="col">Address</th><th scope="col">Swaps</th><th scope="col" className="alpha-wallet-gross">Gross ETH</th>
         <th scope="col">Net ETH</th><th scope="col"><span className="visually-hidden">Swap evidence</span></th></tr></thead>

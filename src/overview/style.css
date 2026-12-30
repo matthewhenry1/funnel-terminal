@@ -381,20 +381,20 @@ main {
   border-inline-start: 1px solid var(--border);
   pointer-events: none;
 }
-.macro button[aria-pressed="true"]::before,
-.macro button[aria-pressed="true"] + button::before { visibility: hidden; }
+.macro button:is([aria-pressed="true"], [aria-expanded="true"])::before,
+.macro button:is([aria-pressed="true"], [aria-expanded="true"]) + button::before { visibility: hidden; }
 .macro button:focus-visible { outline-offset: -3px; }
 .navigation-rail a[aria-current] {
   background: var(--glass-sheen), var(--selected);
   color: var(--ink);
   box-shadow: var(--lens);
 }
-.macro button[aria-pressed="true"] {
+.macro button:is([aria-pressed="true"], [aria-expanded="true"]) {
   color: var(--ink);
   background: linear-gradient(180deg, light-dark(#fff, #282b30), light-dark(#fbfcfe, #202328));
   box-shadow: inset 0 1px light-dark(#fff, #ffffff1f), inset 0 0 0 1px var(--border), 0 2px 5px #0001;
 }
-.macro button[aria-pressed="true"] .macro-label { color: var(--ink); }
+.macro button:is([aria-pressed="true"], [aria-expanded="true"]) .macro-label { color: var(--ink); }
 .macro-label, .macro-meta { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
 .macro-label { justify-content: space-between; font-size: 11px; font-weight: 600; }
 .macro-label > span { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
@@ -723,8 +723,8 @@ main {
 .contract-detail code { font-size: 11px; font-weight: 400; }
 .section-head { min-height: 48px; padding: 8px var(--gutter); }
 .section-head label { color: var(--muted); font-size: 11px; }
-.section-head select {
-  margin-left: 4px;
+.section-head select { margin-left: 4px; }
+:is(.section-head select, .surface-picker) {
   padding: 5px;
   border: 0;
   border-radius: 6px;
@@ -732,7 +732,7 @@ main {
   color: var(--muted);
   font-size: 12px;
 }
-.section-head select:hover { background: var(--soft); color: var(--ink); }
+:is(.section-head select, .surface-picker):hover { background: var(--soft); color: var(--ink); }
 .wire .section-head select { min-width: 0; max-width: 64%; text-overflow: ellipsis; }
 .wire-coverage { padding: 0 var(--gutter) 7px; color: var(--muted); font-size: 11px; }
 .wire-research, .company-research-head {
@@ -743,11 +743,10 @@ main {
   flex-wrap: wrap;
 }
 .wire-research { padding: 0 var(--gutter) 6px; }
-.wire-research :is(select, summary), .news-search-links a {
+.wire-research summary, .news-search-links a {
   font-size: 11px;
   color: var(--muted);
 }
-.wire-research select { border: 0; background: transparent; padding-block: 4px; }
 .wire-research details[open] { flex-basis: 100%; }
 .news-search-links { display: flex; gap: 5px 10px; flex-wrap: wrap; }
 .news-search-links a { padding-block: 5px; }
@@ -815,7 +814,7 @@ main {
 .article-source svg { width: 12px; height: 12px; margin-inline-end: 4px; vertical-align: -2px; }
 @media (hover: hover) {
   .wire article:hover { background-color: var(--soft); }
-  .macro button[aria-pressed="false"]:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+  .macro button:is([aria-pressed="false"], [aria-expanded="false"]):hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
   .watch-sort:hover, .wire-channels button:hover, .chart-ranges button:enabled:hover { color: var(--ink); }
 }
 .wire-update { position: sticky; top: 59px; height: 0; z-index: 1; text-align: center; }
@@ -839,7 +838,7 @@ details p { margin-block: 7px; color: var(--muted); font-size: 12px; }
 .watch-controls .watch-order { inline-size: 9em; font-size: 12px; }
 .watch-order select { margin-left: 0; max-inline-size: 100%; field-sizing: content; }
 .watchlist table { width: 100%; border-collapse: collapse; }
-.watchlist thead { background: var(--section); }
+.terminal-data-table thead { background: var(--section); }
 th, td { padding: 4px 8px; text-align: right; white-space: nowrap; }
 thead th { color: var(--muted); font-size: 11px; font-weight: 560; box-shadow: inset 0 -1px var(--border); }
 .watch-sort {
@@ -868,7 +867,7 @@ tbody th button {
   font-size: 13px;
   font-weight: 600;
 }
-.watchlist tbody tr { height: 40px; }
+.terminal-data-table tbody tr { height: 40px; }
 tbody td { font-size: 12px; }
 tbody small { display: block; font-weight: 400; }
 .watchlist .watch-select { line-height: 16px; }
@@ -1124,8 +1123,8 @@ tbody small { display: block; font-weight: 400; }
 .wire h3 { font-size: 14px; line-height: 19px; font-weight: 550; letter-spacing: -.012em; overflow-wrap: anywhere; }
 
 @supports (appearance: base-select) and selector(::picker(select)) {
-  .section-head select, .section-head select::picker(select) { appearance: base-select; }
-  .section-head select::picker(select) {
+  :is(.section-head select, .surface-picker), :is(.section-head select, .surface-picker)::picker(select) { appearance: base-select; }
+  :is(.section-head select, .surface-picker)::picker(select) {
     margin-block-start: 5px;
     padding: 4px;
     border: 0;
@@ -1178,7 +1177,7 @@ tbody small { display: block; font-weight: 400; }
 }
 .watch-instrument .watch-grip:active { cursor: grabbing; }
 .watchlist tbody tr { cursor: pointer; }
-.watchlist tbody tr:hover:not(.selected) { background: var(--soft); }
+.terminal-data-table tbody tr:is(:hover, :focus-within):not(.selected, [data-selected]) { background: var(--soft); }
 .watchlist [data-dragging] { opacity: .55; }
 .watchlist [data-drop="before"] > * { box-shadow: inset 0 2px var(--accent); }
 .watchlist [data-drop="after"] > * { box-shadow: inset 0 -2px var(--accent); }
@@ -1389,7 +1388,7 @@ tbody small { display: block; font-weight: 400; }
 
 @supports (appearance: base-select) and selector(::picker(select)) {
   @media not all and (prefers-reduced-transparency: reduce) {
-    .section-head select::picker(select) {
+    :is(.section-head select, .surface-picker)::picker(select) {
       background: var(--glass-sheen), var(--glass-strong);
       backdrop-filter: blur(18px) saturate(145%);
     }
