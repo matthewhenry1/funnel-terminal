@@ -1382,7 +1382,7 @@ tbody small { display: block; font-weight: 400; }
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
   @media not all and (prefers-reduced-transparency: reduce) {
     :is(.navigation-rail, .search-dialog,
-        .chart-source dl, .watch-move-options, .wire-update button, .alpha-filter-panel, .chart-inspection[data-inspecting="true"]) {
+        .chart-source dl, .watch-move-options, .wire-update button, .alpha-filter-panel, .alpha-source-panel, .chart-inspection[data-inspecting="true"]) {
       -webkit-backdrop-filter: blur(18px) saturate(145%);
       backdrop-filter: blur(18px) saturate(145%);
       background: var(--glass-sheen), var(--glass-strong);

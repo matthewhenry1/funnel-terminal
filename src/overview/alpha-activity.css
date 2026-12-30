@@ -102,7 +102,7 @@
   .alpha-workbench[data-inspecting="true"] .alpha-scan {
     position: sticky; top: var(--alpha-sticky-top); max-height: calc(100dvh - var(--alpha-bar-height, 0px));
   }
-  .alpha-workbench[data-inspecting="true"] .alpha-scan:not(:has(.alpha-criteria[open])) {
+  .alpha-workbench[data-inspecting="true"] .alpha-scan {
     overflow-y: auto;
     .alpha-discovery { --alpha-sticky-top: 0px; }
   }
@@ -179,20 +179,6 @@
   min-width: 0; width: 100%; min-height: 35px; padding: 0; border: 0; font-size: 12px; color: var(--ink); background: transparent;
 }
 .alpha-filter-search input::placeholder { color: var(--muted); }
-.alpha-criteria summary {
-  display: grid; place-items: center; list-style: none; width: 34px; height: 34px; border-radius: 50%; color: var(--muted); cursor: pointer;
-}
-.alpha-criteria summary::-webkit-details-marker { display: none; }
-.alpha-criteria summary:hover, .alpha-criteria[open] summary { background: var(--soft); color: var(--ink); }
-.alpha-discovery-tools:has(.alpha-criteria[open]) { position: relative; z-index: 2; }
-.alpha-criteria:not([open]) > dl { display: none; }
-.alpha-criteria[open] > dl {
-  position: absolute; inset-inline-end: var(--gutter); top: calc(100% + 4px); z-index: 3;
-  width: min(318px, calc(100% - 24px)); display: grid; gap: 8px; margin: 0; padding: 13px;
-  border-radius: 10px; background: var(--glass-solid); box-shadow: var(--glass-shadow);
-}
-.alpha-criteria dl div { display: grid; grid-template-columns: 70px minmax(0, 1fr); gap: 5px; }
-.alpha-criteria dd { color: var(--ink); margin: 0; }
 @container (max-width: 210px) {
   .alpha-views { display: none; }
 }

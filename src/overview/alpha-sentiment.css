@@ -10,5 +10,6 @@
   color: var(--muted);
   font-size: 12px;
 }
+.alpha-sentiment-method[hidden] { display: none; }
 .alpha-sentiment-method a { color: var(--accent); }
 .alpha-sentiment-references { display: flex; flex-wrap: wrap; gap: 4px 12px; }

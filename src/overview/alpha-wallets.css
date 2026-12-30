@@ -1,6 +1,5 @@
-.alpha-top-wallets-table thead th { vertical-align: middle; height: 38px; }
-.alpha-top-wallets-toolbar h2 { margin: 0; font-size: 15px; }
-.alpha-top-wallets-toolbar .alpha-toolbar-status { margin-inline-start: auto; }
+.alpha-top-wallets-table thead th { vertical-align: middle; height: 39px; }
+.alpha-top-wallets-table :is(th, td):first-child { padding-inline-start: 14px; }
 .alpha-top-wallets-scroll { position: relative; min-width: 0; overflow-x: auto; }
 .alpha-top-wallets-table .alpha-wallet-mobile-detail { display: none; }
 .alpha-top-wallets-table :is(th, td).alpha-wallet-network { text-align: start; }
@@ -66,7 +65,7 @@
 @media (max-width: 620px) {
   .alpha-top-wallets-table .terminal-column-picker { min-height: 44px; padding-inline: 3px; }
   .alpha-top-wallets-table .alpha-wallet-mobile-detail { display: block; white-space: normal; }
-  .alpha-top-wallets-table .alpha-wallet-desktop-metric, .alpha-wallet-history span { display: none; }
+  .alpha-top-wallets-table .alpha-wallet-desktop-metric { display: none; }
   .alpha-top-wallets-table .alpha-wallet-network, .alpha-top-wallets-table th { white-space: normal; }
   .alpha-top-wallets-table .alpha-wallet-network { font-size: 11px; }
   .alpha-wallet-table :is(th, td) { padding-inline: 5px; }

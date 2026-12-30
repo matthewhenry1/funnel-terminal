@@ -5,6 +5,7 @@ import type { alphaCandidatesOutput, curatedMarketDirectorySchema, launches } fr
 import type { alphaDiscoveryOutput } from "../onchain/alpha-discovery.js";
 import { age, short, stamp, TokenGlyph } from "./AlphaActivity.js";
 import { TokenArtwork } from "./TokenArtwork.js";
+import { AlphaSources } from "./AlphaSources.js";
 import { ColumnPicker, DataTable, DataTablePanel, TableFilterIcon } from "./DataTable.js";
 import { RowSkeleton } from "./Skeleton.js";
 import "./alpha-discovery.css";
@@ -110,7 +111,7 @@ function metric(reading: Reading, isPercent = false, reason?: string) {
 }
 
 export function AlphaDiscovery({ robinhood, recent, trending, pools, board, boardError, network, label, onNetwork, onLabel,
-  tokenId, poolId, inspect, inspectToken, inspectPool, inspectPublication, discoverActive, paperHistory }: {
+  tokenId, poolId, inspect, inspectToken, inspectPool, inspectPublication, discoverActive, sourcesId, paperHistory }: {
   robinhood: Feed<Launches>; recent: Feed<Discovery>; trending: Feed<Discovery>; pools: Feed<Markets>;
   board: Board | null; boardError: boolean; network: DiscoveryNetwork; label: DiscoveryLabel;
   onNetwork: (value: DiscoveryNetwork) => void; onLabel: (value: DiscoveryLabel) => void;
@@ -119,12 +120,11 @@ export function AlphaDiscovery({ robinhood, recent, trending, pools, board, boar
   inspectToken: (event: MouseEvent<HTMLAnchorElement>, id: string) => void;
   inspectPool: (event: MouseEvent<HTMLAnchorElement>, market: Market) => void;
   inspectPublication: (cursor: number) => void;
-  discoverActive: boolean; paperHistory: ReactNode;
+  discoverActive: boolean; sourcesId: string; paperHistory: ReactNode;
 }) {
   const [search, setSearch] = useState("");
   const [minVolume, setMinVolume] = useState("");
   const filterPanelId = useId();
-  const [sourcesOpen, setSourcesOpen] = useState(false);
   const [sort, setSort] = useState<{ key: SortKey; ascending: boolean }>({ key: "marketCap", ascending: false });
   const now = Date.now();
   const rows = new Map<string, Row>();
@@ -242,16 +242,6 @@ export function AlphaDiscovery({ robinhood, recent, trending, pools, board, boar
   const feeds = [pools, ...(showRobinhood ? [robinhood] : []), ...(showSolana ? [recent, trending] : [])];
   const failedFeeds = feeds.filter(feed => feed.error);
   const loading = discoverActive && feeds.some(feed => feed.isFetching && !feed.data && !feed.error);
-  const coverageIssues = [
-    ["Pons", showRobinhood && ponsStatus],
-    ["Pons", showRobinhood && launchMetricsStatus],
-    ["Signals", showRobinhood && boardIssue],
-    ["Jupiter", showSolana && jupiterStatus(recent)],
-    ["Jupiter", showSolana && jupiterStatus(trending)],
-    ["Tracked pools", pools.error && "Unavailable"],
-  ].filter(([, status]) => status && status !== "Checking…")
-    .map(([source, status]) => `${source} · ${status}`);
-  const coverageLabel = [...new Set(coverageIssues)].join(" · ");
   const filtersActive = Boolean(search || network || label || minVolume);
 
   const searchControl = <label className="alpha-filter-search">
@@ -312,29 +302,21 @@ export function AlphaDiscovery({ robinhood, recent, trending, pools, board, boar
   };
 
   return <DataTablePanel className="alpha-discovery" aria-label="Token discovery">
-    <div className="alpha-discovery-meta">
-      <span className="alpha-toolbar-status" role="status">
-        {visible.length || !loading ? `${visible.length} ${visible.length === 1 ? "token" : "tokens"}` : "Checking feeds…"}
-        {coverageLabel && <> · {coverageLabel}</>}
-      </span>
-      <button type="button" className="alpha-source-toggle" aria-expanded={sourcesOpen} aria-controls="alpha-discovery-sources"
-        onClick={() => setSourcesOpen(value => !value)}>Sources</button>
-    </div>
-    <div className="alpha-discovery-source" id="alpha-discovery-sources" hidden={!sourcesOpen}>
-      {["change", "volume", "liquidity"].includes(sort.key) && <span>Sorted within pool or token scope.</span>}
-      {showRobinhood && <span><a href="https://robinhoodchain.blockscout.com/" target="_blank" rel="noreferrer">Pons launches ↗</a>
+    <AlphaSources id={sourcesId}>
+      {showRobinhood && <li><a href="https://robinhoodchain.blockscout.com/" target="_blank" rel="noreferrer">Pons launches ↗</a>
         {ponsStatus && " · " + ponsStatus}
         {launchThrough !== null && <> · Through <time dateTime={new Date(launchThrough).toISOString()}>{stamp.format(launchThrough)}</time></>}
-      </span>}
-      {showRobinhood && launchMetricsStatus && <span>Pons market data · {launchMetricsStatus}
-        {launchMarketCoverage?.retryAt && <> · Next attempt after {stamp.format(launchMarketCoverage.retryAt)}</>}</span>}
-      {showSolana && <span><a href="https://jup.ag/pulse" target="_blank" rel="noreferrer">Jupiter ↗</a>
+      </li>}
+      {showRobinhood && launchMetricsStatus && <li>Pons market data · {launchMetricsStatus}
+        {launchMarketCoverage?.retryAt && <> · Next attempt after {stamp.format(launchMarketCoverage.retryAt)}</>}</li>}
+      {showSolana && <li><a href="https://jup.ag/pulse" target="_blank" rel="noreferrer">Jupiter ↗</a>
         {jupiterStatus(recent) && ` · First pools ${jupiterStatus(recent)?.toLowerCase()}`}
         {jupiterStatus(trending) && ` · Trending ${jupiterStatus(trending)?.toLowerCase()}`}
-      </span>}
-      <span>Tracked pools{pools.error ? " · Unavailable" : !pools.data ? " · Checking…" : ""}</span>
-      {showRobinhood && <span>Robinhood signals · {boardStatus}</span>}
-    </div>
+      </li>}
+      <li>Tracked pools{pools.error ? " · Unavailable" : !pools.data ? " · Checking…" : ""}</li>
+      {showRobinhood && <li>Robinhood signals · {boardStatus}</li>}
+      {["change", "volume", "liquidity"].includes(sort.key) && <li>Sorted within pool or token scope.</li>}
+    </AlphaSources>
     {failedFeeds.length > 0 && <div className="alpha-discovery-error">
       <p role="status">Some discovery feeds are temporarily unavailable.</p>
       <button type="button" className="glass-control" disabled={failedFeeds.some(feed => feed.isFetching)}
