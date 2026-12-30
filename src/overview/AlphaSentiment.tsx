@@ -14,8 +14,8 @@ function Source({ name, url }: { name: string; url: string }) {
   return <a href={url} title={name} target="_blank" rel="noreferrer">{name === "Office of Financial Research" ? "Treasury OFR" : name} ↗</a>;
 }
 
-function Indicator({ label, shortLabel, name, reading, pending, error, selected, expanded, onSelect }: {
-  label: string; shortLabel: string; name: string; reading?: Reading; pending: boolean; error: boolean; selected: boolean; expanded: boolean; onSelect: () => void;
+function Indicator({ label, shortLabel, name, reading, pending, error, expanded, onSelect }: {
+  label: string; shortLabel: string; name: string; reading?: Reading; pending: boolean; error: boolean; expanded: boolean; onSelect: () => void;
 }) {
   const value = reading?.value ?? null;
   const unit = reading && "unit" in reading ? reading.unit : "score";
@@ -26,7 +26,7 @@ function Indicator({ label, shortLabel, name, reading, pending, error, selected,
   const tooltip = time === null ? undefined : (survey ? month.format(time) : stamp.format(time)) + (publishedAt === null ? "" : " · Published " + stamp.format(publishedAt));
   const delayed = reading?.state === "stale" || (error && value !== null);
   const status = value === null ? "Unavailable" : delayed ? "Delayed" : classification;
-  return <button type="button" aria-pressed={selected} aria-expanded={expanded} aria-controls="sentiment-source"
+  return <button type="button" aria-expanded={expanded} aria-controls="sentiment-source"
     title={[name, tooltip, "View source"].filter(Boolean).join(" · ")} onClick={onSelect}>
     <span className="macro-label muted">
       <span className="macro-name-wide" aria-hidden="true">{label}</span>
@@ -55,23 +55,19 @@ const indicators = [
 ] as const;
 
 export function AlphaSentiment({ data, error }: { data: Sentiment | null; error: boolean }) {
-  const [selected, setSelected] = useState(0);
-  const [expanded, setExpanded] = useState(false);
-  const active = expanded ? indicators[selected] : null;
+  const [selected, setSelected] = useState<(typeof indicators)[number][0] | null>(null);
+  const active = indicators.find(([key]) => key === selected);
   const reading = active && data?.[active[0]];
   return <section className="alpha-sentiment" aria-label="Market Sentiment" onKeyDown={event => {
     if (event.key === "Escape" && active) {
       event.currentTarget.querySelector<HTMLButtonElement>('[aria-expanded="true"]')?.focus();
-      setExpanded(false);
+      setSelected(null);
     }
   }}>
     <div className="macro">
-      {indicators.map(([key, label, shortLabel, name], index) => <Indicator key={key} label={label} shortLabel={shortLabel} name={name} reading={data?.[key]}
-        pending={!data && !error} error={error} selected={selected === index} expanded={expanded && selected === index}
-        onSelect={() => {
-          setExpanded(selected !== index || !expanded);
-          setSelected(index);
-        }}/>)}
+      {indicators.map(([key, label, shortLabel, name]) => <Indicator key={key} label={label} shortLabel={shortLabel} name={name} reading={data?.[key]}
+        pending={!data && !error} error={error} expanded={selected === key}
+        onSelect={() => setSelected(current => current === key ? null : key)}/>)}
     </div>
     <div id="sentiment-source" hidden={!active} className="alpha-sentiment-method">
       {active && <p><strong>{active[3]}</strong>
