@@ -75,7 +75,7 @@ export function AlphaTopWallets({ network, onNetwork, robinhood, solana, sources
             <th scope="row"><a className="alpha-wallet-address" href={wallet.sourceUrl} target="_blank" rel="noreferrer"
               aria-label={"View PumpData history for " + wallet.address} title={wallet.address}>{short(wallet.address)} ↗</a>
               <small>#{count.format(wallet.rank)}</small></th>
-            <td className="alpha-wallet-network">Solana<small>Lifetime</small></td>
+            <td className="alpha-wallet-network">Solana<small>PumpData · Lifetime</small></td>
             <td className="alpha-wallet-net">
               <span className={wallet.netFlowSol > 0 ? "up" : wallet.netFlowSol < 0 ? "down" : undefined}>
                 {amount.format(wallet.netFlowSol)}
