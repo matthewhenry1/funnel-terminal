@@ -1,6 +1,8 @@
 # Alpha signals and evidence
 
-Alpha gives people and agents a short list of tokens that warrant investigation now. Each entry needs a concrete observation, a timestamp, and a link to the evidence. Open the token dossier to research the contract, market, and trading history. Use public chain data with zero API-service spend.
+Alpha covers persistent issuer research and time-sensitive discovery. The [equity profile plan](EQUITY-PROFILES.md) starts with listed companies from the Markets watchlist and supplies evidence for Alpha coverage and events.
+
+Onchain discovery gives people and agents a short list of tokens that warrant investigation now. Each entry needs a concrete observation, a timestamp, and a link to the evidence. Open the token dossier to research the contract, market, and trading history. Use public chain data with zero API-service spend.
 
 ## Candidate board
 
