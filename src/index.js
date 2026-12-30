@@ -484,8 +484,6 @@ export default {
       alphaTraders: traderLane ? env.ALPHA_COLLECTOR.getByName("robinhood:launches:v1")
         .fetch("https://alpha/collect-traders?lane=" + traderLane, { method: "POST" }) : null,
       discovery: env.NEWS_DISCOVERY ? articleDiscovery(env, true, true) : null,
-      assetProfiles: env.ASSET_PROFILE_LOG && scheduledMinute % 30 === 11 ?
-        env.ASSET_PROFILE_LOG.getByName("digital-assets:v1").fetch("https://asset-profiles/collect", { method: "POST" }) : null,
       alpha: env.ALPHA_COLLECTOR ? env.ALPHA_COLLECTOR.getByName("robinhood:launches:v1")
         .fetch("https://alpha/collect", { method: "POST" }) : null,
       alphaWalletLeaders: env.ALPHA_COLLECTOR && scheduledMinute % 30 === 5 ? env.ALPHA_COLLECTOR.getByName("robinhood:launches:v1")

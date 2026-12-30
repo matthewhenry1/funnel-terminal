@@ -243,7 +243,7 @@ test("full pilot retention keeps profile, replay tail and catch-up bounded", asy
   t.diagnostic("13,230 revisions. Current 1 returned, replay page 52, at head 2. Expiration catch-up removed 24 logical rows.");
 });
 
-test("one scheduled pass reuses existing Alpha snapshots and publishes a bounded live-shaped pilot", async t => {
+test("explicit profile collection reuses existing Alpha snapshots and never runs from the cron", async t => {
   const { state } = database();
   const clock = Date.now();
   let providerCalls = 0;
@@ -291,7 +291,12 @@ test("one scheduled pass reuses existing Alpha snapshots and publishes a bounded
   const minute = Math.floor(clock / 60_000);
   const scheduledTime = (minute - (minute - 11 + 30) % 30) * 60_000;
   await worker.scheduled({ scheduledTime }, env);
-  await worker.scheduled({ scheduledTime }, env);
+  assert.equal(providerCalls, 0);
+  assert.equal(solanaCalls, 0);
+  assert.equal(anchors, 0);
+  const invoke = () => log.fetch(new Request("https://asset-profiles/collect", { method: "POST" }));
+  assert.equal((await invoke()).status, 204);
+  assert.equal((await invoke()).status, 204);
   assert.equal(providerCalls, 3);
   assert.equal(anchors, 1);
   assert.equal(solanaCalls, 4);
