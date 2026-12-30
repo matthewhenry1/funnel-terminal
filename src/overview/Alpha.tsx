@@ -1,16 +1,19 @@
 import type { listProfilesOutput } from "../research/profile-contract.js";
 import { QueryClient, QueryClientProvider, skipToken, useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
 import type { z } from "zod";
 import type { alphaCandidatesOutput, alphaPaperHistory, alphaTape, alphaToken, alphaWalletsOutput, curatedMarketDirectorySchema, launches } from "../mcp/contracts.js";
-import { AlphaResearchDetail, SwapReceipts, age, formatSwapCount, short, stamp } from "./AlphaActivity.js";
+import { AlphaResearchDetail, SwapReceipts, age, formatSwapCount, stamp } from "./AlphaActivity.js";
 import type { marketSentimentSchema } from "../market/sentiment-schema.js";
 import type { alphaDiscoveryOutput } from "../onchain/alpha-discovery.js";
 import { AlphaDiscovery, type DiscoveryLabel, type DiscoveryNetwork } from "./AlphaDiscovery.js";
 import { AlphaPaperHistory } from "./AlphaPaperHistory.js";
 import { AlphaSentiment } from "./AlphaSentiment.js";
+import type { walletLeadersOutput } from "../onchain/alpha-wallet-leaders.js";
+import { AlphaTopWallets, type WalletNetwork } from "./AlphaTopWallets.js";
 import { AlphaWallets } from "./AlphaWallets.js";
+import { DataTable, DataTablePanel } from "./DataTable.js";
 import { RowSkeleton } from "./Skeleton.js";
 import { CuratedMarketDetail, type CuratedMarket, type PoolTape, type UsdReference } from "./CuratedMarketDetail.js";
 import { usePanel } from "./PanelHandle.js";
@@ -89,32 +92,6 @@ function plainClick(event: MouseEvent<HTMLAnchorElement>) {
   return !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
 }
 
-function Criteria({ criteria, reason }: { criteria?: Board["criteria"]; reason?: string | null }) {
-  return <details className="alpha-criteria" onKeyDown={event => {
-    if (event.key === "Escape" && event.currentTarget.open) {
-      event.stopPropagation();
-      event.currentTarget.open = false;
-      event.currentTarget.querySelector("summary")?.focus();
-    }
-  }}>
-    <summary aria-label="Signal coverage and criteria" title="Signal coverage and criteria">ⓘ</summary>
-    <dl>
-    {reason === "rpc_rate_limited" && <div><dt>Scan delay</dt><dd>The Robinhood Chain provider is limiting requests. Ranking resumes after a verified scan.</dd></div>}
-    {reason === "receipt_verification_pending" && <div><dt>Partial scan</dt><dd>The collector is verifying receipts in batches. Signals use the complete window once verification finishes.</dd></div>}
-    {reason === "coverage_budget" && <div><dt>Partial scan</dt><dd>The 25-minute window exceeded the collector’s request budget. Ranking resumes when the collector verifies a complete window.</dd></div>}
-    {reason === "log_window_failed" && <div><dt>Scan delay</dt><dd>The collector could not verify a complete block of launch logs. Ranking resumes after a verified scan.</dd></div>}
-    <div><dt>Eligible pools</dt><dd>Named Pons v3 pools quoted in native ETH. The latest observed window must be complete, unambiguous and end
-      within the last hour. {criteria ? `The pilot requires ${criteria.minCountedBuys} counted buys and ${eth(criteria.minNetWei)} net inflow.` : "The pilot requires counted buys and material net inflow."}</dd></div>
-    <div><dt>Acceleration</dt><dd>Gross ETH flow rises versus a separate, verified earlier window for the same pool.
-      {criteria ? ` The pilot requires at least ${criteria.minGrossGrowthBps / 100}% growth across ${criteria.windowMs / 60_000}-minute windows up to ${criteria.maxComparisonGapMs / 60_000} minutes apart.` : ""}
-      {" A zero earlier window can establish new buying. Launch-window buying is marked separately."}</dd></div>
-    <div><dt>Exclusions</dt><dd>Complex swaps, launch transactions and launch-submitter swaps.</dd></div>
-    <div><dt>Order</dt><dd>Verified acceleration first, then new or launch-window buying, then other net buying. Within each group, signal time comes first.
-      Net ETH breaks ties within identical windows.</dd></div>
-    </dl>
-  </details>;
-}
-
 function SignalSummary({ candidate, current }: { candidate: Candidate; current: boolean }) {
   const end = candidate.window.throughAt;
   return <p className="alpha-signal-summary" aria-label="Qualifying signal">
@@ -153,15 +130,6 @@ function PoolWalletActivity({ id, poolId }: { id: string; poolId: string }) {
   </details>;
 }
 
-function tickerNames(rows: Array<{ identity: Candidate["identity"]; id: string }>) {
-  const names = rows.map(row => row.identity.symbol || row.identity.name || short(row.id.split(":")[1]));
-  return rows.map((row, index) => {
-    const name = names[index];
-    const shared = rows.some((other, otherIndex) => other.id !== row.id && names[otherIndex].toLowerCase() === name.toLowerCase());
-    return shared ? name + " · " + row.id.slice(-4) : name;
-  });
-}
-
 function EquityCoverage({ active, onProfile }: {
   active: boolean; onProfile: (id: string, trigger: HTMLButtonElement) => void;
 }) {
@@ -178,10 +146,10 @@ function EquityCoverage({ active, onProfile }: {
       }}>{name}</button>
     </th>;
   }
-  return <section className="panel" aria-label="Equity coverage">
+  return <DataTablePanel aria-label="Equity coverage">
     {profiles.error || !profiles.data ? <p className="empty" role="status">
       {profiles.error ? "Equity coverage could not be loaded." : "Loading equity coverage…"}
-    </p> : <div className="profile-table"><table>
+    </p> : <div className="profile-table"><DataTable>
       <thead><tr>{column("instrumentId", "Ticker")}{column("name", "Company")}{column("state", "Coverage")}</tr></thead>
       <tbody>{rows.map(row => <tr key={row.instrumentId}>
         <th scope="row">{row.instrumentId}</th>
@@ -190,8 +158,8 @@ function EquityCoverage({ active, onProfile }: {
         <td>{row.isStale ? "Review due" : row.state === "unavailable" ? "Awaiting publication" :
           row.state === "partial" ? "Partial" : "Available"}</td>
       </tr>)}</tbody>
-    </table></div>}
-  </section>;
+    </DataTable></div>}
+  </DataTablePanel>;
 }
 
 function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect, inspectToken, inspectPool, onProfile }: {
@@ -202,11 +170,12 @@ function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect,
   inspectToken: (event: MouseEvent<HTMLAnchorElement>, id: string) => void;
   inspectPool: (event: MouseEvent<HTMLAnchorElement>, market: CuratedMarket) => void;
 }) {
-  const now = Date.now();
-  const [view, setView] = useState<"discover" | "wallets" | "equities">("discover");
+  const [view, setView] = useState<"discover" | "wallets" | "paper" | "equities">("discover");
   const [network, setNetwork] = useState<DiscoveryNetwork>("");
   const [label, setLabel] = useState<DiscoveryLabel>("");
-  const [history, setHistory] = useState<{ cursor?: number } | null>(null);
+  const [walletNetwork, setWalletNetwork] = useState<WalletNetwork>("");
+  const [paperCursor, setPaperCursor] = useState<number>();
+  const sourcesId = useId();
   const inspecting = !!(tokenId || poolId);
   const discovering = active && view === "discover";
   const browseJupiter = discovering && (network === "" || network === "solana");
@@ -216,69 +185,45 @@ function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect,
   const launchDiscovery = useAlphaData<z.infer<typeof launches>>(discovering && (network === "" || network === "robinhood") ?
     "/api/alpha/launches?limit=25&includeMarketSnapshots=true" : null);
   const sentiment = useAlphaData<z.infer<typeof marketSentimentSchema>>(active && !inspecting ? "/api/alpha/sentiment" : null, 300_000);
-  const wallets = useAlphaData<z.infer<typeof alphaWalletsOutput>>(active && view === "wallets" && !inspecting ? "/api/alpha/wallets" : null);
+  const browsingWallets = active && view === "wallets" && !inspecting;
+  const wallets = useAlphaData<z.infer<typeof alphaWalletsOutput>>(browsingWallets && (walletNetwork === "" || walletNetwork === "robinhood") ? "/api/alpha/wallets" : null);
+  const leaders = useAlphaData<z.infer<typeof walletLeadersOutput>>(browsingWallets && (walletNetwork === "" || walletNetwork === "solana") ? "/api/alpha/wallet-leaders" : null, 300_000);
   useEffect(() => {
     if (inspecting) setView("discover");
   }, [inspecting]);
 
-  const rows = error || board?.status !== "observed" ? [] : board.candidates;
-  const publications = board?.recentPublications ?? [];
-  const currentTicker = rows.toSorted((left, right) => right.window.throughAt - left.window.throughAt).slice(0, 3);
-  const names = tickerNames(currentTicker.length ? currentTicker : publications);
   function openView(next: typeof view) {
     setView(next);
     focusAfterUpdate("alpha-view-" + next);
   }
 
   function openPaper(cursor?: number) {
-    setView("discover");
-    setHistory({ cursor });
-    focusAfterUpdate("alpha-paper-history-title", "alpha-board-title", true);
+    setPaperCursor(cursor);
+    setView("paper");
+    focusAfterUpdate(cursor === undefined ? "alpha-view-paper" : "alpha-paper-history-title", "alpha-view-paper", true);
   }
 
   const navigation = <nav className="alpha-views" aria-label="Alpha views">
     <button type="button" id="alpha-view-discover" aria-pressed={view === "discover"} onClick={() => openView("discover")}>Discover</button>
     {!inspecting && <button type="button" id="alpha-view-wallets" aria-pressed={view === "wallets"}
       onClick={() => openView("wallets")}>Wallets</button>}
+    {!inspecting && <button type="button" id="alpha-view-paper" aria-pressed={view === "paper"}
+      onClick={() => openPaper()}>Paper results</button>}
     {!inspecting && <button type="button" id="alpha-view-equities" aria-pressed={view === "equities"}
       onClick={() => openView("equities")}>Equities</button>}
   </nav>;
   const tools = <div className="alpha-discovery-tools">
     {navigation}
-    {!inspecting && (currentTicker.length > 0 || publications.length > 0) && <div className="alpha-signal-strip" role="region" aria-label="Robinhood Chain signal ticker">
-      <span>Robinhood</span>
-      {currentTicker.length > 0 ? <ul>{currentTicker.map((candidate, index) => <li key={candidate.id}>
-        <a href={`/alpha/${candidate.id}`} onClick={event => inspect(event, candidate)}>
-          <strong title={candidate.contract}>{names[index]}</strong>
-          <span>{signals[candidate.signal]}</span>
-          <span className="up">{eth(candidate.netWei, true)}</span>
-        </a>
-      </li>)}</ul> : <>
-        <span className="alpha-published-label">Earlier</span>
-        <ul aria-label="Earlier signal publications">{publications.map((publication, index) => <li key={publication.cursor}>
-          <button type="button" onClick={() => openPaper(publication.cursor)} title={signals[publication.signal]}>
-            <strong title={publication.id.split(":")[1]}>{names[index]}</strong>
-            <span>{eth(publication.netWei, true)}</span>
-            <time dateTime={new Date(publication.publishedAt).toISOString()} title={stamp.format(publication.publishedAt)}>
-              {age(publication.publishedAt, now)} ago
-            </time>
-          </button>
-        </li>)}</ul>
-      </>}
-    </div>}
-    {!inspecting && view === "discover" && <button type="button" id="alpha-history-toggle" className="glass-control"
-      aria-expanded={!!history} aria-controls={history ? "alpha-discovery-history" : undefined}
-      onClick={() => history ? setHistory(null) : openPaper()}>Paper history</button>}
-    {view === "discover" && <Criteria criteria={board?.criteria} reason={board?.reason}/>}
+    {!inspecting && view !== "equities" && <>
+      <button type="button" className="alpha-source-toggle"
+        aria-label={view === "discover" ? "Discovery sources" : view === "wallets" ? "Wallet sources" : "How paper results are measured"}
+        title="Sources" popoverTarget={sourcesId + "-" + view}>
+        <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.45" aria-hidden="true">
+          <circle cx="10" cy="10" r="7.5"/><path d="M10 9v4.5m0-7v.25" strokeLinecap="round"/>
+        </svg>
+      </button>
+    </>}
   </div>;
-  const paperHistory = history && !inspecting && <div className="alpha-discovery-history" id="alpha-discovery-history">
-    <button type="button" className="glass-control alpha-history-close" onClick={() => {
-      setHistory(null);
-      focusAfterUpdate("alpha-history-toggle", "alpha-board-title", true);
-    }}>Close history</button>
-    <PaperHistoryPanel key={history.cursor ?? "latest"} initialCursor={history.cursor}/>
-  </div>;
-
   return <div className="alpha-scan" id="alpha-scan">
     <h1 id="alpha-board-title" className="visually-hidden" tabIndex={-1}>Alpha</h1>
     {!inspecting && <AlphaSentiment data={sentiment.data} error={sentiment.error}/>}
@@ -287,25 +232,29 @@ function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect,
       <AlphaDiscovery robinhood={launchDiscovery} recent={recent} trending={trending} pools={pools}
         network={network} label={label} onNetwork={setNetwork} onLabel={setLabel} board={board} boardError={error}
         tokenId={tokenId} poolId={poolId} inspect={inspect} inspectToken={inspectToken} inspectPool={inspectPool}
-        inspectPublication={openPaper} discoverActive={discovering}
-        paperHistory={view === "discover" ? paperHistory : null}/>
+        inspectPublication={openPaper} discoverActive={discovering} sourcesId={sourcesId + "-discover"}/>
     </div>
+    {view === "wallets" && !inspecting && <AlphaTopWallets network={walletNetwork} onNetwork={setWalletNetwork}
+      robinhood={wallets} solana={leaders} sourcesId={sourcesId + "-wallets"}/>}
+    {view === "paper" && !inspecting && <PaperHistoryPanel key={paperCursor ?? "latest"} initialCursor={paperCursor}
+      sourcesId={sourcesId + "-paper"}/>}
     {view === "equities" && !inspecting && <EquityCoverage active={active} onProfile={onProfile}/>}
-    {view === "wallets" && !inspecting && <AlphaWallets data={wallets.data} error={wallets.error}/>}
   </div>;
 }
 
-function PaperHistoryPanel({ initialCursor }: { initialCursor?: number }) {
+function PaperHistoryPanel({ initialCursor, sourcesId }: { initialCursor?: number; sourcesId: string }) {
   const [pages, setPages] = useState<number[]>(initialCursor === undefined ? [] : [initialCursor + 1]);
   const before = pages.at(-1);
   const path = "/api/alpha/paper-history" + (before === undefined ? "" : "?before=" + before);
   const query = useAlphaData<z.infer<typeof alphaPaperHistory>>(path, false);
-  return <AlphaPaperHistory data={query.data} error={query.error} loading={query.isFetching}
-    refresh={() => { void query.refetch(); }} previous={pages.length ? () => setPages(pages.slice(0, -1)) : undefined}
-    next={query.data?.nextBefore ? () => {
-      const cursor = query.data?.nextBefore;
-      if (cursor) setPages([...pages, cursor]);
-    } : undefined}/>;
+  function changePage(nextPages: number[]) {
+    setPages(nextPages);
+    focusAfterUpdate("alpha-paper-history-title", "alpha-view-paper", true);
+  }
+  const nextBefore = query.data?.nextBefore;
+  return <AlphaPaperHistory data={query.data} error={query.error} loading={query.isFetching} sourcesId={sourcesId}
+    refresh={() => { void query.refetch(); }} previous={pages.length ? () => changePage(pages.slice(0, -1)) : undefined}
+    next={nextBefore ? () => changePage([...pages, nextBefore]) : undefined}/>;
 }
 
 type AlphaProps = { active: boolean; dark: boolean; tokenId?: string | null; onSelectToken?: (id: string | null) => void; references?: UsdReference[]; onProfile: (id: string, trigger: HTMLButtonElement) => void };

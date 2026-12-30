@@ -88,7 +88,7 @@ export function Wire({ official }: {
     </div>
     <div className="wire-research">
       <label className="visually-hidden" htmlFor={filterId + "-topic"}>Filter by topic</label>
-      <select id={filterId + "-topic"} value={topic} onChange={event => setTopic(event.target.value)}>
+      <select className="surface-picker" id={filterId + "-topic"} value={topic} onChange={event => setTopic(event.target.value)}>
         <option value="">All topics</option>
         <option value={channelTopic}>{wireTopics[channelTopic].name}</option>
       </select>

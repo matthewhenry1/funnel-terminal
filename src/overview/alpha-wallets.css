@@ -1,23 +1,28 @@
-.alpha-wallets { min-width: 0; border-radius: var(--surface-radius); background: var(--section); box-shadow: var(--surface-shadow); }
+.alpha-top-wallets-table thead th { vertical-align: middle; height: 39px; }
+.alpha-top-wallets-table :is(th, td):first-child { padding-inline-start: 14px; }
+.alpha-top-wallets-scroll { position: relative; min-width: 0; overflow-x: auto; }
+.alpha-top-wallets-table .alpha-wallet-mobile-detail { display: none; }
+.alpha-top-wallets-table :is(th, td).alpha-wallet-network { text-align: start; }
+.alpha-top-wallets-table td.alpha-wallet-net { white-space: nowrap; font-weight: 640; }
 .alpha-wallets-head {
   display: flex; align-items: start; justify-content: space-between; flex-wrap: wrap; gap: 5px 12px;
   padding: 11px var(--gutter) 7px;
 }
-.alpha-wallets-head h2 { margin: 0 0 3px; font-size: 15px; }
+.alpha-wallets-head :is(h2, h3) { margin: 0 0 3px; font-size: 15px; }
 .alpha-wallets-head p, .alpha-wallets-counts, .alpha-wallets-foot { margin: 0; color: var(--muted); font-size: 11px; }
 .alpha-wallets-through { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .alpha-wallets-counts { padding: 0 var(--gutter) 9px; line-height: 1.45; }
 .alpha-wallets-counts strong { color: var(--ink); font-weight: 620; }
 .alpha-wallets-empty { margin: 0; border-top: 1px solid var(--border); padding: 16px var(--gutter); color: var(--muted); font-size: 12px; }
 
-.alpha-wallet-table { width: 100%; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
-.alpha-wallet-table :is(th, td) { padding: 6px 9px; border-top: 1px solid var(--border); text-align: end; }
+.alpha-wallet-table { border-collapse: separate; border-spacing: 0; }
+.alpha-wallet-table :is(th, td) { padding: 5px 9px; text-align: end; }
 .alpha-wallet-table :is(th, td):first-child { padding-inline-start: var(--gutter); text-align: start; }
 .alpha-wallet-table :is(th, td):last-child { padding-inline-end: var(--gutter); }
 .alpha-wallet-table thead { color: var(--muted); font-size: 11px; }
 .alpha-wallet-table thead th { font-weight: 560; white-space: nowrap; }
 .alpha-wallet-table tbody { font-size: 12px; }
-.alpha-wallet-row:is(:hover, :focus-within, [data-expanded]) { background: var(--soft); }
+.alpha-wallet-row[data-expanded] { background: var(--soft); }
 .alpha-wallet-row th { font-weight: 600; }
 .alpha-wallet-row small { display: block; color: var(--muted); font-size: 10px; font-weight: 470; }
 .alpha-wallet-address { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; text-decoration: none; white-space: nowrap; }
@@ -26,7 +31,7 @@
 .alpha-wallet-address span { font-family: system-ui, sans-serif; font-size: 10px; }
 .alpha-wallet-counts { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 1px 8px; }
 .alpha-wallet-counts span { white-space: nowrap; }
-.alpha-wallet-row > td:nth-last-child(2) { font-weight: 640; }
+.alpha-wallet-table:not(.alpha-top-wallets-table) .alpha-wallet-row > td:nth-last-child(2) { font-weight: 640; }
 .alpha-wallet-toggle {
   display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 36px; min-height: 36px;
   padding: 4px 7px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--muted);
@@ -58,6 +63,11 @@
 .alpha-wallets-foot details p { margin: 5px 0 0; line-height: 1.45; }
 
 @media (max-width: 620px) {
+  .alpha-top-wallets-table .terminal-column-picker { min-height: 44px; padding-inline: 3px; }
+  .alpha-top-wallets-table .alpha-wallet-mobile-detail { display: block; white-space: normal; }
+  .alpha-top-wallets-table .alpha-wallet-desktop-metric { display: none; }
+  .alpha-top-wallets-table .alpha-wallet-network, .alpha-top-wallets-table th { white-space: normal; }
+  .alpha-top-wallets-table .alpha-wallet-network { font-size: 11px; }
   .alpha-wallet-table :is(th, td) { padding-inline: 5px; }
   .alpha-wallet-table .alpha-wallet-gross, .alpha-wallet-toggle > span { display: none; }
   .alpha-wallet-counts { flex-direction: column; }

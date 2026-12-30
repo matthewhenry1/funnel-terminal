@@ -1,15 +1,4 @@
 .alpha-sentiment { margin-bottom: var(--surface-gap); }
-.alpha-sentiment time { font-size: 10px; white-space: nowrap; }
-.alpha-sentiment .macro-meta > span:empty { display: none; }
-@media (min-width: 1100px) {
-  .alpha-sentiment time { grid-area: date; justify-self: end; }
-}
-@media (max-width: 1099px) {
-  .alpha-sentiment .macro-meta { min-height: 16px; }
-  .alpha-sentiment .sentiment-status { font-size: 10px; }
-}
-.alpha-sentiment button[aria-expanded="true"] { background: var(--selected); box-shadow: var(--lens); }
-.alpha-sentiment button:hover { background: var(--soft); }
 .sentiment-placeholder { display: inline-block; width: 56px; height: 12px; border-radius: 4px; background: var(--border); }
 .alpha-sentiment-method {
   display: grid;
@@ -21,9 +10,6 @@
   color: var(--muted);
   font-size: 12px;
 }
+.alpha-sentiment-method[hidden] { display: none; }
 .alpha-sentiment-method a { color: var(--accent); }
 .alpha-sentiment-references { display: flex; flex-wrap: wrap; gap: 4px 12px; }
-@media (max-width: 680px) {
-  .alpha-sentiment .macro { grid-auto-columns: minmax(124px, 1fr); }
-  .alpha-sentiment .macro button { padding-inline: 8px; }
-}

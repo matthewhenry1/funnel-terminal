@@ -11,7 +11,7 @@ Markets sets the standard. Aim for Bloomberg density with the restraint of Apple
 
 ## Shared components
 
-Build each interaction once. The same chart, list divider, picker or activity panel should behave the same wherever it appears. Share the implementation and CSS. Each view supplies its data, supported actions and layout. Keep selection and panel preferences independent across tabs.
+Build each interaction once. The same chart, list divider, picker or activity panel should behave the same wherever it appears. Share the implementation and CSS. Each view supplies its data, supported actions and layout. Use the shared panel and data table for Watchlist, Discover, and Wallets. Fit column labels, sort, and filters on one header line. Open a compact filter panel from that line when the table is narrow. Keep selection and panel preferences independent across tabs.
 
 Selecting a row in a wide discovery table brings the list to the left and opens detail beside it. Use the Markets watchlist behavior as space shrinks. Drop secondary columns first, then show names, then a narrow rail of marks. Keep the selected item visible and every mark accessible by name. Let the reader resize, hide and restore the list. On phones use list → detail → Back.
 

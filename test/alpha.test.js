@@ -1576,3 +1576,65 @@ test("a deployment inherits the previous Pons throttling window before probing D
     state: "unavailable", retrievedAt: null, reason: "rate_limited", retryAt: checkedAt + 60 * 60_000,
   });
 });
+
+test("wallet leaders refresh on a bounded schedule and preserve one snapshot across browser and MCP", async t => {
+  const sqlite = new DatabaseSync(":memory:");
+  t.after(() => sqlite.close());
+  const state = durableState(sqlite);
+  const collector = new AlphaCollector(state);
+  const address = "EqEdxrpkb2X85xzhMgbMSQeomzTo4La9N1KvJfvCRafk";
+  let now = Date.UTC(2026, 11, 30, 0, 35);
+  t.mock.method(Date, "now", () => now);
+  let polls = 0;
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(String(url), "https://pumpdata.fun/wallets/top?followable=1&limit=12");
+    assert.equal(init.redirect, "error");
+    polls++;
+    if (polls === 2) return new Response(null, { status: 429, headers: { "Retry-After": "10800" } });
+    return Response.json({ sort: "own", followable_only: true, total: 380, wallets: [
+      { rank: 1, address, pnl_sol: 123.25, coins: 18, recent: { median_hold_s: 895 }, follower: { arbitrary: 1 } },
+    ] });
+  });
+  const env = { ALPHA_COLLECTOR: { getByName: () => ({
+    fetch: (url, init) => collector.fetch(new Request(url, init)),
+  }) } };
+  const origin = "https://terminal.example";
+  const read = (path = "/api/alpha/wallet-leaders") => worker.fetch(new Request(origin + path), env);
+  assert.equal((await (await read()).json()).state, "unavailable");
+  assert.equal((await read("/api/alpha/wallet-leaders?window=30d")).status, 400);
+  assert.equal(polls, 0);
+  const collect = () => collector.fetch(new Request("https://alpha/collect-wallet-leaders", { method: "POST" }));
+  await Promise.all([collect(), collect()]);
+  assert.equal(polls, 1);
+  const observed = await (await read()).json();
+  assert.equal(observed.state, "observed");
+  assert.equal(observed.window, "lifetime");
+  assert.equal(observed.retrievedAt, now);
+  assert.deepEqual(observed.rows, [{ rank: 1, address, netFlowSol: 123.25, coins: 18, recentMedianHoldSeconds: 895,
+    sourceUrl: "https://pumpdata.fun/wallet/" + address }]);
+  const lookup = sqlite.prepare("EXPLAIN QUERY PLAN SELECT payload FROM alpha_status WHERE key = 'wallet-leaders'").all();
+  assert.match(lookup[0].detail, /SEARCH .* USING INDEX/);
+  const client = new Client({ name: "wallet-leaderboard-fixture", version: "1.0.0" });
+  await client.connect(new StreamableHTTPClientTransport(new URL("/mcp", origin), {
+    fetch: (input, init) => worker.fetch(new Request(input, init), env),
+  }));
+  t.after(() => client.close());
+  const result = await client.callTool({ name: "get_alpha_wallet_leaders", arguments: {} });
+  assert.equal(result.isError, undefined);
+  assert.deepEqual(result.structuredContent, observed);
+  assert.equal(polls, 1);
+  now += 30 * 60_000;
+  await collect();
+  const stale = await (await read()).json();
+  assert.equal(stale.state, "stale");
+  assert.equal(stale.reason, "rate_limited");
+  assert.equal(stale.retrievedAt, observed.retrievedAt);
+  assert.deepEqual(stale.rows, observed.rows);
+  now += 2 * 60 * 60_000 + 30 * 60_000;
+  const restarted = new AlphaCollector(state);
+  await restarted.refreshWalletLeaders();
+  assert.equal(polls, 2);
+  now += 30 * 60_000;
+  await restarted.refreshWalletLeaders();
+  assert.equal(polls, 3);
+});
