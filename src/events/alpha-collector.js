@@ -12,6 +12,7 @@ import { alphaCandidateHistoryMs, alphaCandidateLookbackMs, alphaCandidates, def
 import { advancePoolTape, emptyPoolTape, poolTapeDisplayLimit } from "../onchain/alpha-pool-tape.js";
 import { confirmPonsPaperQuote, observePonsPaperQuote, paperQuoteDelayMs, paperQuoteGraceMs, paperQuoteHorizons,
   paperExitResults, paperQuoteInputWei, ponsNativePoolKey, ponsQuoter } from "../onchain/alpha-paper-quotes.js";
+import { pollWalletLeaders, walletLeadersReading } from "../onchain/alpha-wallet-leaders.js";
 import { emptyAlphaWallets, summarizeWalletActivity } from "../onchain/robinhood-wallet-activity.js";
 import { emptyAlphaTape, RobinhoodTape } from "../onchain/robinhood-tape.js";
 
@@ -692,6 +693,19 @@ export class AlphaCollector {
       rows: rows.map(item => ({ ...item, rank: null, unrankedReason: "stale_window" })) };
   }
 
+  walletLeadersRecord() {
+    const row = this.rows("SELECT payload FROM alpha_status WHERE key = 'wallet-leaders'")[0];
+    return row ? JSON.parse(row.payload) : null;
+  }
+
+  async refreshWalletLeaders() {
+    const previous = this.walletLeadersRecord();
+    const now = Date.now();
+    if (previous?.retryAt > now) return;
+    const next = await pollWalletLeaders(previous, now);
+    this.sql.exec("INSERT OR REPLACE INTO alpha_status VALUES ('wallet-leaders', ?)", JSON.stringify(next));
+  }
+
   wallets({ id, poolId } = {}) {
     const current = this.activity();
     const row = this.rows(`SELECT windows.payload FROM alpha_activity_windows windows
@@ -1189,6 +1203,12 @@ export class AlphaCollector {
     if (pathname === "/paper-history") return Response.json(this.paperHistory(await request.json()));
     if (pathname === "/activity") return Response.json(this.activity());
     if (pathname === "/candidates") return Response.json(this.candidates(await request.json()));
+    if (pathname === "/collect-wallet-leaders" && request.method === "POST") {
+      this.pendingWalletLeaders ??= this.refreshWalletLeaders().finally(() => { this.pendingWalletLeaders = null; });
+      await this.pendingWalletLeaders;
+      return Response.json({ ok: true });
+    }
+    if (pathname === "/wallet-leaders") return Response.json(walletLeadersReading(this.walletLeadersRecord()));
     if (pathname === "/wallets") return Response.json(this.wallets(await request.json()));
     if (pathname === "/token") return Response.json(this.token(await request.json()));
     if (pathname === "/tape") return Response.json(await this.tape(await request.json()));

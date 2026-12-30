@@ -23,6 +23,7 @@ import { emptyAlphaCandidates } from "./onchain/alpha-candidates.js";
 import { handleTokenLookup } from "./onchain/token-lookup.js";
 import { handlePortfolio } from "./onchain/portfolio.js";
 import { emptyPoolActivity } from "./onchain/robinhood-activity.js";
+import { walletLeadersReading } from "./onchain/alpha-wallet-leaders.js";
 import { emptyAlphaWallets } from "./onchain/robinhood-wallet-activity.js";
 import { emptyAlphaToken } from "./onchain/robinhood-research.js";
 import { emptyPoolTape } from "./onchain/alpha-pool-tape.js";
@@ -60,6 +61,7 @@ async function alphaRead(env, path, args = {}) {
   if (path === "candidates") return emptyAlphaCandidates("chain_activity_feed_not_connected", args.limit);
   if (path === "paper-history") return { state: "unavailable", quoteUnit: "ETH",
     basis: "same_pool_quote_before_transaction_costs", nextBefore: null, rows: [] };
+  if (path === "wallet-leaders") return walletLeadersReading({ reason: "chain_activity_feed_not_connected" });
   if (path === "wallets") return emptyAlphaWallets(args, "chain_activity_feed_not_connected");
   if (path === "token") return emptyAlphaToken(args.id, "chain_activity_feed_not_connected");
   if (path === "tape" || path === "tape-cache") return emptyAlphaTape(args.id, "chain_activity_feed_not_connected");
@@ -466,12 +468,15 @@ async function companyValuations(request, context, companyId, env, readOnly = fa
 export default {
   async scheduled(controller, env) {
     // Stagger the two discovery reads to stay well below Jupiter's shared keyless limit.
-    const discoveryMode = Math.floor((controller?.scheduledTime ?? Date.now()) / 60_000) % 2 ? "recent" : "trending";
+    const scheduledMinute = Math.floor((controller?.scheduledTime ?? Date.now()) / 60_000);
+    const discoveryMode = scheduledMinute % 2 ? "recent" : "trending";
     const tasks = {
       filings: env.FILING_LOG ? filingLog(env, "collect") : null,
       discovery: env.NEWS_DISCOVERY ? articleDiscovery(env, true, true) : null,
       alpha: env.ALPHA_COLLECTOR ? env.ALPHA_COLLECTOR.getByName("robinhood:launches:v1")
         .fetch("https://alpha/collect", { method: "POST" }) : null,
+      alphaWalletLeaders: env.ALPHA_COLLECTOR && scheduledMinute % 30 === 5 ? env.ALPHA_COLLECTOR.getByName("robinhood:launches:v1")
+        .fetch("https://alpha/collect-wallet-leaders", { method: "POST" }) : null,
       alphaPoolSnapshots: env.ALPHA_COLLECTOR ? env.ALPHA_COLLECTOR.getByName("robinhood:launches:v1")
         .fetch("https://alpha/collect-pool-snapshots", { method: "POST" }) : null,
       alphaMarkets: env.ALPHA_COLLECTOR ? env.ALPHA_COLLECTOR.getByName("robinhood:launches:v1")
@@ -538,6 +543,7 @@ function serve(request, env = {}, context) {
       alphaCandidates: args => alphaRead(env, "candidates", args),
       alphaPaperHistory: args => alphaRead(env, "paper-history", args),
       alphaWallets: args => alphaRead(env, "wallets", args),
+      alphaWalletLeaders: () => alphaRead(env, "wallet-leaders"),
       alphaEvents: env.ALPHA_COLLECTOR ? args => alphaRead(env, "events", args) : undefined,
       alphaToken: env.ALPHA_COLLECTOR ? args => alphaRead(env, "token", args) : undefined,
       alphaTape: env.ALPHA_COLLECTOR ? args => alphaRead(env, "tape-cache", args) : undefined,
@@ -629,6 +635,11 @@ function serve(request, env = {}, context) {
       return Response.json({ error: "Invalid Alpha query" }, { status: 400 });
     }
     return alphaRead(env, "paper-history", parsed.data).then(data => Response.json(data, { headers: { "Cache-Control": "no-store" } }));
+  }
+  if (pathname === "/api/alpha/wallet-leaders") {
+    if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
+    if (searchParams.size) return Response.json({ error: "Invalid Alpha query" }, { status: 400 });
+    return alphaRead(env, "wallet-leaders").then(data => Response.json(data, { headers: { "Cache-Control": "no-store" } }));
   }
   if (pathname === "/api/alpha/wallets") {
     if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });

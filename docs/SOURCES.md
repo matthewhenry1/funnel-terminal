@@ -146,6 +146,9 @@ Before adding any high-cardinality CMC feed, use the endpoint's documented credi
 
 ## Alpha discovery and wallet sources
 
+[PumpData’s wallet leaderboard](https://pumpdata.fun/pump-fun-api) exposes bounded keyless lifetime net SOL flow over Pump and PumpSwap. Terminal reads a fixed page of 12 rows every 30 minutes, keeps the provider name next to the ranking and shares a compact retained observation with the browser and MCP. The API terms permit use of answers inside products with attribution. Longer ranked windows, verified realized basis and Terminal’s own delayed follower results need separate evidence. [PumpData API terms](https://pumpdata.fun/terms)
+
+
 | Provider | Verified use | Availability and decision |
 | --- | --- | --- |
 | [Jupiter Tokens](https://developers.jup.ag/docs/tokens) | Solana token rank from `toptrending/1h`, first-pool discovery from `recent`, identity by mint, token metadata, liquidity and trade stats. Keyless calls returned 50 trending and 30 recent tokens in live checks. The optional Memes only filter uses Jupiter's upstream tag. | Connected in Alpha Discover with one shared scheduled refresh per list. Cloudflare’s keyless requests returned HTTP 429. The app shows the provider status until a refresh succeeds. Jupiter documents 0.5 requests/second per IP keyless, and recommends a [free key](https://developers.jup.ag/docs/portal/setup) for production. The [Top Traders page](https://jup.ag/spot/top-traders) shows Solana 24h PnL, win rate, volume and hold time. [Market Pulse](https://docs.jup.ag/user-docs/trade/spot/pulse) shows a Fear & Greed reading. The documented developer catalog exposes neither of those two feeds. The [Portfolio API was retired](https://developers.jup.ag/changelog/2026-10). |

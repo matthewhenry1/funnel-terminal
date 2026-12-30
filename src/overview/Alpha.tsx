@@ -9,6 +9,8 @@ import type { alphaDiscoveryOutput } from "../onchain/alpha-discovery.js";
 import { AlphaDiscovery, type DiscoveryLabel, type DiscoveryNetwork } from "./AlphaDiscovery.js";
 import { AlphaPaperHistory } from "./AlphaPaperHistory.js";
 import { AlphaSentiment } from "./AlphaSentiment.js";
+import type { walletLeadersOutput } from "../onchain/alpha-wallet-leaders.js";
+import { AlphaWalletLeaders } from "./AlphaWalletLeaders.js";
 import { AlphaWallets } from "./AlphaWallets.js";
 import { RowSkeleton } from "./Skeleton.js";
 import { CuratedMarketDetail, type CuratedMarket, type PoolTape, type UsdReference } from "./CuratedMarketDetail.js";
@@ -172,6 +174,7 @@ function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect,
   const [view, setView] = useState<"discover" | "wallets">("discover");
   const [network, setNetwork] = useState<DiscoveryNetwork>("");
   const [label, setLabel] = useState<DiscoveryLabel>("");
+  const [walletNetwork, setWalletNetwork] = useState<"solana" | "robinhood">("solana");
   const [history, setHistory] = useState<{ cursor?: number } | null>(null);
   const inspecting = !!(tokenId || poolId);
   const discovering = active && view === "discover";
@@ -182,7 +185,9 @@ function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect,
   const launchDiscovery = useAlphaData<z.infer<typeof launches>>(discovering && (network === "" || network === "robinhood") ?
     "/api/alpha/launches?limit=25&includeMarketSnapshots=true" : null);
   const sentiment = useAlphaData<z.infer<typeof marketSentimentSchema>>(active && !inspecting ? "/api/alpha/sentiment" : null, 300_000);
-  const wallets = useAlphaData<z.infer<typeof alphaWalletsOutput>>(active && view === "wallets" && !inspecting ? "/api/alpha/wallets" : null);
+  const browsingWallets = active && view === "wallets" && !inspecting;
+  const wallets = useAlphaData<z.infer<typeof alphaWalletsOutput>>(browsingWallets && walletNetwork === "robinhood" ? "/api/alpha/wallets" : null);
+  const leaders = useAlphaData<z.infer<typeof walletLeadersOutput>>(browsingWallets && walletNetwork === "solana" ? "/api/alpha/wallet-leaders" : null, 300_000);
   useEffect(() => {
     if (inspecting) setView("discover");
   }, [inspecting]);
@@ -254,7 +259,21 @@ function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect,
         inspectPublication={openPaper} discoverActive={discovering}
         paperHistory={view === "discover" ? paperHistory : null}/>
     </div>
-    {view === "wallets" && !inspecting && <AlphaWallets data={wallets.data} error={wallets.error}/>}
+    {view === "wallets" && !inspecting && <section aria-labelledby="alpha-top-wallets-title">
+      <header className="alpha-top-wallets-head">
+        <h2 id="alpha-top-wallets-title">Top Wallets</h2>
+        <label>
+          <span className="visually-hidden">Wallet network</span>
+          <select className="glass-control" value={walletNetwork}
+            onChange={event => setWalletNetwork(event.currentTarget.value === "robinhood" ? "robinhood" : "solana")}>
+            <option value="solana">Solana</option>
+            <option value="robinhood">Robinhood Chain</option>
+          </select>
+        </label>
+      </header>
+      {walletNetwork === "solana" ? <AlphaWalletLeaders data={leaders.data} error={leaders.error}/> :
+        <AlphaWallets data={wallets.data} error={wallets.error}/>}
+    </section>}
   </div>;
 }
 

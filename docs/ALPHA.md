@@ -108,6 +108,9 @@ Use the incremental Tendies candle collector as a reference for coverage and reu
 
 ## Wallet attribution and evaluation
 
+Top Wallets shows provider-ranked Solana wallet nominations in the Wallets tab. The first feed is PumpData’s lifetime covered-trade net SOL flow for its screened Pump and PumpSwap cohort. Display source rank, token count, recent median hold where supplied and Terminal retrieval time. Robinhood Chain keeps its separate finalized ETH activity view. Rankings and copy eligibility use distinct evidence. See the [nomination and eligibility rules](ALPHA-STRATEGIES.md#wallet-watch-set).
+
+
 The Wallets view ranks addresses by attributed gross pool ETH in the latest complete 25-minute Robinhood window. The board uses the verified Pons pools in that window. The token detail can restrict the same evidence to its exact pool. A buy counts for the exact traded-token receiving address and a sell for the outgoing address when the receipt reconciles the full token delta against the pool manager. The outer transaction sender, call target and pool caller are separate observations. The ETH figures are signed pool-side deltas. Legacy receipts without a call target and unresolved token movements count as unattributed. Launches, submitter trades and complex routes stay excluded. The table shows total coverage and links the receipts. [Ethereum transaction receipts](https://ethereum.org/developers/docs/apis/json-rpc/#eth_gettransactionreceipt) · [Uniswap v4 caller semantics](https://developers.uniswap.org/docs/protocols/v4/guides/hooks/accessing-msg.sender)
 
 The browser and MCP read the same retained activity through `GET /api/alpha/wallets` and `get_alpha_wallets`. Omit parameters to rank across the pools in one complete scan. Use `id` and optional `poolId` to select a token and pool. The read returns the latest verified window and marks it stale when newer coverage is incomplete. It does not query a provider.

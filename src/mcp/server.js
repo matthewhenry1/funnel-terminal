@@ -4,6 +4,7 @@ import { McpServer, ResourceNotFoundError, ResourceTemplate, createMcpHandler } 
 import { z } from "zod";
 import * as schemas from "./contracts.js";
 import { snapshotEventBus } from "./events.js";
+import { walletLeadersOutput } from "../onchain/alpha-wallet-leaders.js";
 import { createQueries, findInstrument, resourceUris } from "./queries.js";
 import { queryCompanyValuations } from "../market/company-valuations.js";
 import { filingPage, filingReplayInput, filingSnapshotInput, filingsUri } from "../events/filing-contract.js";
@@ -116,6 +117,10 @@ function buildServer(services, era) {
   if (services.alphaPaperHistory) {
     register("get_alpha_paper_history", "Read a bounded page of retained signal publications and same-pool paper quote outcomes. Use nextBefore for older publications. Returns sampling gaps, corrections, and finalized profit flags before transaction costs.",
       schemas.alphaPaperHistoryInput, schemas.alphaPaperHistory, services.alphaPaperHistory);
+  }
+  if (services.alphaWalletLeaders) {
+    register("get_alpha_wallet_leaders", "Read the bounded PumpData Solana watchlist nominations ranked by lifetime covered net SOL flow. Returns scope and retrieval time. Wallet qualification and follower returns are separate.",
+      z.strictObject({}), walletLeadersOutput, services.alphaWalletLeaders);
   }
   if (services.alphaWallets) {
     register("get_alpha_wallets", "Read addresses ranked by attributed gross ETH pool flow in a complete Robinhood Chain window. Shows exact-token transfer evidence and counts for unattributed and excluded swaps. Optionally scope to an exact token and pool.",

@@ -117,6 +117,10 @@ The candidate board is the first cut. The collector already derives it while rec
 
 Local D1 verification reported one row read, one row written for a changed board, and zero rows written for unchanged or older publications. The integration test verifies the same response in the browser and MCP and no collector calls during reads. Revision `53b9746` went live at 18:14 UTC on December 29 as Worker version `18009230-d812-40cb-9bd4-4c97ad7e9e73`. The first verified scheduled publication was observed through Robinhood Chain block `149236839`. The browser and MCP returned the same board, and the production D1 lookup reported one row read. The same check returned 28 market quotes and 52 NVDA candles.
 
+### Top Wallets snapshot
+
+The existing minute cron dispatches a wallet leaderboard refresh at :05 and :35. This is one fixed PumpData page, at most 48 upstream requests per UTC day, and one existing Alpha status record per successful or failed poll. A throttle holds the provider for two hours or the longer Retry-After interval. Browser and MCP read the same snapshot with a primary-key lookup and make no provider calls. The collector coalesces concurrent refreshes. The local SQLite check uses the primary-key index on the Alpha schema. This slice uses the existing retention and D1 schema.
+
 ## 5. Build for a quota interruption
 
 Cache compact derived state in memory, such as the current pool tape, its retained count and its latest committed timestamp. Invalidate the cache when collection commits changes and recompute staleness at read time. The Alpha pool-tape prototype reuses a 50-swap response in a warm object and reloads it after collection or restart. Cloudflare can hibernate or evict the object, so cold queries must remain bounded. A memory read still requires a request to the object, so a separate last-known snapshot serves a different purpose. Let idle objects hibernate. [Durable Object lifecycle](https://developers.cloudflare.com/durable-objects/concepts/durable-object-lifecycle/)
