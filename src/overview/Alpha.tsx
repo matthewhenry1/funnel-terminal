@@ -25,6 +25,7 @@ type Board = z.infer<typeof alphaCandidatesOutput>;
 type Candidate = Board["candidates"][number];
 type Token = z.infer<typeof alphaToken>;
 type Tape = z.infer<typeof alphaTape>;
+export type AlphaTab = "assets" | "wallets" | "activity" | "pool-flow" | "paper-results";
 const counts = new Intl.NumberFormat();
 const precision = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 4 });
 const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", timeZone: "UTC", timeZoneName: "short" });
@@ -132,7 +133,7 @@ function PoolWalletActivity({ id, poolId }: { id: string; poolId: string }) {
   </details>;
 }
 
-function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect, inspectToken, inspectPool, onProfile, onAssetProfile }: {
+function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect, inspectToken, inspectPool, onProfile, onAssetProfile, tab, onSelectTab }: {
   onProfile: (id: string, trigger: HTMLElement) => void;
   active: boolean; board: Board | null; error: boolean; tokenId?: string | null; poolId?: string | null;
   pools: ReturnType<typeof useAlphaData<z.infer<typeof curatedMarketDirectorySchema>>>;
@@ -140,21 +141,23 @@ function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect,
   inspectToken: (event: MouseEvent<HTMLAnchorElement>, id: string) => void;
   inspectPool: (event: MouseEvent<HTMLAnchorElement>, market: CuratedMarket) => void;
   onAssetProfile: (id: string, trigger: HTMLElement) => void;
+  tab: AlphaTab; onSelectTab: (tab: AlphaTab) => void;
 }) {
-  const [view, setView] = useState<"assets" | "wallets" | "paper">("assets");
-  const [walletView, setWalletView] = useState<"rankings" | "activity" | "flow">("rankings");
+  const walletTab = useRef<"wallets" | "activity" | "pool-flow">("wallets");
   const [assetType, setAssetType] = useState<DiscoveryType>("");
   const [label, setLabel] = useState<DiscoveryLabel>("");
   const [walletNetwork, setWalletNetwork] = useState<WalletNetwork>("");
   const [paperCursor, setPaperCursor] = useState<number>();
   const sourcesId = useId();
   const inspecting = Boolean(tokenId || poolId);
-  const currentView = inspecting ? "assets" : view;
-  const showingAssets = currentView === "assets";
+  const currentTab = inspecting ? "assets" : tab;
+  const showingAssets = currentTab === "assets";
+  const showingPaper = currentTab === "paper-results";
+  const showingWallets = !showingAssets && !showingPaper;
   const type = inspecting && assetType === "equity" ? "" : assetType;
-  const showingRankings = currentView === "wallets" && walletView === "rankings";
-  const showingActivity = currentView === "wallets" && walletView === "activity";
-  const showingPoolFlow = currentView === "wallets" && walletView === "flow";
+  const showingRankings = currentTab === "wallets";
+  const showingActivity = currentTab === "activity";
+  const showingPoolFlow = currentTab === "pool-flow";
   const discovering = active && showingAssets;
   const browseJupiter = discovering && (type === "" || type === "token" || type === "solana");
   const browseEquities = discovering && !inspecting && (type === "" || type === "equity");
@@ -170,40 +173,38 @@ function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect,
   const leaders = useAlphaData<z.infer<typeof walletLeadersOutput>>(browsingWallets && (walletNetwork === "" || walletNetwork === "solana") ? "/api/alpha/wallet-leaders" : null, 300_000);
   useEffect(() => {
     if (inspecting) {
-      setView("assets");
       setAssetType(current => current === "equity" ? "" : current);
     }
   }, [inspecting]);
 
-  function openView(next: typeof view) {
-    if (next === "paper") setPaperCursor(undefined);
-    setView(next);
-  }
+  useEffect(() => {
+    if (currentTab === "wallets" || currentTab === "activity" || currentTab === "pool-flow") walletTab.current = currentTab;
+  }, [currentTab]);
 
   function openPaper(cursor?: number) {
     setPaperCursor(cursor);
-    setView("paper");
+    onSelectTab("paper-results");
     focusAfterUpdate(cursor === undefined ? "alpha-view-paper" : "alpha-paper-history-title", "alpha-view-paper", true);
   }
 
   const source = showingAssets ? { key: "discover", label: "Asset sources" } :
     showingPoolFlow ? { key: "wallets", label: "Pool flow sources" } :
-    currentView === "paper" ? { key: "paper", label: "How paper results are measured" } : null;
+    showingPaper ? { key: "paper", label: "How paper results are measured" } : null;
   const tools = <div className="alpha-discovery-tools">
     <nav className="alpha-views" aria-label="Alpha views">
-      <button type="button" id="alpha-view-assets" aria-pressed={currentView === "assets"}
-        onClick={() => openView("assets")}>Assets</button>
+      <button type="button" id="alpha-view-assets" aria-pressed={showingAssets}
+        onClick={() => { if (!showingAssets) onSelectTab("assets"); }}>Assets</button>
       {!inspecting && <>
-        <button type="button" id="alpha-view-wallets" aria-pressed={currentView === "wallets"}
-          onClick={() => openView("wallets")}>Wallets</button>
-        <button type="button" id="alpha-view-paper" aria-pressed={currentView === "paper"}
-          onClick={() => openView("paper")}>Paper results</button>
+        <button type="button" id="alpha-view-wallets" aria-pressed={showingWallets}
+          onClick={() => onSelectTab(walletTab.current)}>Wallets</button>
+        <button type="button" id="alpha-view-paper" aria-pressed={showingPaper}
+          onClick={() => openPaper()}>Paper results</button>
       </>}
     </nav>
-    {!inspecting && currentView === "wallets" && <nav className="alpha-views alpha-subviews" aria-label="Wallet views">
-      <button type="button" aria-pressed={showingRankings} onClick={() => setWalletView("rankings")}>Rankings</button>
-      <button type="button" aria-pressed={showingActivity} onClick={() => setWalletView("activity")}>Activity</button>
-      <button type="button" aria-pressed={showingPoolFlow} onClick={() => setWalletView("flow")}>Pool flow</button>
+    {showingWallets && <nav className="alpha-views alpha-subviews" aria-label="Wallet views">
+      <button type="button" aria-pressed={showingRankings} onClick={() => onSelectTab("wallets")}>Rankings</button>
+      <button type="button" aria-pressed={showingActivity} onClick={() => onSelectTab("activity")}>Activity</button>
+      <button type="button" aria-pressed={showingPoolFlow} onClick={() => onSelectTab("pool-flow")}>Pool flow</button>
     </nav>}
     {!inspecting && source && <button type="button" className="alpha-source-toggle"
       aria-label={source.label} title="Sources" popoverTarget={sourcesId + "-" + source.key}>
@@ -228,7 +229,7 @@ function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect,
     <div hidden={!showingRankings}>
       <AlphaTraders active={active && showingRankings}/>
     </div>
-    {currentView === "paper" && <PaperHistoryPanel key={paperCursor ?? "latest"} initialCursor={paperCursor}
+    {showingPaper && <PaperHistoryPanel key={paperCursor ?? "latest"} initialCursor={paperCursor}
       sourcesId={sourcesId + "-paper"}/>}
   </div>;
 }
@@ -248,7 +249,7 @@ function PaperHistoryPanel({ initialCursor, sourcesId }: { initialCursor?: numbe
     next={nextBefore ? () => changePage([...pages, nextBefore]) : undefined}/>;
 }
 
-type AlphaProps = { active: boolean; dark: boolean; tokenId?: string | null; onSelectToken?: (id: string | null) => void; references?: UsdReference[]; onProfile: (id: string, trigger: HTMLElement) => void; onAssetProfile: (id: string, trigger: HTMLElement) => void };
+type AlphaProps = { active: boolean; dark: boolean; tab: AlphaTab; onSelectTab: (tab: AlphaTab) => void; tokenId?: string | null; onSelectToken?: (id: string | null) => void; references?: UsdReference[]; onProfile: (id: string, trigger: HTMLElement) => void; onAssetProfile: (id: string, trigger: HTMLElement) => void };
 
 export function Alpha(props: AlphaProps) {
   const [client] = useState(() => new QueryClient({
@@ -258,7 +259,7 @@ export function Alpha(props: AlphaProps) {
   return <QueryClientProvider client={client}><AlphaWorkspace {...props}/></QueryClientProvider>;
 }
 
-function AlphaWorkspace({ active, dark, tokenId, onSelectToken, onProfile, onAssetProfile, references }: AlphaProps) {
+function AlphaWorkspace({ active, dark, tab, onSelectTab, tokenId, onSelectToken, onProfile, onAssetProfile, references }: AlphaProps) {
   const workspaceRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -354,7 +355,7 @@ function AlphaWorkspace({ active, dark, tokenId, onSelectToken, onProfile, onAss
       data-list-closed={list.closed} data-list-compact={list.compact} style={list.style}>
       {(tokenId || poolId) && list.handle}
       <DiscoveryBoard active={active} board={board.data} error={board.error} tokenId={tokenId} poolId={poolId}
-        pools={pool} inspect={inspect} inspectToken={inspectToken} inspectPool={inspectPool} onProfile={onProfile} onAssetProfile={onAssetProfile}/>
+        tab={tab} onSelectTab={onSelectTab} pools={pool} inspect={inspect} inspectToken={inspectToken} inspectPool={inspectPool} onProfile={onProfile} onAssetProfile={onAssetProfile}/>
       {(tokenId || poolId) && <aside className="alpha-detail-view" aria-label="Token evidence">
         {poolId ? <>
           <div className="alpha-detail-nav"><a id="alpha-detail-back" href="/alpha" onClick={closeDetail}>← Assets</a></div>

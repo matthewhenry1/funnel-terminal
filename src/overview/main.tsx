@@ -4,6 +4,7 @@ import { type BookLevel } from "./ActivityPanel.js";
 import { LiveOrderBook } from "./LiveOrderBook.js";
 import { usePanel } from "./PanelHandle.js";
 import type { ReactNode } from "react";
+import type { AlphaTab } from "./Alpha.js";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { cloudflarePublishedClose, publishedCloseSource } from "../market/published-equity-close.js";
@@ -855,6 +856,18 @@ type MarketMode = "perpetual" | "listed" | null;
 
 const instrumentIds = new Set([...instruments, tendies, ...privateCompanies].map(item => item.id));
 
+function readAlphaTab(value: unknown): AlphaTab {
+  switch (value) {
+    case "wallets":
+    case "activity":
+    case "pool-flow":
+    case "paper-results":
+      return value;
+    default:
+      return "assets";
+  }
+}
+
 function readRoute() {
   const [, section, symbol] = location.pathname.split("/");
   const params = new URLSearchParams(location.search);
@@ -869,9 +882,10 @@ function readRoute() {
   const marketMode: MarketMode = preference === "listed" || preference === "perpetual" ? preference : null;
   const alphaSelection = view === "alpha" ? symbol : history.state?.alphaToken;
   const alphaToken: string | null = /^4663:0x[0-9a-f]{40}$/.test(alphaSelection ?? "") ? alphaSelection : null;
+  const alphaTab = readAlphaTab(view === "alpha" ? params.get("tab") : history.state?.alphaTab);
   const company = profileIssuer(params.get("company")?.toUpperCase()) ?? null;
   const assetProfile = normalizeAssetId(params.get("asset"));
-  return { company, assetProfile, view, instrument, tradeInstrument, paperTrade, fixture, marketMode, alphaToken };
+  return { company, assetProfile, view, instrument, tradeInstrument, paperTrade, fixture, marketMode, alphaToken, alphaTab };
 }
 
 function App() {
@@ -885,7 +899,7 @@ function App() {
       ?.focus({ preventScroll: true }));
     return () => cancelAnimationFrame(frame);
   }, [route.company, route.assetProfile]);
-  const { view, instrument, tradeInstrument, paperTrade, fixture, marketMode, alphaToken } = route;
+  const { view, instrument, tradeInstrument, paperTrade, fixture, marketMode, alphaToken, alphaTab } = route;
   const [openedAlpha, setOpenedAlpha] = useState(view === "alpha");
   const [openedTrade, setOpenedTrade] = useState(view === "trade");
   useEffect(() => {
@@ -903,7 +917,8 @@ function App() {
     const path = next.view === "markets" ? "/markets/" + next.instrument + (next.marketMode ? "?market=" + next.marketMode : "") :
       next.view === "trade" ? next.paperTrade ? "/trade/" + next.tradeInstrument + (next.fixture ? "?mode=fixture" : "") : "/trade" :
         next.view === "portfolio" ? "/portfolio" :
-        next.alphaToken ? "/alpha/" + next.alphaToken : "/alpha";
+        next.alphaToken ? "/alpha/" + next.alphaToken :
+        next.alphaTab === "assets" ? "/alpha" : "/alpha?tab=" + next.alphaTab;
     if (path !== location.pathname + location.search) history.pushState(next, "", path);
     if (next.view === "alpha") setOpenedAlpha(true);
     if (next.view === "trade") setOpenedTrade(true);
@@ -1210,7 +1225,10 @@ function App() {
       name={route.company.name} onClose={closeProfile}/>}
     {openedAlpha && <div style={{ display: "contents" }} hidden={view !== "alpha"}>
       <Suspense fallback={<ViewSkeleton view="alpha"/>}>
-        <AlphaResearch active={view === "alpha"} dark={dark} tokenId={alphaToken} references={usdReferences} onProfile={openProfile} onAssetProfile={openAssetProfile} onSelectToken={id => navigate({ ...route, view: "alpha", alphaToken: id })}/>
+        <AlphaResearch active={view === "alpha"} dark={dark} tokenId={alphaToken} tab={alphaTab}
+          onSelectTab={tab => navigate({ ...route, view: "alpha", alphaToken: null, alphaTab: tab })}
+          references={usdReferences} onProfile={openProfile} onAssetProfile={openAssetProfile}
+          onSelectToken={id => navigate({ ...route, view: "alpha", alphaToken: id, alphaTab: "assets" })}/>
       </Suspense>
     </div>}
     {openedTrade && <div style={{ display: "contents" }} hidden={view !== "trade"}>

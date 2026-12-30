@@ -66,6 +66,8 @@ A watchlist row pairs the asset logo with its ticker and name, or with the compa
 
 ## Alpha
 
+Use the Alpha URL for the selected view and wallet subview. Reload and browser history restore the selected destination.
+
 Lead with a single Markets-style strip with inline labels for Bitcoin sentiment, Crypto sentiment, U.S. stock outlook and U.S. financial stress. Show the provider classification alongside current scores when available. Keep each reading unselected until opened. Open a reading for its full indicator name, source and methodology.
 
 **Assets.** List tokens and equities in one sortable table with a Type filter. Show the network beneath the token type and use a dash for unavailable comparable metrics. Pin the column headers while the discovery rows scroll on desktop and mobile. Keep search visible and put type, label, volume and sort behind **Filters** on narrow screens. Lead with market cap and 24-hour change, followed by 24-hour volume, liquidity and estimated FDV. Default to the highest market cap and place missing values last. Keep unit price in token details. Put signal criteria, timestamps and receipt evidence within reach of each matching token. Show missing data and delayed coverage explicitly. Keep market cap, change, network and signal visible on phones, with volume and liquidity on a second line. Use the shared row skeleton and show a retry when a feed fails.
