@@ -47,7 +47,7 @@ function rateReset(value) {
 }
 
 async function boundedJson(fetcher, url, options = {}) {
-  const response = await fetcher(url, { ...options, redirect: "error", signal: AbortSignal.timeout(8000) });
+  const response = await fetcher(url, { ...options, redirect: "manual", signal: AbortSignal.timeout(8000) });
   if (!response.ok) {
     await response.body?.cancel();
     if (response.status === 429) throw new ProviderError("quota_exhausted", Math.max(6 * 60 * minute, rateReset(response.headers.get("Retry-After"))));

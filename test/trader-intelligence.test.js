@@ -63,6 +63,7 @@ test("retained trader reads share one projection and replay immutable, deduplica
   let calls = 0;
   t.mock.method(globalThis, "fetch", async (_, options) => {
     calls++;
+    assert.equal(options.redirect, "manual");
     if (code !== 200) return new Response(null, { status: code, headers: { "Retry-After": "86400" } });
     const { type, user } = JSON.parse(options.body);
     if (type === "portfolio") return Response.json([["month", { pnlHistory: [[now, user === address(1) ? "110" : "90"]] }]]);

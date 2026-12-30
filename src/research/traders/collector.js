@@ -5,6 +5,7 @@ import { publishTraderReading, traderRetention } from "./readings.js";
 const minute = 60_000;
 const nextMirrorDelay = 2 * minute;
 const retentionDays = traderRetention / day;
+const transportVersion = 1;
 
 export function setupTraderStorage(sql) {
   sql.exec(`CREATE TABLE IF NOT EXISTS alpha_trader_state (
@@ -54,17 +55,20 @@ export class AlphaTraderCollector {
       await this.mirror(lane, previous, now);
       if (now < previous.nextAt) return;
     }
-    if (previous && now < previous.nextAt) return;
+    // v1 fixes a Workerd redirect option that failed before an upstream request. Keep quota checkpoints.
+    const retryPreTransportFailure = previous?.transportVersion === undefined &&
+      previous?.reason === "collection_failed" && previous.retrievedAt === null;
+    if (previous && now < previous.nextAt && !retryPreTransportFailure) return;
 
     const nextAt = now + (lanes[lane][2] - 1) * minute;
     const store = reading => sql.exec(`INSERT INTO alpha_trader_state VALUES (?, ?)
       ON CONFLICT(lane) DO UPDATE SET payload = excluded.payload`, lane, JSON.stringify(reading));
     // A restart after the upstream call begins still consumes this slot.
-    store({ ...previous, nextAt });
+    store({ ...previous, transportVersion, nextAt });
     const result = await collectTraderLane(lane, this.env, now);
     if (result.state === "disabled") return;
     const expires = previous?.retrievedAt != null && now - previous.retrievedAt >= traderRetention;
-    const reading = { state: result.state, reason: result.reason ?? null, checkedAt: now,
+    const reading = { transportVersion, state: result.state, reason: result.reason ?? null, checkedAt: now,
       retrievedAt: result.batch ? result.retrievedAt : expires ? null : previous?.retrievedAt ?? null,
       nextAt: Math.max(now + (result.retryMs ?? 0), nextAt),
       mirrorPending: true, batch: result.batch ?? (expires ? null : previous?.batch ?? null) };

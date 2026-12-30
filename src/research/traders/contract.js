@@ -13,7 +13,7 @@ export const lanes = {
   "dex-robinhood": ["dextrading", "robinhood", 240, 12],
   "dex-solana": ["dextrading", "solana", 240, 22],
   "dex-eth": ["dextrading", "eth", 240, 32],
-  "hyperliquid": ["hyperliquid", "hyperliquid", 120, 85],
+  "hyperliquid": ["hyperliquid", "hyperliquid", 120, 92],
   "solana-tracker": ["solanatracker", "solana", 360, 52],
   "cabalspy": ["cabalspy", "robinhood", 360, 2],
 };
