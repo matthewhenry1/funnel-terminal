@@ -134,7 +134,7 @@ export function AlphaDiscovery({ robinhood, recent, trending, pools, equities, b
   const [search, setSearch] = useState("");
   const [minVolume, setMinVolume] = useState("");
   const filterPanelId = useId();
-  const [sort, setSort] = useState<{ key: SortKey; ascending: boolean }>({ key: "change", ascending: false });
+  const [sort, setSort] = useState<{ key: SortKey; ascending: boolean }>({ key: "marketCap", ascending: false });
   const now = Date.now();
   const rows = new Map<string, Row>();
   function coin(chain: Network, address: string) {
