@@ -86,3 +86,19 @@ export const assetEventsOutput = base.extend({
     revision, previousRevision: revision.nullable(), acceptedAt: epoch, fields: z.array(text), reason: text,
   })).max(50),
 });
+
+export const assetResearchInput = z.strictObject({ id });
+export const assetResearchState = z.strictObject({
+  assetId: id,
+  status: z.enum(["eligible", "queued", "running", "draft_ready", "published", "failed", "unavailable"]),
+  reason: z.enum(["unsupported_asset", "generation_disabled", "storage_unavailable", "queue_full",
+    "daily_limit", "provider_cooldown", "source_unavailable", "interrupted", "no_new_evidence"]).nullable(),
+  canStart: z.boolean(), requestedAt: epoch.nullable(), updatedAt: epoch.nullable(),
+  draft: z.strictObject({ generatedAt: epoch, baseRevision: revision.nullable(), profile: profileContent }).nullable(),
+});
+export const assetResearchOutput = assetResearchState.extend({ authorization: z.enum(["local", "token", "disabled"]) });
+
+export const assetPublication = z.strictObject({
+  revision, publishedAt: epoch, draft: assetResearchState.shape.draft.unwrap(),
+});
+export const publishedAssetResearch = z.record(z.string(), assetPublication);

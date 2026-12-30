@@ -1,11 +1,12 @@
 import { solanaMainnetId } from "../onchain/network-ids.js";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { z } from "zod";
-import type { assetProfileOutput, assetEventsOutput } from "../research/asset-profile-contract.js";
+import type { assetProfileOutput, assetEventsOutput, assetResearchOutput } from "../research/asset-profile-contract.js";
 import { RowSkeleton } from "./Skeleton.js";
 import "./company-profile.css";
 
 type Result = z.infer<typeof assetProfileOutput>;
+type Research = z.infer<typeof assetResearchOutput>;
 type Profile = NonNullable<Result["profile"]>;
 type Claim = Profile["sections"][number]["claims"][number];
 type Evidence = Profile["evidence"][number];
@@ -87,10 +88,115 @@ function Developments({ id, cursor }: { id: string; cursor: number }) {
   </li>)}</ul>;
 }
 
+function useAssetResearch(id: string) {
+  const [job, setJob] = useState<Research | null>(null);
+  const [error, setError] = useState("");
+  const [sending, setSending] = useState(false);
+  const verified = useRef("");
+  const url = "/api/research/asset-profile-generation?" + new URLSearchParams({ id });
+  const active = job?.status === "queued" || job?.status === "running";
+
+  useEffect(() => {
+    if (sending) return;
+    const controller = new AbortController();
+    let timer: number | undefined;
+    async function status() {
+      try {
+        const headers = verified.current ? { Authorization: "Bearer " + verified.current } : undefined;
+        const response = await fetch(url, { headers, signal: controller.signal });
+        if (!response.ok) throw new Error("Research status unavailable");
+        const state: Research = await response.json();
+        if (controller.signal.aborted) return;
+        setJob(state);
+        if (state.status === "queued" || state.status === "running") timer = window.setTimeout(status, 5000);
+      } catch {
+        if (!controller.signal.aborted && active) timer = window.setTimeout(status, 10_000);
+      }
+    }
+    if (active) timer = window.setTimeout(status, 5000);
+    else void status();
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [active, sending, url]);
+
+  async function request(token: string, start: boolean) {
+    setSending(true);
+    setError("");
+    try {
+      const headers = token ? { Authorization: "Bearer " + token } : undefined;
+      const response = await fetch(url, { method: start ? "POST" : "GET", headers });
+      if (response.status === 401) {
+        verified.current = "";
+        setError("Research verification failed.");
+        return;
+      }
+      if (!response.ok) throw new Error("Research request failed");
+      verified.current = token;
+      setJob(await response.json());
+    } catch {
+      setError("The research request could not be completed.");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return { job, error, sending, request };
+}
+
+const jobMessages: Partial<Record<Research["status"], string>> = {
+  queued: "Research queued.", running: "Collecting evidence…", failed: "Research stopped before a draft was ready.",
+};
+const jobReasons: Partial<Record<NonNullable<Research["reason"]>, string>> = {
+  daily_limit: "The daily research limit has been reached.", queue_full: "The research queue is full.",
+  no_new_evidence: "Sources returned no new observations.", provider_cooldown: "The source is cooling down after a recent request.",
+};
+
+function ResearchControl({ generation, showingDraft, onShowDraft }: {
+  generation: ReturnType<typeof useAssetResearch>; showingDraft: boolean; onShowDraft: (show: boolean) => void;
+}) {
+  const [token, setToken] = useState("");
+  const { job, error, sending, request } = generation;
+  if (!job || job.status === "unavailable" || job.status === "published") return null;
+  const canRead = job.authorization === "token" && job.status === "draft_ready" && !job.draft;
+  return <div className="profile-generation">
+    {job.reason && jobReasons[job.reason] ? <p role="status">{jobReasons[job.reason]}</p> :
+      jobMessages[job.status] && <p role="status">{jobMessages[job.status]}</p>}
+    {error && <p role="alert">{error}</p>}
+    {(job.canStart || canRead) && <form onSubmit={event => {
+      event.preventDefault();
+      void request(token.trim(), job.canStart);
+      setToken("");
+    }}>
+      {job.authorization === "token" && <label>Research verification token
+        <input type="password" autoComplete="off" required value={token} onChange={event => setToken(event.target.value)}/>
+      </label>}
+      <button type="submit" className="glass-control" disabled={sending}>
+        {sending ? "Requesting…" : canRead ? "Open draft" : job.status === "failed" ? "Retry research" : "Generate profile"}
+      </button>
+    </form>}
+    {job.draft && <button type="button" className="glass-control" onClick={() => onShowDraft(!showingDraft)}>
+      {showingDraft ? "Show published profile" : "Show research draft"}
+    </button>}
+  </div>;
+}
+
 export function AssetProfile({ id }: { id: string }) {
   const [result, setResult] = useState<Result | null>(null);
   const [failed, setFailed] = useState(false);
   const [active, setActive] = useState<Section | "sources">("overview");
+  const [showingDraft, setShowingDraft] = useState(false);
+  const generation = useAssetResearch(id);
+  const generatedAt = generation.job?.draft?.generatedAt;
+  useEffect(() => {
+    if (generatedAt !== undefined) {
+      setShowingDraft(true);
+      setActive("overview");
+    }
+  }, [generatedAt]);
+  function selectDraft(show: boolean) {
+    setShowingDraft(show);
+    setActive("overview");
+  }
+  const controls = <ResearchControl generation={generation} showingDraft={showingDraft} onShowDraft={selectDraft}/>;
   useEffect(() => {
     const controller = new AbortController();
     fetch("/api/research/asset-profile?" + new URLSearchParams({ id }), { signal: controller.signal })
@@ -99,22 +205,24 @@ export function AssetProfile({ id }: { id: string }) {
       .catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
   }, [id]);
-  const profile = result?.profile;
-  if (!profile) return <div className="profile-content">
+  const draft = showingDraft ? generation.job?.draft : null;
+  const profile = draft ? { ...draft.profile, acceptedAt: draft.generatedAt, coverage: [], nextCursor: 0 } : result?.profile;
+  if (!profile) return <>{controls}<div className="profile-content">
     {failed || result ? <p role="status">{failed || !result?.reason ? "The profile could not be loaded." : reasons[result.reason]}</p> :
       <RowSkeleton label="Loading asset profile" rows={3}/>}
-  </div>;
+  </div></>;
   const available = Object.keys(titles).filter(key => key === "sources" || key === "developments" ||
     profile.sections.some(section => section.id === key)) as (Section | "sources")[];
   const section = profile.sections.find(item => item.id === active);
   const coverage = profile.coverage.find(item => item.section === active);
   const sourceById = new Map(profile.evidence.map(item => [item.id, item]));
-  return <>
+  return <>{controls}
     <div className="asset-profile-meta">
       <strong>{profile.identity.name}</strong> · {classifications[profile.classification]}
       <small>{networkNames[profile.identity.chain] ?? profile.identity.chain}{profile.identity.native && " · Native asset"}</small>
       {profile.identity.address && <code>{profile.identity.address}</code>}
-      <small>Accepted <Timestamp at={profile.acceptedAt}/></small>
+      {draft && <div className="profile-draft" role="status">Generated draft · Evidence awaiting review</div>}
+      <small>{draft ? "Generated" : "Accepted"} <Timestamp at={profile.acceptedAt}/></small>
     </div>
     <nav className="profile-nav" aria-label="Asset profile sections">
       {available.map(key => <button type="button" className="glass-control" key={key} aria-pressed={key === active}
@@ -147,7 +255,7 @@ export function AssetProfile({ id }: { id: string }) {
           })}
         </li>)}
       </ul>}
-      {active === "developments" && <Developments key={id} id={id} cursor={profile.nextCursor}/>}
+      {active === "developments" && !draft && <Developments key={id} id={id} cursor={profile.nextCursor}/>}
     </section>
   </>;
 }

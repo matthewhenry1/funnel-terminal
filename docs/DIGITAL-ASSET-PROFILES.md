@@ -19,9 +19,20 @@ Native networks describe security, issuance and network fees. A published genesi
 
 ## Publication and collection
 
-The checked-in documentary manifest is operator-reviewed. Run `node scripts/review-asset-documents.mjs hyper-fees hyper-staking pump-program` to verify approved Markdown and print dated evidence fingerprints. Pass `id=<previous SHA-256>` to identify a duplicate. The script accepts fixed document IDs, allows up to three distinct documents, rejects redirects and unexpected media types, and discards document bodies. Approve actual changes to fields and provenance before editing the manifest and advancing its accepted date. The collector merges a new checked-in manifest into the existing log while retaining chain and provider observations. No browser acquisition or model extraction runs in the pilot. An entitled extraction integration needs approval and explicit source policy.
+The checked-in documentary manifest is operator-reviewed. Run `node scripts/review-asset-documents.mjs hyper-fees hyper-staking pump-program` to verify approved Markdown and print dated evidence fingerprints. Pass `id=<previous SHA-256>` to identify a duplicate. The script accepts fixed document IDs, allows up to three distinct documents, rejects redirects and unexpected media types, and discards document bodies. Approve actual changes to fields and provenance before editing the manifest and advancing its accepted date. Checked-in approved profile revisions reconcile into the existing log on the next build. Browser acquisition and model extraction are outside this pilot. An extraction integration needs explicit source policy.
 
-Digital asset profile research runs on explicit requests. Profile reads in the browser and MCP return accepted evidence without calling research providers. Existing Terminal schedules continue maintaining the underlying Markets and Alpha data.
+Open **Research** in Markets or **Asset profile** in Alpha, then choose **Generate profile**. The hosted action uses the same research verification token as Anthropic. Authorized agents call `generate_asset_profile` with `{ "id": "HYPE" }` at `/mcp/research` and inspect the job with `get_asset_profile_generation`. The browser uses `/api/research/asset-profile-generation?id=HYPE` for both operations. The browser holds the token in memory. Provider credentials stay server-side.
+
+Requests share one durable queue. Duplicate submissions reuse the job and closing the overlay leaves it running. One-shot alarms process queued work. Public profile reads return accepted evidence and never start a job. Public generation status excludes draft content. The initial request roster includes HYPE, the curated pools and exact Solana mints. Other native dossiers have reviewed seed coverage.
+
+Generated drafts await evidence review. Save the authenticated browser status response or MCP structured content to a local file and run:
+
+```sh
+npm run asset:profiles -- import-draft HYPE /path/to/status.json
+npm run asset:profiles -- publish HYPE
+```
+
+After import, inspect the claim values, scope, evidence and timestamps in the ignored review directory. Set `reviewed` to `true` after completing review, then run the publish command. Commit the approved publication for the next build. The published profile continues serving its existing revision until the new approved snapshot is available.
 
 The profile Durable Object atomically changes the accepted revision, journal and head. Identical normalized claims keep their evidence and revision while freshness records successful checks. The journal retains changed revisions for 90 days. Current covered profiles stay available, and former emerging profiles age out after 90 days. Replay provides a per-asset integer cursor and correction events point to previous revisions. An expired cursor requires a new snapshot. An as-of read uses the revisions accepted by that time. An upstream outage leaves accepted observations with explicit coverage state. Dynamic RPC coverage is limited to observed anchor corrections. Full multi-block reorg reconciliation requires inputs from the owning collectors.
 

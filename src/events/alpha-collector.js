@@ -1188,7 +1188,8 @@ export class AlphaCollector {
       return Response.json({ ok: true });
     }
     if (pathname === "/asset-profile-anchors" && request.method === "POST") {
-      return Response.json(curatedMarkets.flatMap(market => {
+      const id = new URL(request.url).searchParams.get("id");
+      return Response.json(curatedMarkets.filter(market => market.id === id).flatMap(market => {
         const row = this.rows("SELECT payload FROM alpha_curated_markets WHERE id = ?", market.id)[0];
         if (!row) return [];
         const { id, token, pool, chain, source, state, reason, identity, anchor, receivedAt } = JSON.parse(row.payload);

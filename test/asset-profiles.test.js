@@ -23,7 +23,10 @@ const hex = value => "0x" + value.repeat(64);
 function database() {
   const db = new DatabaseSync(":memory:");
   const cost = { rowsReturned: 0, rowsChanged: 0 };
+  const alarms = [];
   const state = { storage: {
+    setAlarm: async at => { alarms.push(at); },
+    deleteAlarm: async () => { alarms.length = 0; },
     sql: { exec(query, ...args) {
       const statement = db.prepare(query);
       let rows = [];
@@ -41,7 +44,7 @@ function database() {
       catch (error) { db.exec("ROLLBACK"); throw error; }
     },
   } };
-  return { db, state, cost };
+  return { db, state, cost, alarms };
 }
 
 function marketUpdate(raw, { at = now - 1, position = 42, hash = hex("a"), ...changes } = {}) {
@@ -89,15 +92,13 @@ test("retained asset replay survives duplicates, a finalized correction, outage,
   const read = (object, path, args) => object.fetch(new Request("https://profile/" + path, {
     method: "POST", body: JSON.stringify(args),
   })).then(response => response.json());
-  await log.reviewedSeeds(now);
   const original = curatedAssetUpdate(tendiesId, market, marketUpdate("800000000000000000000"));
   await log.publish(tendiesId, original, now, false);
   await log.publish(tendiesId, original, now + 1, false);
   const correction = curatedAssetUpdate(tendiesId, market, marketUpdate("900000000000000000000", { hash: hex("b") }));
   await log.publish(tendiesId, correction, now + 2, false);
-  await log.attempt(tendiesId, tendiesId, now + 3, day, ["tokenomics"],
-    () => Promise.reject(new Error("rpc_rate_limited")));
-  await log.attempt(tendiesId, tendiesId, now + 4, day, ["tokenomics"], () => assert.fail("cooldown"));
+  log.saveJob(tendiesId, tendiesId, now + day,
+    { sections: ["tokenomics"], reason: "rpc_rate_limited", failures: 1, lastSuccessAt: now + 2 });
   const restarted = new AssetProfileLog(state, {});
   const old = (await read(restarted, "profile", { id: tendiesId, asOf: now })).profile;
   const latest = (await read(restarted, "profile", { id: tendiesId, sections: ["tokenomics"] })).profile;
@@ -243,70 +244,63 @@ test("full pilot retention keeps profile, replay tail and catch-up bounded", asy
   t.diagnostic("13,230 revisions. Current 1 returned, replay page 52, at head 2. Expiration catch-up removed 24 logical rows.");
 });
 
-test("explicit profile collection reuses existing Alpha snapshots and never runs from the cron", async t => {
-  const { state } = database();
-  const clock = Date.now();
+test("browser and authenticated MCP share one on-demand draft job; public requests and cron never start it", async t => {
+  const { state, alarms } = database();
+  const token = "V".repeat(40);
   let providerCalls = 0;
-  let solanaCalls = 0;
+  const clock = Date.now();
   t.mock.method(globalThis, "fetch", async (url, options) => {
-    const endpoint = new URL(url);
-    if (endpoint.hostname === "solana.api.pocket.network") {
-      solanaCalls++;
-      const { method } = JSON.parse(options.body);
-      const replies = {
-        getGenesisHash: solanaMainnetGenesis,
-        getMultipleAccounts: { context: { slot: 123 }, value: [{ owner: mainnet,
-          data: { parsed: { type: "mint", info: { isInitialized: true, decimals: 6, supply: "9001",
-            mintAuthority: null, freezeAuthority: null } } } }, null] },
-        getBlock: null,
-        getTokenLargestAccounts: { context: { slot: 123 }, value: [] },
-      };
-      return Response.json({ id: 1, result: replies[method] });
-    }
-    assert.equal(endpoint.hostname, "api.llama.fi");
+    assert.equal(new URL(url).hostname, "api.llama.fi");
     assert.equal(options.redirect, "manual");
-    providerCalls++;
     const completedDay = Math.floor(clock / day) * day - day;
-    return Response.json({ slug: "hyperliquid-perps", totalDataChart: [[completedDay / 1000, providerCalls]] });
+    return Response.json({ slug: "hyperliquid-perps", totalDataChart: [[completedDay / 1000, ++providerCalls]] });
   });
-  let anchors = 0;
-  const env = {
-    MARKET_COLLECTOR: { getByName: name => ({ fetch: async url => {
-      if (name === "alpha-discovery:recent" && new URL(url).searchParams.has("peek")) {
-        return Response.json({ state: "available", retrievedAt: clock - 1,
-          tokens: [{ mint, firstPoolAt: clock - 60_000, name: "Provider text" }] });
-      }
-      return Response.json([]);
-    } }) },
-    ALPHA_COLLECTOR: { getByName: () => ({ fetch: async url => {
-      if (new URL(url).pathname === "/asset-profile-anchors") {
-        anchors++;
-        return Response.json([marketUpdate("100000000000000000000", { at: clock - 1 })]);
-      }
-      return Response.json([]);
-    } }) },
-  };
+  const env = { WALLET_AUTH_ORIGIN: origin, EQUITY_PROFILE_GENERATION_TOKEN: token };
   const log = new AssetProfileLog(state, env);
   env.ASSET_PROFILE_LOG = { getByName: () => ({ fetch: (url, init) => log.fetch(new Request(url, init)) }) };
+
+  const endpoint = origin + "/api/research/asset-profile-generation?id=HYPE";
+  const publicProfile = origin + "/api/research/asset-profile?id=HYPE";
+  const request = async (input, init) => worker.fetch(new Request(input, init), env);
+  const headers = { Authorization: "Bearer " + token };
   const minute = Math.floor(clock / 60_000);
   const scheduledTime = (minute - (minute - 11 + 30) % 30) * 60_000;
   await worker.scheduled({ scheduledTime }, env);
+  assert.equal(alarms.length, 0);
+
+  assert.equal((await request(endpoint, { method: "POST" })).status, 401);
+  assert.equal((await request(endpoint, { method: "POST", headers: { Authorization: "Bearer " + "Z".repeat(40) } })).status, 401);
+  assert.equal((await request(endpoint, { method: "POST", headers: { ...headers, Origin: "https://another.example" } })).status, 403);
+  assert.equal((await request(origin + "/mcp/research", { method: "POST" })).status, 401);
+  assert.equal((await request(endpoint).then(response => response.json())).authorization, "token");
+  const before = await request(publicProfile).then(response => response.json());
   assert.equal(providerCalls, 0);
-  assert.equal(solanaCalls, 0);
-  assert.equal(anchors, 0);
-  const invoke = () => log.fetch(new Request("https://asset-profiles/collect", { method: "POST" }));
-  assert.equal((await invoke()).status, 204);
-  assert.equal((await invoke()).status, 204);
+
+  const start = await request(endpoint, { method: "POST", headers }).then(response => response.json());
+  assert.equal(start.status, "queued");
+  assert.equal(providerCalls, 0);
+  assert.ok(alarms.length > 0);
+  const client = new Client({ name: "asset-research", version: "1.0.0" });
+  await client.connect(new StreamableHTTPClientTransport(new URL("/mcp/research", origin), { fetch: request, requestInit: { headers } }));
+  t.after(() => client.close());
+  const result = await client.callTool({ name: "generate_asset_profile", arguments: { id: "hype" } });
+  assert.equal(result.structuredContent.requestedAt, start.requestedAt);
+  assert.equal(result.structuredContent.status, "queued");
+  assert.equal(providerCalls, 0);
+
+  await new AssetProfileLog(state, env).alarm();
   assert.equal(providerCalls, 3);
-  assert.equal(anchors, 1);
-  assert.equal(solanaCalls, 4);
-  const emerging = await log.read("profile", { id: assetId });
-  assert.equal(emerging.profile.identity.address, mint);
-  assert.match(emerging.profile.identity.name, /^Solana mint/);
-  const hype = await log.read("profile", { id: "HYPE" });
-  const fundamentals = hype.profile.sections.find(section => section.id === "fundamentals").claims;
-  assert.deepEqual(fundamentals.filter(claim => claim.field.startsWith("perp_")).map(claim => claim.value), [1, 2, 3]);
-  const supply = (await log.read("profile", { id: tendiesId, sections: ["tokenomics"] })).profile.sections[0].claims[0];
-  assert.equal(supply.value.raw, "100000000000000000000");
-  assert.equal(supply.status, "observed");
+  assert.equal(alarms.length, 0);
+  const draft = await client.callTool({ name: "get_asset_profile_generation", arguments: { id: "HYPE" } });
+  assert.equal(draft.structuredContent.status, "draft_ready");
+  assert.equal(draft.structuredContent.draft.baseRevision, before.profile.revision);
+  const browser = await request(endpoint, { headers }).then(response => response.json());
+  assert.deepEqual(draft.structuredContent, browser);
+  const publicStatus = await request(endpoint).then(response => response.json());
+  assert.equal(publicStatus.draft, null);
+  const after = await request(publicProfile).then(response => response.json());
+  assert.deepEqual(after, before);
+  await client.callTool({ name: "generate_asset_profile", arguments: { id: "HYPE" } });
+  assert.equal(alarms.length, 0);
+  assert.equal(providerCalls, 3);
 });

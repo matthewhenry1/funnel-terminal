@@ -20,6 +20,11 @@ Read [docs/PLAN.md](docs/PLAN.md) first. It defines scope and links to the activ
 - Use the read-only [MCP contract](docs/MCP.md) for stored research and replay. Collectors own provider credentials, polling and backfill. A cold read may queue collection and return only stored coverage. Keep tool inputs, errors and outputs structured. Test browser/MCP parity, discovery, duplicate delivery and reconnects. Preserve attributable chain events, collection times and correction evidence.
 - Keep Wire chronological and attributable. Link original articles and explicit related instruments. Display only permitted fields and keep discovery time distinct from publication. No generated news summaries.
 
+## AI invocation
+
+- Start AI work only on explicit request by default. This includes research generation, model inference, classification and extraction. A deliberate UI action, an authorized MCP tool call or an operator command may queue a one-time job. Page views, profile reads and incoming data do not start AI work.
+- Run recurring AI work only when the engineer specifically instructs it. A requested job may use one-time queue alarms to finish or recover that job.
+
 ## Engineering workflow
 
 - Follow [Architecture limits](docs/ARCHITECTURE-LIMITS.md) for database, collection and polling changes. Measure rows read and written on representative retained data. Keep public reads bounded and check the shared Cloudflare budget before expanding scheduled work.

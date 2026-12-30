@@ -1,3 +1,4 @@
+import { handleAssetResearch } from "./research/asset-research-route.js";
 import { traderQueries } from "./research/traders/contract.js";
 import { readTraders, scheduledTraderLane } from "./research/traders/readings.js";
 import { assetRoutes, readAsset, serveAssetRead } from "./research/asset-profiles.js";
@@ -536,6 +537,7 @@ function serve(request, env = {}, context) {
   if (pathname === "/api/token-lookup") return handleTokenLookup(request);
   if (pathname === "/api/portfolio") return handlePortfolio(request);
   if (pathname === "/api/trade/auth/challenge" || pathname === "/api/trade/auth/exchange") return handleWalletAuth(request, env);
+  if (pathname === "/api/research/asset-profile-generation") return handleAssetResearch(request, env);
   if (pathname === "/api/company-profile-generation") return handleProfileGeneration(request, env);
   if (pathname === "/mcp/research") return handleProfileGenerationMcp(request, env);
   if (pathname === "/mcp/trade") return handleOnchainMcp(request, env);

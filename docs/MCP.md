@@ -125,3 +125,6 @@ Use native instrument IDs for BTC, ETH, SOL and HYPE. Use `4663:<contract>` for 
 Snapshot `nextCursor` is the latest accepted event in that revision. Replay starts exclusively after the supplied cursor in ascending order, at most 50 events per page. Use `nextCursor` for the next page. A `cursor_expired` or `invalid_cursor` result requires resnapshot. Use the snapshot revision to pin evidence pagination (20 default, 50 maximum). A thin read service serves both surfaces without calling providers. Existing Alpha token and market routes retain their contracts. [Profile contract](DIGITAL-ASSET-PROFILES.md)
 
 The read-only `market://research/assets/{id}` resource returns the current shared profile. Use the event tool for durable replay. Live profile wake-ups remain outside the pilot.
+
+
+Authorized agents use the equity research credential at `/mcp/research` to call `generate_asset_profile({ id })` and `get_asset_profile_generation({ id })`. Generation reserves one asset job and returns its state. Its evidence-backed draft is separate from the published read surface. Only an explicit request starts work. [Review workflow](DIGITAL-ASSET-PROFILES.md#publication-and-collection)

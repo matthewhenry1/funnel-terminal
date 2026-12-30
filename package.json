@@ -7,6 +7,7 @@
     "build": "cf build",
     "test": "node --test",
     "typecheck": "tsc --noEmit",
+    "asset:profiles": "node scripts/asset-profiles.mjs",
     "equity:profiles": "node --env-file-if-exists=.dev.vars scripts/equity-profiles.mjs"
   },
   "devDependencies": {
