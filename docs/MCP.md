@@ -98,7 +98,7 @@ The app and MCP share one queue and make a single attempt per issuer after paid 
 
 ## Trader Intelligence
 
-The read-only trader tools use the same D1 projections as the Traders view in Alpha. One indexed query loads selected provider lanes. Reads never call an upstream trader data provider.
+The read-only trader tools use the same D1 projections as Alpha → Wallets → Rankings. The live cohorts cover Hyperliquid and DexTrading’s filtered samples on Robinhood Chain, Solana and Ethereum. One indexed query loads selected provider lanes. Reads never call an upstream trader data provider.
 
 | Tool | Inputs and result |
 | --- | --- |
