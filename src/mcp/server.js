@@ -1,3 +1,4 @@
+import { traderQueries } from "../research/traders/contract.js";
 import * as profileSchemas from "../research/profile-contract.js";
 import { companyProfiles } from "../research/profiles.js";
 import { alphaDiscoveryInput, alphaDiscoveryOutput } from "../onchain/alpha-discovery.js";
@@ -153,8 +154,13 @@ function buildServer(services, era) {
     register("get_alpha_pool_tape", "Read the latest retained finalized trades in the verified contiguous cursor window, including its coverage and the total retained trades.",
       schemas.poolTapeInput, schemas.poolTapeSchema, services.alphaPoolTape);
   }
+  if (services.traders) {
+    for (const [kind, tool] of Object.entries(traderQueries)) {
+      register(tool.name, tool.description, tool.input, tool.output, args => services.traders(kind, args));
+    }
+  }
   if (services.alphaEvents) {
-    register("get_alpha_events", "Replay retained Robinhood Chain launches and corrections after a cursor. Opt in to immutable signal publications and their corrections.",
+    register("get_alpha_events", "Replay retained Robinhood Chain launches and corrections after a cursor. Opt in to signal publications or provider-attributed trader activity and receipt verification updates.",
       schemas.alphaEventsInput, schemas.alphaEvents, services.alphaEvents);
   }
   register("get_token_activity", "Verified Robinhood Chain Tendies pool snapshot and history link, with explicit unavailable metrics.",

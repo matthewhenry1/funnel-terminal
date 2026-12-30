@@ -1,3 +1,4 @@
+import { activity as traderActivity } from "../research/traders/contract.js";
 import { z } from "zod";
 import { maxAlphaCandidateLimit } from "../onchain/alpha-candidates.js";
 
@@ -169,7 +170,7 @@ export const launches = z.strictObject({
   marketCoverage: z.strictObject({ state: z.enum(["available", "stale", "unavailable"]),
     reason: z.string().nullable(), retrievedAt: epoch.nullable(), retryAt: epoch.optional() }).optional(),
 });
-export const alphaEventsInput = z.strictObject({ after: count.optional(), limit: alphaLimit, includeSignals: z.boolean().optional() });
+export const alphaEventsInput = z.strictObject({ after: count.optional(), limit: alphaLimit, includeSignals: z.boolean().optional(), includeTraders: z.boolean().optional() });
 const alphaFlowStatus = z.enum(["observed", "unavailable", "stale"]);
 const alphaFlowValues = {
   rank: count.nullable(), unrankedReason: z.string().nullable(), buys: count, sells: count, excluded: count,
@@ -339,6 +340,8 @@ export const alphaEvents = z.strictObject({
   state: z.enum(["ok", "cursor_ahead", "cursor_expired", "unavailable"]),
   events: z.array(z.discriminatedUnion("kind", [
     z.strictObject({ cursor: count, kind: z.literal("token.launched"), block: count, receivedAt: epoch, evidence: launch }),
+    z.strictObject({ cursor: count, kind: z.literal("trader.activity"), block: count.nullable(), receivedAt: epoch, evidence: traderActivity }),
+    z.strictObject({ cursor: count, kind: z.literal("trader.activity_verified"), block: count.nullable(), receivedAt: epoch, evidence: traderActivity }),
     z.strictObject({ cursor: count, kind: z.literal("signal.corrected"), block: count, receivedAt: epoch,
       evidence: z.strictObject({ id: z.string(), evidenceId: z.string(), originalCursor: count, reason: z.literal("block_reorganized") }) }),
     z.strictObject({ cursor: count, kind: z.literal("signal.published"), block: count, receivedAt: epoch,

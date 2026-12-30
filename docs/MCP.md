@@ -95,3 +95,19 @@ Use `/mcp/research` for profile generation. It accepts local loopback requests i
 - `get_company_profile_generation` uses the same input and returns timestamps, status and the generated draft when available. A draft contains exact filing excerpts and awaits review. The browser displays this same record.
 
 The app and MCP share one queue and make a single attempt per issuer after paid classification begins. Drafts remain in Worker storage across reconnects and restarts. See the [equity profile runbook](EQUITY-PROFILES.md#generate-a-first-profile).
+
+## Trader Intelligence
+
+The read-only trader tools use the same D1 projections as the Traders view in Alpha. One indexed query loads selected provider lanes. Reads never call an upstream trader data provider.
+
+| Tool | Inputs and result |
+| --- | --- |
+| `get_top_traders` | Optional `network`, `source`, `timeframe`, `basis`, exact `market`, and `limit` per group. Defaults to 30-day account-level groups. Returns rankings and historical positive-snapshot counts within comparable cohorts. |
+| `get_trader_profile` | Chain-qualified wallet `id` and optional `source`. Returns attributable labels and the covered history. |
+| `get_trader_positions` | Wallet `id`, optional `source` and bounded `limit`. Returns the source's holdings and exposure. |
+| `get_trader_activity` | Wallet `id`, optional `source` and bounded `limit`. Returns chronological recent fills and selected receipt evidence. |
+| `get_smart_money_flows` | Optional `network`, `source`, exact `market`, `timeframe` and `limit`. Returns scoped provider totals and attributable address overlap without pooling methodologies, markets or currencies. |
+
+Network keys are `robinhood`, `solana`, `eth` and `hyperliquid`. A wallet ID uses the network key and exact address separated by a colon. EVM addresses are lowercase. Market IDs qualify the native venue instrument or contract, for example `hyperliquid:perp:BTC`. Each response gives a D1 revision and coverage including cold, disabled, stale, quota and outage states. Use `retrievedAt` for the recorded collection time when the source does not supply `observedAt`.
+
+Opt in with `includeTraders: true` in `get_alpha_events` or `includeTraders=true` on `/api/alpha/events`. The existing cursor and 30-day retention apply. Keep the same opt-in flags across reconnects. `trader.activity` publishes the provider event once. `trader.activity_verified` updates receipt evidence under the same stable evidence ID when a later sample verifies it. Venue fills without a chain block carry a null block. A cursor gap requires a fresh snapshot. A reader can compare the event receipt with the corresponding stored portfolio snapshot using the stable evidence ID and timestamps.

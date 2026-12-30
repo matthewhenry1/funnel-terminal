@@ -1,3 +1,4 @@
+import { AlphaTraderCollector } from "../research/traders/collector.js";
 import { backfillPoolPrices } from "../onchain/curated-evm-market.js";
 import { tendiesFallbackRpcUrl } from "../market/tendies.js";
 import { alphaRpc, blockRequest, blockTag, decodeLaunch, parseBlock, ponsV3, quantity, robinhoodChain, robinhoodChainId } from "../onchain/robinhood-launches.js";
@@ -61,6 +62,7 @@ export class AlphaCollector {
     this.state = state;
     this.coinMarketCapKey = env?.CMC_PRO_API_KEY?.trim();
     this.boardDatabase = env?.ALPHA_BOARD;
+    this.traderEnvironment = env;
     this.storage = state.storage;
     this.sql = this.storage.sql;
     this.recentSwaps = new RobinhoodTape();
@@ -1042,13 +1044,17 @@ export class AlphaCollector {
         ...(paperRevision ? [paperRevision] : [])].join(":") };
   }
 
-  events({ after = 0, limit = 25, includeSignals = false }) {
+  events({ after = 0, limit = 25, includeSignals = false, includeTraders = false }) {
     const status = this.status();
     const { head, earliestCursor } = this.bounds(status);
     const state = after < earliestCursor ? "cursor_expired" : after > head ? "cursor_ahead" : "ok";
-    const rows = state === "ok" ? this.rows(`SELECT * FROM alpha_events WHERE cursor > ?
-      AND (? = 1 OR kind IN ('token.launched', 'signal.corrected')) ORDER BY cursor LIMIT ?`, after, Number(includeSignals), limit + 1) : [];
-    const events = rows.slice(0, limit).map(row => ({ cursor: row.cursor, kind: row.kind, block: row.block,
+    const kinds = ["token.launched", "signal.corrected"];
+    if (includeSignals) kinds.push("signal.published", "signal.publication_corrected");
+    if (includeTraders) kinds.push("trader.activity", "trader.activity_verified");
+    const rows = state === "ok" ? kinds.flatMap(kind => this.rows(`SELECT * FROM alpha_events
+      WHERE kind = ? AND cursor > ? ORDER BY cursor LIMIT ?`, kind, after, limit + 1))
+      .sort((a, b) => a.cursor - b.cursor).slice(0, limit + 1) : [];
+    const events = rows.slice(0, limit).map(row => ({ cursor: row.cursor, kind: row.kind, block: row.kind.startsWith("trader.") ? row.block || null : row.block,
       receivedAt: row.received_at, evidence: JSON.parse(row.payload) }));
     const hasMore = rows.length > limit;
     return { head, earliestCursor, state, events, hasMore,
@@ -1211,6 +1217,11 @@ export class AlphaCollector {
     if (pathname === "/paper-history") return Response.json(this.paperHistory(await request.json()));
     if (pathname === "/activity") return Response.json(this.activity());
     if (pathname === "/candidates") return Response.json(this.candidates(await request.json()));
+    if (pathname === "/collect-traders" && request.method === "POST") {
+      this.traderCollector ??= new AlphaTraderCollector(this.storage, this.traderEnvironment);
+      await this.traderCollector.collect(new URL(request.url).searchParams.get("lane"));
+      return Response.json({ ok: true });
+    }
     if (pathname === "/collect-wallet-leaders" && request.method === "POST") {
       this.pendingWalletLeaders ??= this.refreshWalletLeaders().finally(() => { this.pendingWalletLeaders = null; });
       await this.pendingWalletLeaders;

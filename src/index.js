@@ -1,3 +1,5 @@
+import { traderQueries } from "./research/traders/contract.js";
+import { readTraders, scheduledTraderLane } from "./research/traders/readings.js";
 import { handleProfileGeneration, handleProfileGenerationMcp } from "./research/profile-generation-route.js";
 import * as profileSchemas from "./research/profile-contract.js";
 import { companyProfiles } from "./research/profiles.js";
@@ -474,8 +476,11 @@ export default {
     // Stagger the two discovery reads to stay well below Jupiter's shared keyless limit.
     const scheduledMinute = Math.floor((controller?.scheduledTime ?? Date.now()) / 60_000);
     const discoveryMode = scheduledMinute % 2 ? "recent" : "trending";
+    const traderLane = scheduledTraderLane(env, scheduledMinute);
     const tasks = {
       filings: env.FILING_LOG ? filingLog(env, "collect") : null,
+      alphaTraders: traderLane ? env.ALPHA_COLLECTOR.getByName("robinhood:launches:v1")
+        .fetch("https://alpha/collect-traders?lane=" + traderLane, { method: "POST" }) : null,
       discovery: env.NEWS_DISCOVERY ? articleDiscovery(env, true, true) : null,
       alpha: env.ALPHA_COLLECTOR ? env.ALPHA_COLLECTOR.getByName("robinhood:launches:v1")
         .fetch("https://alpha/collect", { method: "POST" }) : null,
@@ -549,6 +554,7 @@ function serve(request, env = {}, context) {
       alphaCandidates: args => alphaRead(env, "candidates", args),
       alphaPaperHistory: args => alphaRead(env, "paper-history", args),
       alphaWallets: args => alphaRead(env, "wallets", args),
+      traders: (kind, args) => readTraders(env, kind, args),
       alphaWalletLeaders: () => alphaRead(env, "wallet-leaders"),
       alphaEvents: env.ALPHA_COLLECTOR ? args => alphaRead(env, "events", args) : undefined,
       alphaToken: env.ALPHA_COLLECTOR ? args => alphaRead(env, "token", args) : undefined,
@@ -621,6 +627,21 @@ function serve(request, env = {}, context) {
       return Response.json({ error: "invalid_company_profile_query" }, { status: 400 });
     }
     return Response.json(read(parsed.data), { headers: { "Cache-Control": "no-store" } });
+  }
+  if (pathname.startsWith("/api/alpha/traders/")) {
+    if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
+    const kind = pathname.slice("/api/alpha/traders/".length);
+    const schemaKind = kind === "board" ? "top" : kind;
+    const definition = kind === "detail" ? traderQueries.positions :
+      Object.hasOwn(traderQueries, schemaKind) ? traderQueries[schemaKind] : null;
+    if (!definition) return Response.json({ error: "Trader view not found" }, { status: 404 });
+    const query = Object.fromEntries(searchParams);
+    if (/^\d{1,2}$/.test(query.limit ?? "")) query.limit = Number(query.limit);
+    const parsed = definition.input.safeParse(query);
+    if (!parsed.success || Object.keys(query).length !== searchParams.size) {
+      return Response.json({ error: "Invalid trader query" }, { status: 400 });
+    }
+    return readTraders(env, kind, parsed.data).then(data => Response.json(data, { headers: { "Cache-Control": "no-store" } }));
   }
   if (pathname === "/api/alpha/discovery") {
     if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
@@ -701,12 +722,16 @@ function serve(request, env = {}, context) {
     for (const key of ["after", "limit", "since", "until"]) {
       if (/^\d{1,16}$/.test(query[key] ?? "")) query[key] = Number(query[key]);
     }
-    if (path === "events" && ["true", "false"].includes(query.includeSignals)) query.includeSignals = query.includeSignals === "true";
+    if (path === "events") {
+      for (const key of ["includeSignals", "includeTraders"]) {
+        if (["true", "false"].includes(query[key])) query[key] = query[key] === "true";
+      }
+    }
     if (path === "launches" && ["true", "false"].includes(query.includeMarketSnapshots)) {
       query.includeMarketSnapshots = query.includeMarketSnapshots === "true";
     }
     const parsed = (path === "events" ? alphaEventsInput : launchInput).safeParse(query);
-    if (!parsed.success || searchParams.getAll("includeSignals").length > 1 || searchParams.getAll("includeMarketSnapshots").length > 1) {
+    if (!parsed.success || Object.keys(query).length !== searchParams.size) {
       return Response.json({ error: "Invalid Alpha query" }, { status: 400 });
     }
     return alphaRead(env, path, parsed.data).then(data => Response.json(data, { headers: { "Cache-Control": "no-store" } }));

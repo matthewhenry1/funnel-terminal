@@ -1,0 +1,34 @@
+.alpha-traders { min-width: 0; }
+.alpha-traders[data-selected] { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(300px, 1fr); gap: var(--surface-gap); }
+.trader-board { min-width: 0; align-self: start; }
+.trader-controls { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px var(--gutter); }
+.trader-cohort th[scope="rowgroup"] { border-top: 1px solid var(--border); padding-block: 8px; }
+.trader-cohort th[scope="rowgroup"] small { color: var(--muted); font-weight: 470; display: block; margin-top: 2px; }
+.trader-table { table-layout: auto; }
+.trader-table th button {
+  min-height: 44px; padding: 0; border: 0; background: transparent; color: inherit; cursor: pointer; font: inherit;
+}
+.trader-table th[scope="row"] button { color: var(--accent); }
+.trader-table td { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.trader-table .trader-mobile-win { display: none; }
+.trader-inset { padding-inline: var(--gutter); }
+.trader-muted { color: var(--muted); font-size: 12px; }
+.trader-flows { padding-block: 12px; border-top: 1px solid var(--border); font-size: 12px; }
+.trader-flows h3 { margin: 0; font-size: 14px; }
+.trader-detail { min-width: 0; align-self: start; padding: 12px var(--gutter); background: var(--panel);
+  border: 1px solid var(--border); border-radius: var(--surface-radius); font-size: 12px; }
+.trader-detail h3 { margin-block: 8px 0; font-size: 16px; }
+.trader-detail h4 { margin-block: 16px 5px; font-size: 13px; }
+.trader-address { overflow-wrap: anywhere; font-family: ui-monospace, monospace; }
+.trader-lines { list-style: none; margin: 5px 0; padding: 0; }
+.trader-lines li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px;
+  padding-block: 7px; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.alpha-traders a { color: var(--accent); }
+.alpha-traders :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 760px) {
+  .alpha-traders[data-selected] { display: block; }
+  .alpha-traders[data-selected] .trader-board { display: none; }
+  .trader-table .trader-secondary { display: none; }
+  .trader-table .trader-mobile-win { display: block; }
+  .trader-table th:first-child { white-space: normal; }
+}

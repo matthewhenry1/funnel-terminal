@@ -15,17 +15,20 @@ function positive(value) {
   return number > 0 ? number : null;
 }
 
-async function info(body) {
-  const response = await fetch("https://api.hyperliquid.xyz/info", {
+export async function hyperliquidInfo(body, fetcher = fetch, read = null) {
+  const url = "https://api.hyperliquid.xyz/info";
+  const options = {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body), signal: AbortSignal.timeout(6_500),
-  });
+  };
+  if (read) return read(fetcher, url, options);
+  const response = await fetcher(url, options);
   if (!response.ok) throw new Error("Hyperliquid info HTTP " + response.status);
   return response.json();
 }
 
 async function readContext({ coin, dex }) {
-  const result = await info({ type: "metaAndAssetCtxs", dex });
+  const result = await hyperliquidInfo({ type: "metaAndAssetCtxs", dex });
   const index = result?.[0]?.universe?.findIndex(item => item.name === coin && !item.isDelisted) ?? -1;
   const market = result?.[1]?.[index];
   const mark = positive(market?.markPx);
@@ -58,13 +61,13 @@ export function normalizeBook(book, coin, now = Date.now(), skew = 0) {
 }
 
 async function readBook({ coin }) {
-  const book = normalizeBook(await info({ type: "l2Book", coin }), coin);
+  const book = normalizeBook(await hyperliquidInfo({ type: "l2Book", coin }), coin);
   if (!book) throw new Error("Hyperliquid book unavailable");
   return book;
 }
 
 async function readCandles({ coin }, interval, duration, start, end) {
-  const payload = await info({ type: "candleSnapshot", req: { coin, interval, startTime: start, endTime: end } });
+  const payload = await hyperliquidInfo({ type: "candleSnapshot", req: { coin, interval, startTime: start, endTime: end } });
   if (!Array.isArray(payload) || payload.some(row => row?.s !== coin || row?.i !== interval)) {
     throw new Error("Unexpected Hyperliquid perpetual candle series");
   }

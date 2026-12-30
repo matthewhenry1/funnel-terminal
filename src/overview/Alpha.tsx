@@ -1,3 +1,4 @@
+import { AlphaTraders } from "./AlphaTraders.js";
 import type { listProfilesOutput } from "../research/profile-contract.js";
 import { QueryClient, QueryClientProvider, skipToken, useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
@@ -170,7 +171,7 @@ function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect,
   inspectToken: (event: MouseEvent<HTMLAnchorElement>, id: string) => void;
   inspectPool: (event: MouseEvent<HTMLAnchorElement>, market: CuratedMarket) => void;
 }) {
-  const [view, setView] = useState<"discover" | "wallets" | "paper" | "equities">("discover");
+  const [view, setView] = useState<"discover" | "wallets" | "traders" | "paper" | "equities">("discover");
   const [network, setNetwork] = useState<DiscoveryNetwork>("");
   const [label, setLabel] = useState<DiscoveryLabel>("");
   const [walletNetwork, setWalletNetwork] = useState<WalletNetwork>("");
@@ -207,6 +208,8 @@ function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect,
     <button type="button" id="alpha-view-discover" aria-pressed={view === "discover"} onClick={() => openView("discover")}>Discover</button>
     {!inspecting && <button type="button" id="alpha-view-wallets" aria-pressed={view === "wallets"}
       onClick={() => openView("wallets")}>Wallets</button>}
+    {!inspecting && <button type="button" id="alpha-view-traders" aria-pressed={view === "traders"}
+      onClick={() => openView("traders")}>Traders</button>}
     {!inspecting && <button type="button" id="alpha-view-paper" aria-pressed={view === "paper"}
       onClick={() => openPaper()}>Paper results</button>}
     {!inspecting && <button type="button" id="alpha-view-equities" aria-pressed={view === "equities"}
@@ -214,7 +217,7 @@ function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect,
   </nav>;
   const tools = <div className="alpha-discovery-tools">
     {navigation}
-    {!inspecting && view !== "equities" && <>
+    {!inspecting && view !== "equities" && view !== "traders" && <>
       <button type="button" className="alpha-source-toggle"
         aria-label={view === "discover" ? "Discovery sources" : view === "wallets" ? "Wallet sources" : "How paper results are measured"}
         title="Sources" popoverTarget={sourcesId + "-" + view}>
@@ -236,6 +239,7 @@ function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect,
     </div>
     {view === "wallets" && !inspecting && <AlphaTopWallets network={walletNetwork} onNetwork={setWalletNetwork}
       robinhood={wallets} solana={leaders} sourcesId={sourcesId + "-wallets"}/>}
+    {view === "traders" && !inspecting && <AlphaTraders active={active}/>}
     {view === "paper" && !inspecting && <PaperHistoryPanel key={paperCursor ?? "latest"} initialCursor={paperCursor}
       sourcesId={sourcesId + "-paper"}/>}
     {view === "equities" && !inspecting && <EquityCoverage active={active} onProfile={onProfile}/>}
