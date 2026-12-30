@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { DataTable, DataTablePanel } from "./DataTable.js";
 import type { PointerEvent, ReactNode } from "react";
 import { AssetMark } from "./AssetMark.js";
 
@@ -156,7 +157,7 @@ export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, s
   const beforeId = activeDrag && otherRows[activeDrag.index]?.id;
   const afterId = activeDrag && !beforeId && otherRows.at(-1)?.id;
 
-  return <section id="watchlist" className="panel watchlist" aria-labelledby="watch-title">
+  return <DataTablePanel id="watchlist" className="watchlist" aria-labelledby="watch-title">
     <div className="section-head">
       <h2 id="watch-title" tabIndex={-1}>Watchlist</h2>
       <div className="watch-controls">
@@ -182,7 +183,7 @@ export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, s
     <p id="watchlist-reorder-help" className="visually-hidden">Drag to reorder, press Alt and an arrow key, or open move options.</p>
     <p className="visually-hidden" role="status" aria-live="polite">{announcement}</p>
     <div className="watchlist-scroll" ref={scrollArea}>
-    <table className="terminal-data-table"><thead><tr>
+    <DataTable><thead><tr>
       <th scope="col" aria-label="Instrument"/>
       {sortHeader("value", "Value (USD)")}
       {sortHeader("change", "Change")}
@@ -243,8 +244,8 @@ export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, s
         </div></th>
         <td>{renderPrice(item)}</td><td>{renderChange(item)}</td><td className="trend">{renderTrend(item)}</td>
       </tr>)}</tbody>
-    </table>
+    </DataTable>
     {rows.length === 0 && <p className="empty" role="status">No instruments of this type.</p>}
     </div>
-  </section>;
+  </DataTablePanel>;
 }

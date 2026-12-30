@@ -450,7 +450,7 @@ main {
   align-items: start;
   margin-top: var(--surface-gap);
 }
-.instrument, .watchlist, .sidebar > .panel, .release-calendar {
+.instrument, .terminal-data-panel, .sidebar > .panel, .release-calendar {
   min-width: 0;
   border-radius: var(--surface-radius);
   box-shadow: var(--surface-shadow);
@@ -481,7 +481,8 @@ main {
 
 .instrument { grid-area: chart; padding: 22px var(--gutter) 16px; background: var(--panel); }
 .instrument-no-feed { margin: 12px 0 0; color: var(--muted); font-size: 13px; }
-.watchlist { grid-area: watchlist; background: var(--section); }
+.watchlist { grid-area: watchlist; }
+.terminal-data-panel { background: var(--section); }
 .panel { min-width: 0; }
 .instrument-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .instrument-trade {
@@ -837,8 +838,15 @@ details p { margin-block: 7px; color: var(--muted); font-size: 12px; }
 .watch-controls > select { margin-left: 0; }
 .watch-controls .watch-order { inline-size: 9em; font-size: 12px; }
 .watch-order select { margin-left: 0; max-inline-size: 100%; field-sizing: content; }
-.watchlist table { width: 100%; border-collapse: collapse; }
+.terminal-data-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .terminal-data-table thead { background: var(--section); }
+.terminal-column-picker {
+  min-width: 0; max-width: 100%; font: inherit; cursor: pointer;
+}
+.terminal-column-picker > button { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; }
+.terminal-column-picker.is-icon { padding-inline: 4px; }
+.terminal-column-picker[data-active] { background: var(--accent-soft); color: var(--accent); }
+.terminal-column-picker svg { display: block; }
 th, td { padding: 4px 8px; text-align: right; white-space: nowrap; }
 thead th { color: var(--muted); font-size: 11px; font-weight: 560; box-shadow: inset 0 -1px var(--border); }
 .watch-sort {
@@ -1137,6 +1145,7 @@ tbody small { display: block; font-weight: 400; }
   select option:checked { background: var(--accent-soft); color: var(--accent); }
   select option:hover { background: var(--soft); }
   select::picker-icon { color: var(--muted); }
+  .terminal-column-picker.is-icon::picker-icon { display: none; }
 }
 
 @media (prefers-contrast: more) {
@@ -1373,13 +1382,13 @@ tbody small { display: block; font-weight: 400; }
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
   @media not all and (prefers-reduced-transparency: reduce) {
     :is(.navigation-rail, .search-dialog,
-        .chart-source dl, .watch-move-options, .wire-update button, .chart-inspection[data-inspecting="true"]) {
+        .chart-source dl, .watch-move-options, .wire-update button, .alpha-filter-panel, .chart-inspection[data-inspecting="true"]) {
       -webkit-backdrop-filter: blur(18px) saturate(145%);
       backdrop-filter: blur(18px) saturate(145%);
       background: var(--glass-sheen), var(--glass-strong);
     }
     .navigation-rail { background-color: var(--glass); }
-    .watchlist, .sidebar > .panel, .release-calendar {
+    .terminal-data-panel, .sidebar > .panel, .release-calendar {
       background: linear-gradient(180deg, light-dark(#ffffff80, #ffffff05), transparent 180px),
         color-mix(in srgb, var(--section) 81%, transparent);
     }

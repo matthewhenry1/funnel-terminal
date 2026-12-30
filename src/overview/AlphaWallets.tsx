@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { DataTable, DataTablePanel } from "./DataTable.js";
 import type { z } from "zod";
 import { formatEther } from "viem";
 import type { alphaWalletsOutput } from "../mcp/contracts.js";
@@ -99,7 +100,7 @@ export function AlphaWallets({ data, error }: { data: WalletBoard | null; error:
   if (error && !coverage || data?.reason === "chain_activity_feed_not_connected") empty = "Wallet activity is temporarily unavailable.";
   else if (!coverage) empty = "Waiting for a complete finalized scan.";
   else if (!totals?.observedSwaps) empty = "No swaps observed in this window.";
-  return <section className="panel alpha-wallets" aria-labelledby="alpha-wallets-title">
+  return <DataTablePanel className="alpha-wallets" aria-labelledby="alpha-wallets-title">
     <header className="alpha-wallets-head">
       <div><h2 id="alpha-wallets-title">Wallet activity</h2><p>Finalized Pons swaps · Robinhood Chain</p></div>
       {coverage && <p className="alpha-wallets-through">{delayed ? "Last verified" : "Through"}{" "}
@@ -110,12 +111,12 @@ export function AlphaWallets({ data, error }: { data: WalletBoard | null; error:
       <strong>{count.format(totals.attributedSwaps)} of {count.format(totals.observedSwaps)} swaps attributed</strong>
       {" · "}{count.format(totals.unattributedSwaps)} unattributed{" · "}{count.format(totals.excludedSwaps)} excluded
     </p>}
-    {rows.length ? <table className="terminal-data-table alpha-wallet-table">
+    {rows.length ? <DataTable className="alpha-wallet-table">
       <caption className="visually-hidden">Addresses with attributed pool activity. Amounts in ETH.</caption>
       <thead><tr><th scope="col">Address</th><th scope="col">Swaps</th><th scope="col" className="alpha-wallet-gross">Gross ETH</th>
         <th scope="col">Net ETH</th><th scope="col"><span className="visually-hidden">Swap evidence</span></th></tr></thead>
       <tbody>{rows.map(wallet => <AddressActivity key={wallet.address} wallet={wallet}/>)}</tbody>
-    </table> : !data && !error ? <RowSkeleton label="Checking wallet activity"/> :
+    </DataTable> : !data && !error ? <RowSkeleton label="Checking wallet activity"/> :
       <p className="alpha-wallets-empty" role="status">{empty}</p>}
     {coverage && <footer className="alpha-wallets-foot">
       {rows.length > 0 && totals && <span>{count.format(rows.length)} of {count.format(totals.addresses)} addresses · By gross pool flow</span>}
@@ -125,5 +126,5 @@ export function AlphaWallets({ data, error }: { data: WalletBoard | null; error:
         <p>Exact token transfers identify the attributed addresses. Gross flow combines buy and sell amounts in ETH. Net flow subtracts sells from buys.</p>
       </details>
     </footer>}
-  </section>;
+  </DataTablePanel>;
 }

@@ -3,6 +3,7 @@ import type { alphaWalletsOutput } from "../mcp/contracts.js";
 import type { walletLeadersOutput } from "../onchain/alpha-wallet-leaders.js";
 import { age, short, stamp } from "./AlphaActivity.js";
 import { AddressActivity } from "./AlphaWallets.js";
+import { ColumnPicker, DataTable, DataTablePanel } from "./DataTable.js";
 import { RowSkeleton } from "./Skeleton.js";
 import "./alpha-wallets.css";
 
@@ -45,14 +46,15 @@ export function AlphaTopWallets({ network, onNetwork, robinhood, solana }: {
   const loading = [robinhoodStatus, solanaStatus].includes("Checking…");
   const countLabel = loading && total === 0 ? "Checking wallets…" : count.format(total) + (total === 1 ? " wallet" : " wallets");
 
-  const networkFilter = <select className="surface-picker" aria-label="Wallet network" value={network}
+  const networkFilter = <ColumnPicker aria-label="Wallet network" value={network} trigger="Network"
+    data-active={Boolean(network) || undefined}
     onChange={event => onNetwork(event.currentTarget.value as WalletNetwork)}>
     <option value="">All networks</option>
     <option value="robinhood">Robinhood Chain</option>
     <option value="solana">Solana</option>
-  </select>;
+  </ColumnPicker>;
 
-  return <section className="alpha-wallets" aria-labelledby="alpha-top-wallets-title">
+  return <DataTablePanel className="alpha-wallets" aria-labelledby="alpha-top-wallets-title">
     <div className="alpha-discovery-toolbar alpha-top-wallets-toolbar">
       <h2 id="alpha-top-wallets-title">Top Wallets</h2>
       <span className="alpha-toolbar-status" role="status">{countLabel}
@@ -62,17 +64,13 @@ export function AlphaTopWallets({ network, onNetwork, robinhood, solana }: {
       </span>
     </div>
     <div className="alpha-top-wallets-scroll" role="region" aria-label="Wallet results" tabIndex={0}>
-      <table className="terminal-data-table alpha-wallet-table alpha-top-wallets-table">
+      <DataTable className="alpha-wallet-table alpha-top-wallets-table">
         <caption className="visually-hidden">Wallets ranked within each network and source window</caption>
         <thead><tr><th scope="col">Wallet</th>
-          <th scope="col" className="alpha-wallet-network" aria-label="Network">
-            <span>Network</span>
-            <div className="alpha-wallet-column-filter">{networkFilter}</div>
-          </th>
+          <th scope="col" className="alpha-wallet-network" aria-label="Network">{networkFilter}</th>
           <th scope="col">Net quote flow</th><th scope="col" className="alpha-wallet-desktop-metric">Activity</th>
           <th scope="col" className="alpha-wallet-desktop-metric">Median hold</th>
           <th scope="col"><span className="visually-hidden">Evidence and history</span></th></tr>
-          <tr className="alpha-wallet-narrow-header"><td colSpan={4}>{networkFilter}</td></tr>
         </thead>
         <tbody>
           {activity.map((wallet, index) => <AddressActivity key={"robinhood:" + wallet.address} wallet={wallet} rank={index + 1}/>)}
@@ -95,7 +93,7 @@ export function AlphaTopWallets({ network, onNetwork, robinhood, solana }: {
               aria-label={"View trade history for " + wallet.address}><span>History </span>↗</a></td>
           </tr>)}
         </tbody>
-      </table>
+      </DataTable>
     </div>
     {total === 0 && (loading ? <RowSkeleton label="Checking top wallets"/> :
       <p className="alpha-wallets-empty">No wallets available for this filter.</p>)}
@@ -115,5 +113,5 @@ export function AlphaTopWallets({ network, onNetwork, robinhood, solana }: {
         </p>}
       </details>
     </footer>
-  </section>;
+  </DataTablePanel>;
 }

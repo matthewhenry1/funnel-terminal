@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
 import type { z } from "zod";
 import type { alphaCandidatesOutput, alphaPaperHistory, alphaTape, alphaToken, alphaWalletsOutput, curatedMarketDirectorySchema, launches } from "../mcp/contracts.js";
-import { AlphaResearchDetail, SwapReceipts, age, formatSwapCount, short, stamp } from "./AlphaActivity.js";
+import { AlphaResearchDetail, SwapReceipts, age, formatSwapCount, stamp } from "./AlphaActivity.js";
 import type { marketSentimentSchema } from "../market/sentiment-schema.js";
 import type { alphaDiscoveryOutput } from "../onchain/alpha-discovery.js";
 import { AlphaDiscovery, type DiscoveryLabel, type DiscoveryNetwork } from "./AlphaDiscovery.js";
@@ -154,15 +154,6 @@ function PoolWalletActivity({ id, poolId }: { id: string; poolId: string }) {
   </details>;
 }
 
-function tickerNames(rows: Array<{ identity: Candidate["identity"]; id: string }>) {
-  const names = rows.map(row => row.identity.symbol || row.identity.name || short(row.id.split(":")[1]));
-  return rows.map((row, index) => {
-    const name = names[index];
-    const shared = rows.some((other, otherIndex) => other.id !== row.id && names[otherIndex].toLowerCase() === name.toLowerCase());
-    return shared ? name + " · " + row.id.slice(-4) : name;
-  });
-}
-
 function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect, inspectToken, inspectPool }: {
   active: boolean; board: Board | null; error: boolean; tokenId?: string | null; poolId?: string | null;
   pools: ReturnType<typeof useAlphaData<z.infer<typeof curatedMarketDirectorySchema>>>;
@@ -170,7 +161,6 @@ function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect,
   inspectToken: (event: MouseEvent<HTMLAnchorElement>, id: string) => void;
   inspectPool: (event: MouseEvent<HTMLAnchorElement>, market: CuratedMarket) => void;
 }) {
-  const now = Date.now();
   const [view, setView] = useState<"discover" | "wallets">("discover");
   const [network, setNetwork] = useState<DiscoveryNetwork>("");
   const [label, setLabel] = useState<DiscoveryLabel>("");
@@ -192,10 +182,6 @@ function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect,
     if (inspecting) setView("discover");
   }, [inspecting]);
 
-  const rows = error || board?.status !== "observed" ? [] : board.candidates;
-  const publications = board?.recentPublications ?? [];
-  const currentTicker = rows.toSorted((left, right) => right.window.throughAt - left.window.throughAt).slice(0, 3);
-  const names = tickerNames(currentTicker.length ? currentTicker : publications);
   function openView(next: typeof view) {
     setView(next);
     focusAfterUpdate("alpha-view-" + next);
@@ -214,27 +200,6 @@ function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect,
   </nav>;
   const tools = <div className="alpha-discovery-tools">
     {navigation}
-    {!inspecting && (currentTicker.length > 0 || publications.length > 0) && <div className="alpha-signal-strip" role="region" aria-label="Robinhood Chain signal ticker">
-      <span>Robinhood</span>
-      {currentTicker.length > 0 ? <ul>{currentTicker.map((candidate, index) => <li key={candidate.id}>
-        <a href={`/alpha/${candidate.id}`} onClick={event => inspect(event, candidate)}>
-          <strong title={candidate.contract}>{names[index]}</strong>
-          <span>{signals[candidate.signal]}</span>
-          <span className="up">{eth(candidate.netWei, true)}</span>
-        </a>
-      </li>)}</ul> : <>
-        <span className="alpha-published-label">Earlier</span>
-        <ul aria-label="Earlier signal publications">{publications.map((publication, index) => <li key={publication.cursor}>
-          <button type="button" onClick={() => openPaper(publication.cursor)} title={signals[publication.signal]}>
-            <strong title={publication.id.split(":")[1]}>{names[index]}</strong>
-            <span>{eth(publication.netWei, true)}</span>
-            <time dateTime={new Date(publication.publishedAt).toISOString()} title={stamp.format(publication.publishedAt)}>
-              {age(publication.publishedAt, now)} ago
-            </time>
-          </button>
-        </li>)}</ul>
-      </>}
-    </div>}
     {!inspecting && view === "discover" && <button type="button" id="alpha-history-toggle" className="glass-control"
       aria-expanded={!!history} aria-controls={history ? "alpha-discovery-history" : undefined}
       onClick={() => history ? setHistory(null) : openPaper()}>Paper history</button>}

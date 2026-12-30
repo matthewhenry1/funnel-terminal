@@ -1,10 +1,11 @@
-import { useState } from "react";
-import type { MouseEvent, ReactNode } from "react";
+import { useId, useState } from "react";
+import type { ChangeEvent, MouseEvent, ReactNode } from "react";
 import type { z } from "zod";
 import type { alphaCandidatesOutput, curatedMarketDirectorySchema, launches } from "../mcp/contracts.js";
 import type { alphaDiscoveryOutput } from "../onchain/alpha-discovery.js";
 import { age, short, stamp, TokenGlyph } from "./AlphaActivity.js";
 import { TokenArtwork } from "./TokenArtwork.js";
+import { ColumnPicker, DataTable, DataTablePanel, TableFilterIcon } from "./DataTable.js";
 import { RowSkeleton } from "./Skeleton.js";
 import "./alpha-discovery.css";
 
@@ -45,7 +46,7 @@ const labelOptions = [
 const volumeOptions = [["", "Any volume"], ["100", "$100+"], ["1000", "$1K+"], ["10000", "$10K+"]];
 const sortOptions = [
   ["marketCap", "Highest market cap"], ["change", "24h gainers"], ["change:asc", "24h losers"], ["volume", "Highest 24h volume"],
-  ["liquidity", "Highest liquidity"], ["signal", "Newest signal"], ["net", "Net ETH flow"], ["gross", "Gross ETH flow"], ["symbol:asc", "Token A–Z"],
+  ["liquidity", "Highest liquidity"], ["signal", "Newest signal"], ["signal:asc", "Oldest signal"], ["net", "Net ETH flow"], ["gross", "Gross ETH flow"], ["symbol:asc", "Token A–Z"],
 ];
 type Reading = { value: number | null; source?: string; scope?: "Pool" | "Token"; at?: number | null; stale?: boolean };
 type Metrics = Record<"marketCap" | "change" | "volume" | "liquidity" | "fdv", Reading>;
@@ -122,7 +123,7 @@ export function AlphaDiscovery({ robinhood, recent, trending, pools, board, boar
 }) {
   const [search, setSearch] = useState("");
   const [minVolume, setMinVolume] = useState("");
-  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filterPanelId = useId();
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const [sort, setSort] = useState<{ key: SortKey; ascending: boolean }>({ key: "marketCap", ascending: false });
   const now = Date.now();
@@ -251,7 +252,7 @@ export function AlphaDiscovery({ robinhood, recent, trending, pools, board, boar
   ].filter(([, status]) => status && status !== "Checking…")
     .map(([source, status]) => `${source} · ${status}`);
   const coverageLabel = [...new Set(coverageIssues)].join(" · ");
-  const filtersActive = Boolean(network || label || minVolume);
+  const filtersActive = Boolean(search || network || label || minVolume);
 
   const searchControl = <label className="alpha-filter-search">
     <svg aria-hidden="true" width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6">
@@ -267,35 +268,50 @@ export function AlphaDiscovery({ robinhood, recent, trending, pools, board, boar
     setSort({ key, ascending: direction === "asc" });
   }
 
-  const networkControl = <select className="surface-picker" aria-label="Network" value={network}
-    onChange={event => onNetwork(event.currentTarget.value as DiscoveryNetwork)}>
-    {networkOptions.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
-  </select>;
-  const labelControl = <select className="surface-picker" aria-label="Discovery label" value={label}
-    onChange={event => onLabel(event.currentTarget.value as DiscoveryLabel)}>
-    {labelOptions.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
-  </select>;
-  const volumeControl = <select className="surface-picker" aria-label="Minimum 24-hour volume in USD" value={minVolume}
-    onChange={event => setMinVolume(event.currentTarget.value)}>
-    {volumeOptions.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
-  </select>;
-  const sortControl = <select className="surface-picker" aria-label="Sort discovery" value={sortValue}
-    onChange={event => selectSort(event.currentTarget.value)}>
-    {sortOptions.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
-    {!sortOptions.some(([value]) => value === sortValue) &&
-      <option value={sortValue}>{columns.find(([key]) => key === sort.key)?.[1]} {sort.ascending ? "↑" : "↓"}</option>}
-  </select>;
+  const networkFilter = {
+    "aria-label": "Network", value: network,
+    onChange: (event: ChangeEvent<HTMLSelectElement>) => onNetwork(event.currentTarget.value as DiscoveryNetwork),
+  };
+  const labelFilter = {
+    "aria-label": "Discovery label", value: label,
+    onChange: (event: ChangeEvent<HTMLSelectElement>) => onLabel(event.currentTarget.value as DiscoveryLabel),
+  };
+  const volumeFilter = {
+    "aria-label": "Minimum 24-hour volume in USD", value: minVolume,
+    onChange: (event: ChangeEvent<HTMLSelectElement>) => setMinVolume(event.currentTarget.value),
+  };
+  const networkChoices = networkOptions.map(([value, name]) => <option key={value} value={value}>{name}</option>);
+  const labelChoices = labelOptions.map(([value, name]) => <option key={value} value={value}>{name}</option>);
+  const volumeChoices = volumeOptions.map(([value, name]) => <option key={value} value={value}>{name}</option>);
+  const signalSort = ["net", "gross", "signal", "signal:asc"].includes(sortValue) ? sortValue : "";
   const columnControls: Partial<Record<Column, ReactNode>> = {
-    symbol: searchControl, network: networkControl, labels: labelControl, volume: volumeControl,
-    signal: <select className="surface-picker" aria-label="Sort by signal activity"
-      value={["net", "gross", "signal"].includes(sortValue) ? sortValue : ""}
-      onChange={event => selectSort(event.currentTarget.value)}>
-      <option value="" disabled>Sort signals</option><option value="signal">Newest signal</option>
+    symbol: <>
+      <div className="alpha-inline-search">{searchControl}</div>
+      <button type="button" className="alpha-filter-toggle" popoverTarget={filterPanelId} aria-label="Search and filter tokens"
+        data-active={filtersActive || undefined} title="Search and filter tokens"><TableFilterIcon/></button>
+    </>,
+    network: <ColumnPicker {...networkFilter} className="alpha-inline-filter is-icon" trigger={<TableFilterIcon/>}
+      data-active={Boolean(network) || undefined} title={network ? networks[network] : "Filter network"}>
+      {networkChoices}
+    </ColumnPicker>,
+    labels: <ColumnPicker {...labelFilter} className="alpha-inline-filter" trigger="Labels"
+      data-active={Boolean(label) || undefined} title={labelOptions.find(([value]) => value === label)?.[1]}>
+      {labelChoices}
+    </ColumnPicker>,
+    volume: <ColumnPicker {...volumeFilter} className="alpha-inline-filter is-icon" trigger={<TableFilterIcon/>}
+      data-active={Boolean(minVolume) || undefined} title={minVolume ? volumeOptions.find(([value]) => value === minVolume)?.[1] : "Filter volume"}>
+      {volumeChoices}
+    </ColumnPicker>,
+    signal: <ColumnPicker aria-label="Sort by signal activity" value={signalSort}
+      trigger={signalSort === "net" ? "Net flow" : signalSort === "gross" ? "Gross flow" : "Signal"}
+      title={sortOptions.find(([value]) => value === signalSort)?.[1]} onChange={event => selectSort(event.currentTarget.value)}>
+      <option value="" disabled>Signal</option><option value="signal">Newest signal</option>
+      <option value="signal:asc">Oldest signal</option>
       <option value="net">Net ETH flow</option><option value="gross">Gross ETH flow</option>
-    </select>,
+    </ColumnPicker>,
   };
 
-  return <section className="alpha-discovery alpha-table-surface" aria-label="Token discovery">
+  return <DataTablePanel className="alpha-discovery" aria-label="Token discovery">
     <div className="alpha-discovery-meta">
       <span className="alpha-toolbar-status" role="status">
         {visible.length || !loading ? `${visible.length} ${visible.length === 1 ? "token" : "tokens"}` : "Checking feeds…"}
@@ -325,34 +341,17 @@ export function AlphaDiscovery({ robinhood, recent, trending, pools, board, boar
         onClick={() => { for (const feed of failedFeeds) void feed.refetch(); }}>Retry</button>
     </div>}
     {paperHistory}
-    <table className="terminal-data-table" aria-label="Alpha discovery">
-      <thead>
-        <tr>{columns.map(([key, caption]) => <th key={key} scope="col" data-col={key} aria-label={caption}
-          aria-sort={sort.key === key ? sort.ascending ? "ascending" : "descending" :
-            key === "signal" && (sort.key === "net" || sort.key === "gross") ? "other" : undefined}>
-          <div className="alpha-discovery-column-label">
-            {key === "labels" ? caption : <button type="button" className="watch-sort" onClick={() => setSort(current => ({
-              key, ascending: current.key === key ? !current.ascending : key === "symbol" || key === "network",
-            }))}>{caption}{sort.key === key && <span aria-hidden="true">{sort.ascending ? " ↑" : " ↓"}</span>}</button>}
-          </div>
-          {columnControls[key] && <div className="alpha-discovery-column-control">{columnControls[key]}</div>}
-        </th>)}</tr>
-        {[9, 7, 4].map(columnCount => <tr key={columnCount} className="alpha-discovery-narrow-header"
-          data-columns={columnCount}><td colSpan={columnCount}>
-          <div className="alpha-discovery-toolbar">
-            {searchControl}
-            <button type="button" className="alpha-filter-toggle" aria-expanded={filtersOpen}
-              aria-controls={`alpha-discovery-filters-${columnCount}`} data-active={filtersActive || undefined}
-              onClick={() => setFiltersOpen(!filtersOpen)}>
-              Filters{filtersActive && <span className="visually-hidden"> active</span>}
-            </button>
-            <div className="alpha-discovery-controls" id={`alpha-discovery-filters-${columnCount}`}
-              role="group" aria-label="Filter tokens" hidden={!filtersOpen}>
-              {networkControl}{labelControl}{volumeControl}{sortControl}
-            </div>
-          </div>
-        </td></tr>)}
-      </thead>
+    <DataTable aria-label="Alpha discovery">
+      <thead><tr>{columns.map(([key, caption]) => <th key={key} scope="col" data-col={key} aria-label={caption}
+        aria-sort={sort.key === key ? sort.ascending ? "ascending" : "descending" :
+          key === "signal" && signalSort ? "other" : undefined}>
+        <div className="alpha-discovery-column-heading">
+          {key !== "labels" && key !== "signal" && <button type="button" className="watch-sort" onClick={() => setSort(current => ({
+            key, ascending: current.key === key ? !current.ascending : key === "symbol" || key === "network",
+          }))}>{caption}{sort.key === key && <span aria-hidden="true">{sort.ascending ? " ↑" : " ↓"}</span>}</button>}
+          {columnControls[key]}
+        </div>
+      </th>)}</tr></thead>
       <tbody>{visible.map(row => {
         const robinhoodId = "4663:" + row.address.toLowerCase();
         const primaryLink = row.market ? `/alpha?pool=${encodeURIComponent(row.market.id)}` : row.network === "robinhood" ?
@@ -420,8 +419,29 @@ export function AlphaDiscovery({ robinhood, recent, trending, pools, board, boar
           </> : <span className="muted">—</span>}</td>
         </tr>;
       })}</tbody>
-    </table>
+    </DataTable>
+    <div className="alpha-filter-panel" popover="auto" id={filterPanelId} role="dialog" aria-label="Discovery filters"
+      onToggle={event => {
+        if (event.currentTarget.matches(":popover-open")) event.currentTarget.querySelector("input")?.focus();
+      }}>
+      <div className="alpha-filter-panel-head">
+        <strong>Search and filter</strong>
+        <button type="button" className="surface-picker" popoverTarget={filterPanelId} popoverTargetAction="hide">Done</button>
+      </div>
+      {searchControl}
+      <div className="alpha-discovery-controls">
+        <label>Network<select className="surface-picker" {...networkFilter}>{networkChoices}</select></label>
+        <label>Labels<select className="surface-picker" {...labelFilter}>{labelChoices}</select></label>
+        <label>24h volume<select className="surface-picker" {...volumeFilter}>{volumeChoices}</select></label>
+        <label>Sort<select className="surface-picker" aria-label="Sort discovery" value={sortValue}
+          onChange={event => selectSort(event.currentTarget.value)}>
+          {sortOptions.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+          {!sortOptions.some(([value]) => value === sortValue) &&
+            <option value={sortValue}>{columns.find(([key]) => key === sort.key)?.[1]} {sort.ascending ? "↑" : "↓"}</option>}
+        </select></label>
+      </div>
+    </div>
     {visible.length === 0 && (loading ? <RowSkeleton label="Loading discovery tokens"/> :
       <p className="alpha-empty" role="status">{rows.size ? "No tokens match these filters." : "No discovery rows available yet."}</p>)}
-  </section>;
+  </DataTablePanel>;
 }
