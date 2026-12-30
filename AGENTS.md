@@ -9,6 +9,7 @@ Read [docs/PLAN.md](docs/PLAN.md) first. It defines scope and links to the activ
 - Markets is for fast scanning and instrument research. Use a large chart, compact macro strip, sortable watchlist and chronological Wire. Keep instrument details reusable across asset classes. Preserve keyboard navigation, visible focus, responsive layouts, native light and dark modes and reduced-motion preferences.
 - Alpha is a cross-network research workspace. Live coverage starts with Robinhood Chain. Favor a sortable discovery table, sourced context, attributable evidence and experiments with measurable outcomes. Start with bounded public chain reads and target zero incremental data cost. Follow the [Alpha contract](docs/ALPHA.md).
 - Trade is a protocol interface. Label simulated quotes, balances and fills. Follow the [Trade contract](docs/TRADE-PLAN.md) for paper execution and the external-wallet boundary. Keep wallet signing material outside Terminal.
+- Show lists of the same entity in one table with shared columns and inline controls above the rows. Use network, venue, status, and time range as filterable fields. Keep search, active filters, and result counts with the table. Keep sorting available from the headers where appropriate, and retain the source, period, and unit of each measurement.
 - Follow the [design guide](docs/DESIGN.md) for every tab. Reuse Markets components and shared CSS for controls, data surfaces and interaction states. Keep the interface unbranded. Funnel is a codename and the repository slug stays `funnel-terminal`.
 
 ## Data and MCP

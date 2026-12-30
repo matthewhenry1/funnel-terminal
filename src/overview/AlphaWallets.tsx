@@ -28,10 +28,15 @@ function Amount({ wei, signed = false }: { wei: string; signed?: boolean }) {
   </span>;
 }
 
-function AddressActivity({ wallet }: { wallet: Wallet }) {
+export function AddressActivity({ wallet, rank }: { wallet: Wallet; rank?: number }) {
   const detailId = useId();
   const [expanded, setExpanded] = useState(false);
   const address = short(wallet.address);
+  const ranked = rank !== undefined;
+  const swaps = <span className="alpha-wallet-counts">
+    <span className={wallet.buys ? "up" : "muted"}>{formatSwapCount(wallet.buys, "buy")}</span>
+    <span className={wallet.sells ? "down" : "muted"}>{formatSwapCount(wallet.sells, "sell")}</span>
+  </span>;
   const flows = [
     { label: "Buys", wei: wallet.poolBuyWei }, { label: "Sells", wei: wallet.poolSellWei },
     { label: "Gross", wei: wallet.poolGrossWei }, { label: "Net", wei: wallet.poolNetWei, signed: true },
@@ -41,11 +46,17 @@ function AddressActivity({ wallet }: { wallet: Wallet }) {
       <th scope="row"><a className="alpha-wallet-address" href={wallet.sourceUrl} target="_blank" rel="noreferrer"
         aria-label={`View address ${wallet.address} in explorer`} title={wallet.address}>
         {address} <span aria-hidden="true">↗</span>
-      </a><small>{count.format(wallet.pools.length)} {wallet.pools.length === 1 ? "pool" : "pools"}</small></th>
-      <td><span className="alpha-wallet-counts"><span className={wallet.buys ? "up" : "muted"}>{formatSwapCount(wallet.buys, "buy")}</span>
-        <span className={wallet.sells ? "down" : "muted"}>{formatSwapCount(wallet.sells, "sell")}</span></span></td>
-      <td className="alpha-wallet-gross"><Amount wei={wallet.poolGrossWei}/></td>
-      <td><Amount wei={wallet.poolNetWei} signed/></td>
+      </a><small>{ranked && <>#{count.format(rank)} · </>}{count.format(wallet.pools.length)} {wallet.pools.length === 1 ? "pool" : "pools"}</small></th>
+      {ranked && <>
+        <td className="alpha-wallet-network">Robinhood Chain<small>Pons · Latest window</small></td>
+        <td className="alpha-wallet-net"><Amount wei={(-BigInt(wallet.poolNetWei)).toString()} signed/> ETH
+          <div className="alpha-wallet-mobile-detail">{swaps}</div></td>
+      </>}
+      <td className={ranked ? "alpha-wallet-desktop-metric" : undefined}>{swaps}</td>
+      {ranked ? <td className="alpha-wallet-desktop-metric">—</td> : <>
+        <td className="alpha-wallet-gross"><Amount wei={wallet.poolGrossWei}/></td>
+        <td><Amount wei={wallet.poolNetWei} signed/></td>
+      </>}
       <td><button className="alpha-wallet-toggle" type="button" aria-expanded={expanded} aria-controls={detailId}
         aria-label={`${expanded ? "Hide" : "Show"} evidence for ${address}`} onClick={() => setExpanded(!expanded)}>
         <span aria-hidden="true">Evidence</span>
@@ -55,7 +66,7 @@ function AddressActivity({ wallet }: { wallet: Wallet }) {
       </button></td>
     </tr>
     <tr className="alpha-wallet-detail-row" id={detailId} hidden={!expanded}>
-      <td colSpan={5}>
+      <td colSpan={ranked ? 6 : 5}>
         {expanded && <>
           <dl className="alpha-wallet-flow" aria-label="Pool flow in ETH">{flows.map(({ label, wei, signed }) => <div key={label}>
             <dt>{label}</dt><dd><Amount wei={wei} signed={signed}/> <small>ETH</small></dd>

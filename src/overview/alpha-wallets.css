@@ -1,6 +1,9 @@
-.alpha-top-wallets-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
-.alpha-top-wallets-head h2 { margin: 0; font-size: 16px; }
-.alpha-top-wallets-head select { min-height: 36px; padding-inline: 10px; }
+.alpha-top-wallets-toolbar h2 { margin: 0; font-size: 15px; }
+.alpha-top-wallets-toolbar .alpha-toolbar-status { margin-inline-start: auto; }
+.alpha-top-wallets-scroll { position: relative; min-width: 0; overflow-x: auto; }
+.alpha-top-wallets-table .alpha-wallet-mobile-detail { display: none; }
+.alpha-top-wallets-table :is(th, td).alpha-wallet-network { text-align: start; }
+.alpha-top-wallets-table td.alpha-wallet-net { white-space: nowrap; font-weight: 640; }
 .alpha-wallets { min-width: 0; border-radius: var(--surface-radius); background: var(--section); box-shadow: var(--surface-shadow); }
 .alpha-wallets-head {
   display: flex; align-items: start; justify-content: space-between; flex-wrap: wrap; gap: 5px 12px;
@@ -9,9 +12,6 @@
 .alpha-wallets-head :is(h2, h3) { margin: 0 0 3px; font-size: 15px; }
 .alpha-wallets-head p, .alpha-wallets-counts, .alpha-wallets-foot { margin: 0; color: var(--muted); font-size: 11px; }
 .alpha-wallets-through { white-space: nowrap; font-variant-numeric: tabular-nums; }
-.alpha-wallet-leaders-scroll { min-width: 0; overflow-x: auto; }
-.alpha-wallet-leaders-table :is(th, td):nth-child(2) { text-align: start; }
-.alpha-wallet-leaders-table :is(th, td):last-child { white-space: nowrap; }
 .alpha-wallets-counts { padding: 0 var(--gutter) 9px; line-height: 1.45; }
 .alpha-wallets-counts strong { color: var(--ink); font-weight: 620; }
 .alpha-wallets-empty { margin: 0; border-top: 1px solid var(--border); padding: 16px var(--gutter); color: var(--muted); font-size: 12px; }
@@ -32,7 +32,7 @@
 .alpha-wallet-address span { font-family: system-ui, sans-serif; font-size: 10px; }
 .alpha-wallet-counts { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 1px 8px; }
 .alpha-wallet-counts span { white-space: nowrap; }
-.alpha-wallet-row > td:nth-last-child(2) { font-weight: 640; }
+.alpha-wallet-table:not(.alpha-top-wallets-table) .alpha-wallet-row > td:nth-last-child(2) { font-weight: 640; }
 .alpha-wallet-toggle {
   display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 36px; min-height: 36px;
   padding: 4px 7px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--muted);
@@ -64,6 +64,10 @@
 .alpha-wallets-foot details p { margin: 5px 0 0; line-height: 1.45; }
 
 @media (max-width: 620px) {
+  .alpha-top-wallets-table .alpha-wallet-mobile-detail { display: block; white-space: normal; }
+  .alpha-top-wallets-table .alpha-wallet-desktop-metric, .alpha-wallet-history span { display: none; }
+  .alpha-top-wallets-table .alpha-wallet-network, .alpha-top-wallets-table th { white-space: normal; }
+  .alpha-top-wallets-table .alpha-wallet-network { font-size: 11px; }
   .alpha-wallet-table :is(th, td) { padding-inline: 5px; }
   .alpha-wallet-table .alpha-wallet-gross, .alpha-wallet-toggle > span { display: none; }
   .alpha-wallet-counts { flex-direction: column; }

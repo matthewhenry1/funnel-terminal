@@ -113,6 +113,7 @@ export function AlphaDiscovery({ robinhood, recent, trending, pools, board, boar
   const [search, setSearch] = useState("");
   const [minVolume, setMinVolume] = useState("");
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [sourcesOpen, setSourcesOpen] = useState(false);
   const [sort, setSort] = useState<{ key: SortKey; ascending: boolean }>({ key: "marketCap", ascending: false });
   const now = Date.now();
   const rows = new Map<string, Row>();
@@ -240,7 +241,7 @@ export function AlphaDiscovery({ robinhood, recent, trending, pools, board, boar
   ].filter(([, status]) => status && status !== "Checking…")
     .map(([source, status]) => `${source} · ${status}`);
   const coverageLabel = [...new Set(coverageIssues)].join(" · ");
-  const filtersActive = Boolean(network || label || minVolume || sort.key !== "marketCap" || sort.ascending);
+  const filtersActive = Boolean(network || label || minVolume);
 
   return <section className="alpha-discovery alpha-table-surface" aria-label="Token discovery">
     <div className="alpha-discovery-toolbar">
@@ -258,7 +259,7 @@ export function AlphaDiscovery({ robinhood, recent, trending, pools, board, boar
         </svg>
         Filters{filtersActive && <span className="visually-hidden"> active</span>}
       </button>
-      <div className="alpha-discovery-controls" id="alpha-discovery-filters" data-open={filtersOpen || undefined}>
+      <div className="alpha-discovery-controls" id="alpha-discovery-filters" role="group" aria-label="Filter tokens" data-open={filtersOpen || undefined}>
         <select className="glass-control" aria-label="Network" value={network} onChange={event => onNetwork(event.currentTarget.value as DiscoveryNetwork)}>
           <option value="">All networks</option>
           {Object.entries(networks).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
@@ -272,44 +273,45 @@ export function AlphaDiscovery({ robinhood, recent, trending, pools, board, boar
           <option value="">Any volume</option><option value="100">$100+</option>
           <option value="1000">$1K+</option><option value="10000">$10K+</option>
         </select>
-        <select className="glass-control alpha-discovery-sort" aria-label="Sort discovery"
-          value={sort.key + (sort.ascending ? ":asc" : "")} onChange={event => {
-            const [key, direction] = event.currentTarget.value.split(":") as [SortKey, string?];
-            setSort({ key, ascending: direction === "asc" });
-          }}>
-          <option value="marketCap">Highest market cap</option><option value="change">24h gainers</option>
-          <option value="change:asc">24h losers</option><option value="volume">Highest 24h volume</option>
-          <option value="liquidity">Highest liquidity</option><option value="signal">Newest signal</option>
-          <option value="net">Net ETH flow</option><option value="gross">Gross ETH flow</option>
-          <option value="symbol:asc">Token A–Z</option>
-          {!["marketCap", "change", "volume", "liquidity", "signal", "net", "gross", "symbol:asc", "change:asc"]
-            .includes(sort.key + (sort.ascending ? ":asc" : "")) &&
-            <option value={sort.key + (sort.ascending ? ":asc" : "")}>{columns.find(([key]) => key === sort.key)?.[1]} {sort.ascending ? "↑" : "↓"}</option>}
-        </select>
+      </div>
+      <select className="glass-control alpha-discovery-sort" aria-label="Sort discovery"
+        value={sort.key + (sort.ascending ? ":asc" : "")} onChange={event => {
+          const [key, direction] = event.currentTarget.value.split(":") as [SortKey, string?];
+          setSort({ key, ascending: direction === "asc" });
+        }}>
+        <option value="marketCap">Highest market cap</option><option value="change">24h gainers</option>
+        <option value="change:asc">24h losers</option><option value="volume">Highest 24h volume</option>
+        <option value="liquidity">Highest liquidity</option><option value="signal">Newest signal</option>
+        <option value="net">Net ETH flow</option><option value="gross">Gross ETH flow</option>
+        <option value="symbol:asc">Token A–Z</option>
+        {!["marketCap", "change", "volume", "liquidity", "signal", "net", "gross", "symbol:asc", "change:asc"]
+          .includes(sort.key + (sort.ascending ? ":asc" : "")) &&
+          <option value={sort.key + (sort.ascending ? ":asc" : "")}>{columns.find(([key]) => key === sort.key)?.[1]} {sort.ascending ? "↑" : "↓"}</option>}
+      </select>
+      <div className="alpha-discovery-meta">
+        <span className="alpha-toolbar-status" role="status">
+          {visible.length || !loading ? `${visible.length} ${visible.length === 1 ? "token" : "tokens"}` : "Checking feeds…"}
+          {coverageLabel && <> · {coverageLabel}</>}
+        </span>
+        <button type="button" className="alpha-source-toggle" aria-expanded={sourcesOpen} aria-controls="alpha-discovery-sources"
+          onClick={() => setSourcesOpen(value => !value)}>Sources</button>
       </div>
     </div>
-    <details className="alpha-sources">
-      <summary>
-        <span>{visible.length || !loading ? `${visible.length} ${visible.length === 1 ? "token" : "tokens"}` : "Checking feeds…"}</span>
-        {coverageLabel && <span role="status">{coverageLabel}</span>}
-        {["change", "volume", "liquidity"].includes(sort.key) && <span>Sorted within pool or token scope</span>}
-        <span className="alpha-source-toggle">Sources</span>
-      </summary>
-      <div className="alpha-discovery-source">
-        {showRobinhood && <span><a href="https://robinhoodchain.blockscout.com/" target="_blank" rel="noreferrer">Pons launches ↗</a>
-          {ponsStatus && " · " + ponsStatus}
-          {launchThrough !== null && <> · Through <time dateTime={new Date(launchThrough).toISOString()}>{stamp.format(launchThrough)}</time></>}
-        </span>}
-        {showRobinhood && launchMetricsStatus && <span>Pons market data · {launchMetricsStatus}
-          {launchMarketCoverage?.retryAt && <> · Next attempt after {stamp.format(launchMarketCoverage.retryAt)}</>}</span>}
-        {showSolana && <span><a href="https://jup.ag/pulse" target="_blank" rel="noreferrer">Jupiter ↗</a>
-          {jupiterStatus(recent) && ` · First pools ${jupiterStatus(recent)?.toLowerCase()}`}
-          {jupiterStatus(trending) && ` · Trending ${jupiterStatus(trending)?.toLowerCase()}`}
-        </span>}
-        <span>Tracked pools{pools.error ? " · Unavailable" : !pools.data ? " · Checking…" : ""}</span>
-        {showRobinhood && <span>Robinhood signals · {boardStatus}</span>}
-      </div>
-    </details>
+    <div className="alpha-discovery-source" id="alpha-discovery-sources" hidden={!sourcesOpen}>
+      {["change", "volume", "liquidity"].includes(sort.key) && <span>Sorted within pool or token scope.</span>}
+      {showRobinhood && <span><a href="https://robinhoodchain.blockscout.com/" target="_blank" rel="noreferrer">Pons launches ↗</a>
+        {ponsStatus && " · " + ponsStatus}
+        {launchThrough !== null && <> · Through <time dateTime={new Date(launchThrough).toISOString()}>{stamp.format(launchThrough)}</time></>}
+      </span>}
+      {showRobinhood && launchMetricsStatus && <span>Pons market data · {launchMetricsStatus}
+        {launchMarketCoverage?.retryAt && <> · Next attempt after {stamp.format(launchMarketCoverage.retryAt)}</>}</span>}
+      {showSolana && <span><a href="https://jup.ag/pulse" target="_blank" rel="noreferrer">Jupiter ↗</a>
+        {jupiterStatus(recent) && ` · First pools ${jupiterStatus(recent)?.toLowerCase()}`}
+        {jupiterStatus(trending) && ` · Trending ${jupiterStatus(trending)?.toLowerCase()}`}
+      </span>}
+      <span>Tracked pools{pools.error ? " · Unavailable" : !pools.data ? " · Checking…" : ""}</span>
+      {showRobinhood && <span>Robinhood signals · {boardStatus}</span>}
+    </div>
     {failedFeeds.length > 0 && <div className="alpha-discovery-error">
       <p role="status">Some discovery feeds are temporarily unavailable.</p>
       <button type="button" className="glass-control" disabled={failedFeeds.some(feed => feed.isFetching)}
