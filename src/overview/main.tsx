@@ -1125,13 +1125,17 @@ function App() {
     requestAnimationFrame(() => document.getElementById("open-search")?.focus({ preventScroll: true }));
   }
 
+  function profileUrl(id: string) {
+    const url = new URL(location.href);
+    url.searchParams.set("company", id);
+    return url.pathname + url.search + url.hash;
+  }
+
   function openProfile(id: string, trigger?: HTMLElement) {
     if (!profileIssuer(id)) return;
     profileTrigger.current = trigger ?? document.getElementById("open-search");
     setSearchOpen(false);
-    const url = new URL(location.href);
-    url.searchParams.set("company", id);
-    history.pushState({ ...history.state, companyOverlay: true }, "", url);
+    history.pushState({ ...history.state, companyOverlay: true }, "", profileUrl(id));
     window.dispatchEvent(new PopStateEvent("popstate"));
   }
 
@@ -1263,12 +1267,20 @@ function App() {
             <div className="instrument-heading">
               <InstrumentTitle id={quote.id} eyebrow={disclosure ? "Private" : quote.id}
                 title={quote.name} headingId="instrument-name" focusable/>
-              {instrumentTradeMarket && <a className="instrument-trade" href={"/trade/" + instrumentTradeMarket.ticker}
-                aria-label={"Trade " + quote.id} onClick={event => {
-                  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                  event.preventDefault();
-                  openTrade(instrumentTradeMarket.ticker);
-                }}>Trade</a>}
+              {(profileIssuer(quote.id) || instrumentTradeMarket) && <div className="instrument-actions">
+                {profileIssuer(quote.id) && <a className="instrument-action" href={profileUrl(quote.id)}
+                  aria-haspopup="dialog" onClick={event => {
+                    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                    event.preventDefault();
+                    openProfile(quote.id, event.currentTarget);
+                  }}>Research</a>}
+                {instrumentTradeMarket && <a className="instrument-action" href={"/trade/" + instrumentTradeMarket.ticker}
+                  aria-label={"Trade " + quote.id} onClick={event => {
+                    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                    event.preventDefault();
+                    openTrade(instrumentTradeMarket.ticker);
+                  }}>Trade</a>}
+              </div>}
             </div>
             {disclosure ? <div className="valuation">
               <PrivateValuation disclosure={disclosure}
@@ -1307,7 +1319,7 @@ function App() {
               <CompanyNews key={quote.id} id={quote.id} name={quote.name} articles={officialWire?.items ?? []}
                 hasFilings={hasCompanyNews(quote.id)} hasReporting={alpacaHistoryIds.includes(quote.id)}/>}
           </section>
-          <Watchlist items={tracked} selectedId={instrument} onProfile={openProfile}
+          <Watchlist items={tracked} selectedId={instrument}
             onSelect={(id, moveFocus) => moveFocus ? focusInstrument(id) : setInstrument(id)}
             sortValue={(item, column) => column === "change" ? displayedChange(item).change :
               item.shareMark?.sharePriceUsd ?? item.disclosure?.valuationUsd ?? item.value}

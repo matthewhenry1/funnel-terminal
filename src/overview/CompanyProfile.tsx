@@ -19,7 +19,12 @@ type Section = keyof typeof groups;
 const date = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" });
 const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 2 });
 const percentage = new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 1, signDisplay: "exceptZero" });
-const labels = { reported: "Reported", planned: "Planned or committed", risk_disclosure: "Disclosed risk" };
+const claimStatus = { reported: "Reported", planned: "Planned or committed", risk_disclosure: "Disclosed risk" };
+const attributes: Record<Claim["category"], string> = {
+  business: "Business", segment: "Segments", growth: "Growth", strategy: "Strategy", investment: "Investment",
+  supplier: "Supplier", customer: "Customer", material: "Material", component: "Component",
+  infrastructure: "Infrastructure", geography: "Geography", regulation: "Regulation", risk: "Risk", catalyst: "Catalyst",
+};
 const metricNames: Record<string, string> = {
   revenue: "Revenue", grossProfit: "Gross profit", operatingIncome: "Operating income", netIncome: "Net income",
   operatingCashFlow: "Operating cash flow", capitalExpenditure: "Capital expenditure", researchAndDevelopment: "R&D",
@@ -51,17 +56,25 @@ function Financials({ profile }: { profile: Profile }) {
 
 function Claims({ claims, documents }: { claims: Claim[]; documents: Profile["documents"] }) {
   if (!claims.length) return <p className="empty">No claims in this section.</p>;
-  return <ul className="profile-claims">{claims.map(claim => {
-    const source = documents.find(document => document.accession === claim.accession);
-    return <li key={claim.id}>
-      <div className="profile-claim-heading"><strong>{claim.subject}</strong><span>{labels[claim.status]}</span></div>
-      <p>{claim.statement}</p>
-      <details><summary>Filing evidence</summary><blockquote>{claim.quote}</blockquote>
-        {source && <a href={source.url}>{source.publisher} · {source.form} · {claim.section} · {date.format(source.publishedAt)}</a>}
-        {source?.role === "counterparty" && <small>Counterparty disclosure</small>}
-      </details>
-    </li>;
-  })}</ul>;
+  const sources = new Map(documents.map(document => [document.accession, document]));
+  return <dl className="profile-attributes">{claims.map(claim => {
+    const source = sources.get(claim.accession);
+    const listedSegments = claim.category === "segment" && claim.terms.length > 0;
+    const attribute = listedSegments ? claim.subject : attributes[claim.category];
+    const value = listedSegments ? claim.terms.join(" · ") : claim.subject;
+    return <div key={claim.id} className="profile-attribute">
+      <dt>{attribute}</dt>
+      <dd><details>
+        <summary><span>{value}</span>{claim.status === "planned" && <small>Planned</small>}</summary>
+        <div className="profile-evidence">
+          <p>{claim.statement}</p>
+          <small>{claimStatus[claim.status]}{source?.role === "counterparty" && " · Counterparty disclosure"}</small>
+          <blockquote>{claim.quote}</blockquote>
+          {source && <a href={source.url}>{source.publisher} · {source.form} · {claim.section} · {date.format(source.publishedAt)}</a>}
+        </div>
+      </details></dd>
+    </div>;
+  })}</dl>;
 }
 
 function useProfileGeneration(id: string, enabled: boolean) {

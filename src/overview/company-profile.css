@@ -22,41 +22,52 @@
   .company-profile .profile-table :is(th, td) { padding-inline: 4px; }
 }
 .profile-table :is(th, td):not(:first-child) { text-align: right; }
-.profile-table small, .profile-claims small { display: block; color: var(--muted); }
+.profile-table small, .profile-evidence small { display: block; color: var(--muted); }
 .profile-claims { list-style: none; padding: 0; margin: 0; }
 .profile-claims li { padding: 12px 0; border-top: 1px solid var(--border); }
-.profile-claim-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
-.profile-claim-heading span, .profile-claims summary { color: var(--muted); font-size: 12px; }
-.profile-claims p { margin: 5px 0; }
-.profile-claims blockquote { margin: 8px 0; padding: 0 0 0 12px; border-inline-start: 2px solid var(--border); }
+.profile-attributes { margin: 0; }
+.profile-attribute {
+  display: grid;
+  grid-template-columns: minmax(98px, 25%) minmax(0, 1fr);
+  gap: 10px;
+  border-top: 1px solid var(--border);
+}
+.profile-attribute dt { padding-block: 8px; color: var(--muted); overflow-wrap: anywhere; }
+.profile-attribute dd { margin: 0; min-width: 0; }
+.profile-attribute summary {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding-block: 8px;
+  font-weight: 550;
+  list-style: none;
+}
+.profile-attribute summary::-webkit-details-marker { display: none; }
+.profile-attribute summary > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.profile-attribute summary small { font-weight: 400; color: var(--muted); }
+.profile-attribute summary::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border: solid var(--muted);
+  border-width: 0 1px 1px 0;
+  transform: rotate(45deg);
+  align-self: center;
+  margin-inline: 3px;
+}
+.profile-attribute details[open] > summary::after { transform: rotate(225deg); }
+.profile-evidence { padding-block: 0 12px; }
+.profile-evidence p, .profile-claims p { margin: 5px 0; }
+.profile-evidence blockquote { margin: 8px 0; padding-inline-start: 12px; border-inline-start: 2px solid var(--border); }
+@media (pointer: coarse) {
+  .profile-attribute summary { min-height: 44px; }
+  .profile-attribute :is(dt, summary) { padding-block: 12px; }
+}
 .profile-shell summary { cursor: pointer; }
 .profile-footer { border-top: 1px solid var(--border); padding: 10px 16px; overflow: auto; max-height: 28dvh; }
 .profile-footer details { margin-top: 4px; }
 .profile-footer ul { padding-inline-start: 20px; }
-.watch-company { flex: 1; min-width: 0; }
-.watchlist .watch-company .watch-select { min-height: 24px; padding-block: 0; }
-.watch-company .watch-profile {
-  display: block;
-  max-width: 100%;
-  padding: 1px 4px;
-  border-color: transparent;
-  background: transparent;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--muted);
-  font-size: 11px;
-  text-align: start;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-@media (pointer: coarse) {
-  .watchlist .watch-company :is(.watch-select, .watch-profile) { min-height: 28px; }
-}
-@container (width < 128px) {
-  .watch-company .watch-profile { margin-inline: auto; }
-}
-
 .profile-generation { padding: 0 16px 16px; }
 .profile-generation p, .profile-draft { color: var(--muted); }
 .profile-generation form { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; }

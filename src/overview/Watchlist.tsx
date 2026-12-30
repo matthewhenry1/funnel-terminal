@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import type { PointerEvent, ReactNode } from "react";
-import { profileIssuer } from "../research/coverage.js";
 import { AssetMark } from "./AssetMark.js";
 
 type Instrument = { id: string; name: string; group: string };
@@ -20,11 +19,10 @@ function readOrder(): string[] {
   }
 }
 
-export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, onProfile, sortValue, renderPrice, renderChange, renderTrend }: {
+export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, sortValue, renderPrice, renderChange, renderTrend }: {
   items: T[];
   selectedId: string;
   onSelect: (id: string, moveFocus: boolean) => void;
-  onProfile: (id: string, trigger: HTMLButtonElement) => void;
   sortValue: (item: T, column: NumericSort) => number | null;
   renderPrice: (item: T) => ReactNode;
   renderChange: (item: T) => ReactNode;
@@ -236,19 +234,12 @@ export function Watchlist<T extends Instrument>({ items, selectedId, onSelect, o
               <button type="button" disabled={index === rows.length - 1} onClick={() => move(item.id, index + 1, true)}>Move down</button>
             </div>}
           </div>}
-          {profileIssuer(item.id) ? <div className="watch-company">
-            <button type="button" className="watch-select" aria-pressed={item.id === selectedId}
-              onClick={event => onSelect(item.id, event.detail === 0 || window.matchMedia("(width < 1100px)").matches)}>
-              <AssetMark id={item.id}/><span>{item.id}</span>
-            </button>
-            <button type="button" className="watch-profile" aria-haspopup="dialog" aria-label={item.name + " company profile"}
-              onClick={event => onProfile(item.id, event.currentTarget)}>{item.name}</button>
-          </div> : <button className="watch-select" title={item.group === "private" ? item.name : item.id + " · " + item.name}
+          <button className="watch-select" title={item.group === "private" ? item.name : item.id + " · " + item.name}
             aria-pressed={item.id === selectedId} onClick={event =>
             onSelect(item.id, event.detail === 0 || window.matchMedia("(width < 1100px)").matches)}>
             <AssetMark id={item.id}/><span>{item.group === "private" ? item.name : item.id}
               <small>{item.group === "private" ? "Private" : item.name}</small></span>
-          </button>}
+          </button>
         </div></th>
         <td>{renderPrice(item)}</td><td>{renderChange(item)}</td><td className="trend">{renderTrend(item)}</td>
       </tr>)}</tbody>

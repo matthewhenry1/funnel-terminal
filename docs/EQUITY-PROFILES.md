@@ -6,7 +6,7 @@ Build persistent research coverage for the listed companies in the Markets watch
 
 Pilot AAPL, NVDA and MSFT to test materials and manufacturing exposure, semiconductor supply and export controls, and cloud infrastructure investment. Expand to the remaining watchlist issuers as their listings, SEC identities and disclosures are verified. Use the existing instrument ID to link the watchlist and charts, and the SEC CIK to identify the reporting issuer across ticker changes. Show partial and unavailable coverage explicitly.
 
-Open the overlay through the company name in the watchlist, the Company Profile result in Cmd+K or Ctrl+K, or Alpha’s Equities table. Keep chart selection available. Reuse Markets controls and data surfaces, support deep links to the same company, and return focus to the invoking control on close. Follow the [design guide](DESIGN.md) for small screens, keyboard access and color schemes.
+Open the overlay with **Research** beside **Trade** in the chart header, the Company Profile result in Cmd+K or Ctrl+K, or Alpha’s Equities table. Watchlist rows select the chart. Show compact attribute and value rows with expandable filing evidence. Reuse Markets controls and data surfaces, support deep links to the same company, and return focus to the invoking control on close. Follow the [design guide](DESIGN.md) for small screens, keyboard access and color schemes.
 
 | Section | Information |
 | --- | --- |
@@ -44,7 +44,7 @@ To evaluate a sell-the-news hypothesis, reconstruct which facts and expectations
 
 ## Generate a first profile
 
-Open an eligible issuer from the watchlist, Cmd+K or Alpha's Equities table and choose **Generate profile**. The control appears when the issuer has no reviewed profile. The local Worker uses `OPENAI_API_KEY` and `SEC_USER_AGENT` from the ignored development settings. The hosted route requires the same provider credentials plus a separate URL-safe `EQUITY_PROFILE_GENERATION_TOKEN` of at least 32 characters. Enter that research token in the dialog or send it as an MCP Bearer token. The browser holds the token in memory for the request.
+Open an eligible issuer through chart Research, Cmd+K or Alpha's Equities table and choose **Generate profile**. The control appears when the issuer has no reviewed profile. The local Worker uses `OPENAI_API_KEY` and `SEC_USER_AGENT` from the ignored development settings. The hosted route requires the same provider credentials plus a separate URL-safe `EQUITY_PROFILE_GENERATION_TOKEN` of at least 32 characters. Enter that research token in the dialog or send it as an MCP Bearer token. The browser holds the token in memory for the request.
 
 MCP clients connect to `/mcp/research` and call `generate_company_profile` with `{ "instrumentId": "ANT" }`. Read progress and the finished draft with `get_company_profile_generation`. The browser sends the same instrument ID to `POST /api/company-profile-generation` and polls with `GET` while the dialog is open and the job is active.
 
@@ -73,7 +73,7 @@ Use `list_company_profiles`, `get_company_profile`, `list_company_profile_revisi
 
 ## Rollout and acceptance
 
-1. Publish the pilot profiles in the watchlist overlay and through a shared API and MCP read. Verify matching profile revisions and show source and fiscal-period coverage for each metric.
+1. Publish the pilot profiles in the chart’s research overlay and through a shared API and MCP read. Verify matching profile revisions and show source and fiscal-period coverage for each metric.
 2. Add sourced relationships and verify the Apple exposure path, including links to both parties' disclosures. Check that a duplicate filing changes no accepted claims and a correction preserves the earlier revision.
 3. Match retained Wire items to supported exposures in Alpha. Show the evidence chain and unknowns. Include supported holdings where a verified holding maps to a covered instrument.
 4. Replay selected events against retained prices and explicit benchmarks. Compare hypotheses against a defined baseline before considering paper experiments. Verify reconnects and point-in-time reads across browser and MCP.

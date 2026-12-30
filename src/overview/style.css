@@ -483,13 +483,14 @@ main {
 .instrument-no-feed { margin: 12px 0 0; color: var(--muted); font-size: 13px; }
 .watchlist { grid-area: watchlist; background: var(--section); }
 .panel { min-width: 0; }
-.instrument-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.instrument-trade {
+.instrument-heading { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 12px; }
+.instrument-actions { margin-inline-start: auto; display: flex; gap: 6px; }
+.instrument-action {
   flex-shrink: 0; min-height: 30px; display: inline-flex; align-items: center;
   padding-inline: 10px; border: 1px solid var(--border); border-radius: 7px;
   color: var(--accent); font-size: 12px; text-decoration: none;
 }
-.instrument-trade:hover { text-decoration: underline; }
+.instrument-action:hover { text-decoration: underline; }
 .instrument-title { display: flex; align-items: center; gap: 11px; min-width: 0; }
 .instrument h2 { font-size: 20px; line-height: 24px; scroll-margin-top: 76px; font-weight: 630; letter-spacing: -.025em; }
 .eyebrow { color: var(--muted); font-size: 11px; }
@@ -1064,7 +1065,7 @@ tbody small { display: block; font-weight: 400; }
   .wire, .wire-feed { overflow: clip; }
   .markets-workspace :is(#markets-top, #instrument-name, #watch-title, #wire-panel, .official-posts) { scroll-margin-top: var(--markets-anchor-top); }
   .wire-update { top: calc(var(--markets-anchor-top) - 14px); }
-  .instrument-trade { min-height: 44px; }
+  .instrument-action { min-height: 44px; }
   .bar-inner { grid-template-columns: 1fr minmax(100px, 240px) auto; gap: 9px; }
 }
 @media (max-width: 500px) {
