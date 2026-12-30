@@ -125,7 +125,7 @@ Local D1 verification reported one row read, one row written for a changed board
 
 ### Top Wallets snapshot
 
-The existing minute cron dispatches a wallet leaderboard refresh at :05 and :35. This is one fixed PumpData page, at most 48 upstream requests per UTC day, and one existing Alpha status record per successful or failed poll. A throttle holds the provider for two hours or the longer Retry-After interval. Browser and MCP read the same snapshot with a primary-key lookup and make no provider calls. The collector coalesces concurrent refreshes. The local SQLite check uses the primary-key index on the Alpha schema. This slice uses the existing retention and D1 schema.
+The existing minute cron checks the wallet collector at :05 and :35. The collector polls one fixed PumpData page at most 24 times per UTC day. It saves the next eligible slot before calling the provider and keeps the last successful snapshot during failures. A throttle backs off from two hours, a temporary failure from one hour, and a denial from 24 hours. Consecutive failures double the hold up to 24 hours, and a longer Retry-After takes precedence. Redirects never trigger a second request. The collector logs the status and retry time on failure transitions. Browser and MCP use one primary-key lookup and make zero provider calls. The collector coalesces concurrent refreshes. A local Workerd check used a captured 12-wallet snapshot. A refresh with a retained snapshot measured three SQLite reads and two writes. A cold refresh measured one read and three writes, including the initial index entry. A skipped refresh and a public snapshot read each measured one read and no writes. This slice uses the existing retention and D1 schema.
 
 ## 5. Build for a quota interruption
 

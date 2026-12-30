@@ -12,7 +12,7 @@ import { alphaCandidateHistoryMs, alphaCandidateLookbackMs, alphaCandidates, def
 import { advancePoolTape, emptyPoolTape, poolTapeDisplayLimit } from "../onchain/alpha-pool-tape.js";
 import { confirmPonsPaperQuote, observePonsPaperQuote, paperQuoteDelayMs, paperQuoteGraceMs, paperQuoteHorizons,
   paperExitResults, paperQuoteInputWei, ponsNativePoolKey, ponsQuoter } from "../onchain/alpha-paper-quotes.js";
-import { pollWalletLeaders, walletLeadersReading } from "../onchain/alpha-wallet-leaders.js";
+import { nextWalletLeadersPoll, pollWalletLeaders, walletLeadersReading } from "../onchain/alpha-wallet-leaders.js";
 import { emptyAlphaWallets, summarizeWalletActivity } from "../onchain/robinhood-wallet-activity.js";
 import { emptyAlphaTape, RobinhoodTape } from "../onchain/robinhood-tape.js";
 
@@ -702,8 +702,16 @@ export class AlphaCollector {
     const previous = this.walletLeadersRecord();
     const now = Date.now();
     if (previous?.retryAt > now) return;
+    const store = record => this.sql.exec(`INSERT INTO alpha_status (key, payload) VALUES ('wallet-leaders', ?)
+      ON CONFLICT(key) DO UPDATE SET payload = excluded.payload`, JSON.stringify(record));
+    store({ ...previous, retryAt: nextWalletLeadersPoll(now) });
     const next = await pollWalletLeaders(previous, now);
-    this.sql.exec("INSERT OR REPLACE INTO alpha_status VALUES ('wallet-leaders', ?)", JSON.stringify(next));
+    store(next);
+    if (next.reason && (next.reason !== previous?.reason || next.httpStatus !== previous?.httpStatus)) {
+      console.warn("Alpha wallet leaderboard refresh delayed", {
+        source: "PumpData", reason: next.reason, httpStatus: next.httpStatus, retryAt: next.retryAt,
+      });
+    }
   }
 
   wallets({ id, poolId } = {}) {

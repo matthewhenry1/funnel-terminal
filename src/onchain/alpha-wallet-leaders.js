@@ -5,7 +5,19 @@ import { solanaMainnetId } from "./network-ids.js";
 
 const limit = 12;
 const sourceUrl = "https://pumpdata.fun/wallets/top?followable=1&limit=" + limit;
-const interval = 30 * 60_000;
+const dispatchInterval = 30 * 60_000;
+const pollInterval = 2 * dispatchInterval;
+const maxBackoff = 24 * pollInterval;
+
+export function nextWalletLeadersPoll(now) {
+  return Math.floor(now / dispatchInterval) * dispatchInterval + pollInterval;
+}
+
+function retryAfterAt(value, now) {
+  if (!value) return 0;
+  const at = /^\d+$/.test(value) ? now + Number(value) * 1000 : Date.parse(value);
+  return Number.isFinite(at) && at > now ? Math.min(at, 8.64e15) : 0;
+}
 const epoch = z.number().int().nonnegative();
 const count = z.number().int().nonnegative();
 const address = z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/).refine(value => bs58.decode(value).length === 32);
@@ -49,7 +61,7 @@ export const walletLeadersOutput = z.strictObject({
 export function walletLeadersReading(record, now = Date.now()) {
   const snapshot = record?.snapshot;
   const reason = record?.reason ?? (!snapshot ? "pending_collection" :
-    now - snapshot.retrievedAt >= 2 * interval ? "refresh_overdue" : null);
+    now - snapshot.retrievedAt >= 2 * pollInterval ? "refresh_overdue" : null);
   return {
     chain: solanaMainnetId, quoteUnit: "SOL", window: "lifetime", basis: "net_sol_spent_and_received_on_covered_swaps",
     source: "PumpData", sourceUrl, state: !snapshot ? "unavailable" : reason ? "stale" : "observed", reason,
@@ -58,27 +70,40 @@ export function walletLeadersReading(record, now = Date.now()) {
 }
 
 export async function pollWalletLeaders(previous, now = Date.now()) {
-  const failed = (reason, retryAfter) => {
-    const until = retryAfter && (/^\d+$/.test(retryAfter) ? now + Number(retryAfter) * 1_000 : Date.parse(retryAfter));
-    const hold = reason === "rate_limited" ? 4 * interval : interval;
-    return { ...previous, reason, retryAt: Math.max(now + hold, Number.isSafeInteger(until) ? until : 0) };
+  const failed = (reason, httpStatus = null, retryAfter = null) => {
+    const failures = Math.min((previous?.failures ?? 0) + 1, 6);
+    const minimum = reason === "source_denied" ? maxBackoff :
+      reason === "rate_limited" ? 2 * pollInterval : pollInterval;
+    const delay = Math.min(minimum * 2 ** (failures - 1), maxBackoff);
+    return { ...previous, reason, httpStatus, failures, retryAt: Math.max(now + delay, retryAfterAt(retryAfter, now)) };
   };
   try {
-    const response = await fetch(sourceUrl, { headers: { Accept: "application/json" }, redirect: "error",
+    // The Worker's compatibility date predates support for redirect: "error".
+    // Inspect 3xx responses without following them or issuing a second request.
+    const response = await fetch(sourceUrl, { headers: { Accept: "application/json" }, redirect: "manual",
       signal: AbortSignal.timeout(5_000) });
-    if (!response.ok) return failed(response.status === 429 ? "rate_limited" : "source_unavailable", response.headers.get("Retry-After"));
+    if (!response.ok) {
+      const { status } = response;
+      const reason = status === 429 ? "rate_limited" :
+        [401, 402, 403].includes(status) ? "source_denied" :
+        status >= 300 && status < 400 ? "unexpected_redirect" : "source_unavailable";
+      await response.body?.cancel().catch(() => {});
+      return failed(reason, status, response.headers.get("Retry-After"));
+    }
     const parsed = providerBoard.safeParse(JSON.parse(await readFeed(response, "utf-8", 48 * 1024)));
-    if (!parsed.success) return failed("invalid_snapshot");
+    if (!parsed.success) return failed("invalid_snapshot", response.status);
     const { wallets, total } = parsed.data;
     return {
-      reason: null, retryAt: (Math.floor(now / interval) + 1) * interval,
+      reason: null, failures: 0, retryAt: nextWalletLeadersPoll(now),
       snapshot: { retrievedAt: Date.now(), total, rows: wallets.map(wallet => ({
         rank: wallet.rank, address: wallet.address, netFlowSol: wallet.pnl_sol, coins: wallet.coins,
         recentMedianHoldSeconds: wallet.recent?.median_hold_s ?? null,
         sourceUrl: "https://pumpdata.fun/wallet/" + wallet.address,
       })) },
     };
-  } catch {
+  } catch (error) {
+    if (error instanceof SyntaxError) return failed("invalid_snapshot");
+    if (error?.name === "TimeoutError" || error?.name === "AbortError") return failed("source_timeout");
     return failed("source_unavailable");
   }
 }

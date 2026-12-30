@@ -146,7 +146,7 @@ Before adding any high-cardinality CMC feed, use the endpoint's documented credi
 
 ## Alpha discovery and wallet sources
 
-[PumpData’s wallet leaderboard](https://pumpdata.fun/pump-fun-api) exposes bounded keyless lifetime net SOL flow over Pump and PumpSwap. Terminal reads a fixed page of 12 rows every 30 minutes, keeps the provider name next to the ranking and shares a compact retained observation with the browser and MCP. The API terms permit use of answers inside products with attribution. Longer ranked windows, verified realized basis and Terminal’s own delayed follower results need separate evidence. [PumpData API terms](https://pumpdata.fun/terms)
+[PumpData’s wallet leaderboard](https://pumpdata.fun/pump-fun-api) exposes bounded keyless lifetime net SOL flow over Pump and PumpSwap. Terminal reads at most one fixed page of 12 rows per hour, keeps the provider name next to the ranking and shares a compact retained observation with the browser and MCP. The API terms permit use of answers inside products with attribution. Longer ranked windows, verified realized basis and Terminal’s own delayed follower results need separate evidence. [PumpData API terms](https://pumpdata.fun/terms)
 
 
 | Provider | Verified use | Availability and decision |

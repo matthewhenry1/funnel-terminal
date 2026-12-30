@@ -1585,12 +1585,21 @@ test("wallet leaders refresh on a bounded schedule and preserve one snapshot acr
   const address = "EqEdxrpkb2X85xzhMgbMSQeomzTo4La9N1KvJfvCRafk";
   let now = Date.UTC(2026, 11, 30, 0, 35);
   t.mock.method(Date, "now", () => now);
+  const hour = 60 * 60_000;
   let polls = 0;
+  const logs = t.mock.method(console, "warn", () => {});
   t.mock.method(globalThis, "fetch", async (url, init) => {
     assert.equal(String(url), "https://pumpdata.fun/wallets/top?followable=1&limit=12");
-    assert.equal(init.redirect, "error");
+    assert.equal(init.redirect, "manual");
     polls++;
+    if (polls === 1) {
+      assert.equal(new AlphaCollector(state).walletLeadersRecord().retryAt, now + 55 * 60_000);
+    }
     if (polls === 2) return new Response(null, { status: 429, headers: { "Retry-After": "10800" } });
+    if (polls === 3) return new Response(null, { status: 302, headers: { Location: "https://elsewhere.example" } });
+    if (polls === 4) return new Response(null, { status: 403 });
+    if (polls === 5) return new Response(null, { status: 503 });
+    if (polls === 6) return new Response(null, { status: 503 });
     return Response.json({ sort: "own", followable_only: true, total: 380, wallets: [
       { rank: 1, address, pnl_sol: 123.25, coins: 18, recent: { median_hold_s: 895 }, follower: { arbitrary: 1 } },
     ] });
@@ -1623,18 +1632,54 @@ test("wallet leaders refresh on a bounded schedule and preserve one snapshot acr
   assert.equal(result.isError, undefined);
   assert.deepEqual(result.structuredContent, observed);
   assert.equal(polls, 1);
-  now += 30 * 60_000;
+  now += hour / 2;
+  await new AlphaCollector(state).refreshWalletLeaders();
+  assert.equal(polls, 1);
+  now += hour / 2;
   await collect();
   const stale = await (await read()).json();
   assert.equal(stale.state, "stale");
   assert.equal(stale.reason, "rate_limited");
   assert.equal(stale.retrievedAt, observed.retrievedAt);
   assert.deepEqual(stale.rows, observed.rows);
-  now += 2 * 60 * 60_000 + 30 * 60_000;
   const restarted = new AlphaCollector(state);
+  const throttleAt = now;
+  now += 2 * hour + hour / 2;
   await restarted.refreshWalletLeaders();
   assert.equal(polls, 2);
-  now += 30 * 60_000;
+  assert.equal(restarted.walletLeadersRecord().retryAt, throttleAt + 3 * hour);
+
+  now += hour / 2;
   await restarted.refreshWalletLeaders();
   assert.equal(polls, 3);
+  assert.equal(restarted.walletLeadersRecord().reason, "unexpected_redirect");
+  assert.equal(restarted.walletLeadersRecord().retryAt, now + 2 * hour);
+
+  now += 2 * hour;
+  await restarted.refreshWalletLeaders();
+  assert.equal(polls, 4);
+  assert.equal(restarted.walletLeadersRecord().reason, "source_denied");
+  assert.equal(restarted.walletLeadersRecord().retryAt, now + 24 * hour);
+  now += 23 * hour;
+  await restarted.refreshWalletLeaders();
+  assert.equal(polls, 4);
+
+  now += hour;
+  await restarted.refreshWalletLeaders();
+  assert.equal(polls, 5);
+  assert.equal(restarted.walletLeadersRecord().reason, "source_unavailable");
+  assert.equal(restarted.walletLeadersRecord().retryAt, now + 8 * hour);
+  now += 8 * hour;
+  await restarted.refreshWalletLeaders();
+  assert.equal(polls, 6);
+  assert.equal(restarted.walletLeadersRecord().retryAt, now + 16 * hour);
+  assert.equal(logs.mock.callCount(), 4);
+  assert.deepEqual((await (await read()).json()).rows, observed.rows);
+
+  now += 16 * hour;
+  await restarted.refreshWalletLeaders();
+  assert.equal(polls, 7);
+  assert.equal(restarted.walletLeadersRecord().failures, 0);
+  assert.equal(restarted.walletLeadersRecord().retryAt, now + 55 * 60_000);
+  assert.equal((await (await read()).json()).state, "observed");
 });
