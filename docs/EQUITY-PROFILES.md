@@ -42,11 +42,21 @@ A match should trace neodymium through magnets and the supply agreement to AAPL.
 
 To evaluate a sell-the-news hypothesis, reconstruct which facts and expectations were available when the headline was received. Examine comparable pre- and post-event returns against a stated benchmark and relevant peers, relative volume and prior disclosures. Report the measurement window and coverage. A price move near a headline leaves causation unresolved.
 
+## Generate a first profile
+
+Open an eligible issuer from the watchlist, Cmd+K or Alpha's Equities table and choose **Generate profile**. The control appears when the issuer has no reviewed profile. The local Worker uses `OPENAI_API_KEY` and `SEC_USER_AGENT` from the ignored development settings. The hosted route requires the same provider credentials plus a separate URL-safe `EQUITY_PROFILE_GENERATION_TOKEN` of at least 32 characters. Enter that research token in the dialog or send it as an MCP Bearer token. The browser holds the token in memory for the request.
+
+MCP clients connect to `/mcp/research` and call `generate_company_profile` with `{ "instrumentId": "ANT" }`. Read progress and the finished draft with `get_company_profile_generation`. The browser sends the same instrument ID to `POST /api/company-profile-generation` and polls with `GET` while the dialog is open and the job is active.
+
+A single Durable Object queues eligible issuers, processes one at a time, and keeps one durable job per issuer. Duplicate requests return the existing job. Closing the dialog leaves the job running. Collection includes an S-1 and its latest matching amendment if an issuer has yet to file an annual report. A failed or interrupted job can be requested again if it stopped before reaching OpenAI. If a paid request may already have been submitted, the queue preserves that failure for operator review.
+
+Generated drafts appear with their evidence and a review-pending label. Reviewed research remains available through the published profile reads. To review an app-generated draft, save the JSON response from `GET /api/company-profile-generation?instrumentId=ANT` or the structured MCP status result. Run `npm run equity:profiles -- import-draft ANT /path/to/status.json` to copy it into the review directory. This step does not call providers. Use the review and publication workflow below to release an approved revision. The queue adds no cron trigger and starts work only on explicit requests. Enabling a new ticker still requires a verified listing and SEC identity.
+
 ## Run and review the pilot
 
 Local and hosted builds read the same checked-in revisions. AAPL, NVDA and MSFT ship with manually reviewed SEC excerpts and three years of available annual facts. Other covered watchlist companies show their publication status in Alpha. Collection and publication run as local commands. Browser and MCP requests perform zero provider calls and zero database reads or writes for this pilot. Publishing updates the bundled snapshot for the next build.
 
-Use Node 22. Set `SEC_USER_AGENT` to your organization and contact email, and provide `OPENAI_API_KEY` in the collector process environment. Keep these collector settings local and omit them from the Worker deployment secrets file. See the [OpenAI API quickstart](https://developers.openai.com/api/docs/quickstart).
+Use Node 22. Set `SEC_USER_AGENT` to your organization and contact email, and provide `OPENAI_API_KEY` in the collector process environment. The default read-only Worker build needs neither credential. Configure them on a hosted Worker only when enabling authorized profile generation. See the [OpenAI API quickstart](https://developers.openai.com/api/docs/quickstart).
 
 ```sh
 npm run equity:profiles -- collect AAPL
@@ -57,7 +67,7 @@ After collection, open `.equity-profile-work/AAPL.draft.json`, check each statem
 
 The default is the pinned `gpt-5.4-nano-2026-03-17` snapshot at $0.20 per million input tokens and $1.25 per million output tokens. For example, 25,000 input and 3,000 output tokens cost about $0.00875. The CLI reports actual billed token counts from new completions. Set `EQUITY_PROFILE_MODEL` to evaluate another Responses model with Structured Outputs against the same evidence. [GPT-5.4 nano pricing and capabilities](https://developers.openai.com/api/docs/models/gpt-5.4-nano)
 
-Collection covers the latest annual report, the latest subsequent quarterly report where available, their latest matching amendments, one recent material current report and the named Apple counterparty filing. Each document sends at most 18 excerpts of up to 3,000 characters to a single schema-constrained request capped at 6,000 output tokens. Identical inputs reuse local results keyed by issuer, accession, passages, extraction version and model. Only exact contiguous quotes from the submitted excerpt are accepted for review. A successful quote match establishes provenance. Review checks whether it supports the full claim. Company Facts are retrieved separately and annual history uses standard US GAAP tags and source accessions.
+Collection covers the latest annual report or an initial S-1, the latest subsequent quarterly report where available, their latest matching amendments, one recent material current report and the named Apple counterparty filing. Collection reads up to 4 MB per filing body and reports truncated coverage. Each document sends at most 18 excerpts of up to 3,000 characters to a single schema-constrained request capped at 6,000 output tokens. Identical inputs reuse local results keyed by issuer, accession, passages, extraction version and model. Only exact contiguous quotes from the submitted excerpt are accepted for review. A successful quote match establishes provenance. Review checks whether it supports the full claim. Company Facts are retrieved separately and annual history uses standard US GAAP tags and source accessions.
 
 Use `list_company_profiles`, `get_company_profile`, `list_company_profile_revisions` and `search_company_exposures`, or read `market://companies/{instrumentId}/profile` for a published snapshot. See the [MCP contract](MCP.md#equity-research-profiles) for inputs and coverage. Live Wire matching and market response replay follow the profile collection pilot.
 

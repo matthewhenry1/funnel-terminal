@@ -66,3 +66,15 @@ export const profileHistoryOutput = z.strictObject({
   revisions: z.array(z.strictObject({ revision: z.string(), sealedAt: time, state: z.enum(["available", "partial"]) })),
   nextBefore: time.nullable(),
 });
+
+export const profileGenerationInput = z.strictObject({ instrumentId });
+export const profileGenerationOutput = z.strictObject({
+  instrumentId: canonicalId,
+  status: z.enum(["unavailable", "eligible", "published", "queued", "running", "draft_ready", "failed"]),
+  reason: z.enum(["unsupported_issuer", "generation_disabled", "collection_failed", "interrupted", "storage_unavailable"]).nullable(),
+  authorization: z.enum(["local", "token", "disabled"]),
+  canStart: z.boolean(),
+  requestedAt: time.nullable(),
+  updatedAt: time.nullable(),
+  draft: profileRevision.nullable(),
+});

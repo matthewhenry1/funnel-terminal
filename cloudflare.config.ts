@@ -18,6 +18,7 @@ export default defineConfig({
       ALPHA_COLLECTOR: bindings.durableObject({ worker: workerName, exportName: "AlphaCollector" }),
       ...(alphaBoardId ? { ALPHA_BOARD: { type: "d1", id: alphaBoardId } } : {}),
       NEWS_DISCOVERY: bindings.durableObject({ worker: workerName, exportName: "NewsDiscoveryLog" }),
+      PROFILE_GENERATION: bindings.durableObject({ worker: workerName, exportName: "ProfileGeneration" }),
       FILING_LOG: bindings.durableObject({ worker: workerName, exportName: "FilingLog" }),
       PAPER_EXECUTOR: bindings.durableObject({ worker: workerName, exportName: "PaperExecutor" }),
       PAPER_REPLAY_AGENT: bindings.durableObject({ worker: workerName, exportName: "PaperReplayAgent" }),
@@ -27,6 +28,7 @@ export default defineConfig({
       ...(process.env.WALLETCONNECT_PROJECT_ID ? { WALLETCONNECT_PROJECT_ID: bindings.text(process.env.WALLETCONNECT_PROJECT_ID) } : {}),
     },
     exports: {
+      ProfileGeneration: exports.durableObject({ storage: "sqlite" }),
       FilingLog: exports.durableObject({ storage: "sqlite" }),
       MarketCollector: exports.durableObject({ storage: "sqlite" }),
       AlphaCollector: exports.durableObject({ storage: "sqlite" }),

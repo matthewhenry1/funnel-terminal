@@ -19,7 +19,7 @@ Portfolio shows finalized balances for a configured asset list across Ethereum, 
 
 The browser polish pass covers all four views. Follow the [design guide](DESIGN.md) for skeleton loading, the mobile Markets scroll, Alpha’s scanner, the swap ticket and wallet holdings.
 
-Alpha is expanding to persistent research coverage for listed companies in the Markets watchlist. Start with the Markets overlay and the Apple rare-earth exposure case, then reuse the same evidence in Alpha and MCP. See the [equity profile plan](EQUITY-PROFILES.md).
+Alpha is expanding to persistent research coverage for listed companies in the Markets watchlist. Start with the Markets overlay and the Apple rare-earth exposure case, then reuse the same evidence in Alpha and MCP. Eligible issuers can queue a one-time first draft from the profile overlay or authenticated research MCP. See the [equity profile plan](EQUITY-PROFILES.md).
 
 ## Shared contract
 

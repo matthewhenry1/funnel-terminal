@@ -83,3 +83,13 @@ Use the [wallet MCP connector](../src/trade/wallet-mcp-client.js) to connect an 
 - `market://companies/{instrumentId}/profile` resolves the latest published profile or its coverage state. Re-read after reconnect. Profile revisions are published with the app build.
 
 The corresponding browser APIs are `GET /api/company-profiles`, `GET /api/company-profile`, `GET /api/company-profile-history` and `GET /api/company-exposures` with the same fields. They share stored revisions and perform no collection. [Equity profile plan](EQUITY-PROFILES.md)
+
+
+### Profile generation
+
+Use `/mcp/research` for profile generation. It accepts local loopback requests in development and requires an operator Bearer token over HTTPS when hosted. Public `/mcp` continues to serve reviewed research with read-only tools.
+
+- `generate_company_profile` accepts an eligible `instrumentId` and requests the first draft when no reviewed profile exists. It returns the retained status on duplicate calls.
+- `get_company_profile_generation` uses the same input and returns timestamps, status and the generated draft when available. A draft contains exact filing excerpts and awaits review. The browser displays this same record.
+
+The app and MCP share one queue and make a single attempt per issuer after paid classification begins. Drafts remain in Worker storage across reconnects and restarts. See the [equity profile runbook](EQUITY-PROFILES.md#generate-a-first-profile).

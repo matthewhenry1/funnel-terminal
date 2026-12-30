@@ -56,3 +56,10 @@
 @container (width < 128px) {
   .watch-company .watch-profile { margin-inline: auto; }
 }
+
+.profile-generation { padding: 0 16px 16px; }
+.profile-generation p, .profile-draft { color: var(--muted); }
+.profile-generation form { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; }
+.profile-generation label { display: grid; gap: 4px; }
+.profile-generation input { width: min(220px, 100%); }
+.profile-draft { margin: 0 16px 10px; font-size: 12px; }

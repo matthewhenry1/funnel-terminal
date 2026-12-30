@@ -1,6 +1,5 @@
-import { createHash } from "node:crypto";
 import { z } from "zod";
-import { claimFields } from "../src/research/profile-contract.js";
+import { claimFields } from "./profile-contract.js";
 
 export const version = 1;
 export const defaultModel = "gpt-5.4-nano-2026-03-17";
@@ -18,14 +17,16 @@ Give each claim one exact contiguous quote from one supplied passage that suppor
 whose evidence is insufficient. Terms are explicitly evidenced names and exposure terms for exact lookup, without speculative links.
 Return at most 18 distinct claims. Omit financial statement values that can be read from structured SEC facts.`;
 
-export function digest(value) {
-  return createHash("sha256").update(JSON.stringify(value)).digest("hex");
+export async function digest(value) {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(value)));
+  return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
 export async function classify({ issuer, document, passages, apiKey, model, fetcher = fetch }) {
   if (!passages.length) throw new Error("No candidate passages in " + document.accession);
   const response = await fetcher("https://api.openai.com/v1/responses", {
     method: "POST",
+    redirect: "manual",
     headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json" },
     signal: AbortSignal.timeout(120_000),
     body: JSON.stringify({
@@ -50,7 +51,7 @@ export async function classify({ issuer, document, passages, apiKey, model, fetc
       rejected++;
       continue;
     }
-    const id = digest([document.accession, fields.category, fields.subject.toLowerCase(), quote]);
+    const id = await digest([document.accession, fields.category, fields.subject.toLowerCase(), quote]);
     accepted.set(id, { ...fields, id, accession: document.accession, section: passage.section, quote });
   }
   const tokens = z.number().int().nonnegative();

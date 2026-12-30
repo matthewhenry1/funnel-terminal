@@ -63,13 +63,15 @@ export function selectFilings(issuer, submissions) {
     file: recent.primaryDocument[index],
   })).sort((a, b) => b.publishedAt - a.publishedAt);
   const annual = reports.find(report => report.form === "10-K");
-  if (!annual) throw new Error("No annual report in the SEC submissions window");
-  const quarter = reports.find(report => report.form === "10-Q" && report.reportDate > annual.reportDate);
+  const registration = annual ? null : reports.find(report => report.form === "S-1");
+  const baseline = annual ?? registration;
+  const quarter = reports.find(report => report.form === "10-Q" && (!annual || report.reportDate > annual.reportDate));
   const amendmentFor = original => original && reports.find(report => report.form === original.form + "/A" &&
     report.reportDate === original.reportDate && report.publishedAt >= original.publishedAt);
-  const material = reports.find(report => report.form === "8-K" && report.publishedAt > annual.publishedAt &&
+  const material = reports.find(report => report.form === "8-K" && report.publishedAt > (baseline?.publishedAt ?? quarter?.publishedAt ?? 0) &&
     report.items.some(item => ["1.01", "1.02", "2.01"].includes(item)));
-  return [annual, amendmentFor(annual), quarter, amendmentFor(quarter), material].filter(Boolean)
+  if (!baseline && !quarter && !material) throw new Error("No supported issuer disclosure in the SEC submissions window");
+  return [baseline, amendmentFor(baseline), quarter, amendmentFor(quarter), material].filter(Boolean)
     .map(({ form, accession, file, publishedAt }) => {
       if (!Number.isFinite(publishedAt)) throw new Error("Filing publication time is missing");
       return { form, accession, publishedAt, url: archiveUrl(issuer.cik, accession, file),

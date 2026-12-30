@@ -1,12 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { z } from "zod";
-import type { getProfileOutput, profileClaim } from "../research/profile-contract.js";
+import type { getProfileOutput, profileClaim, profileGenerationOutput } from "../research/profile-contract.js";
 import { AssetMark } from "./AssetMark.js";
 import "./company-profile.css";
 
 type Result = z.infer<typeof getProfileOutput>;
 type Profile = NonNullable<Result["profile"]>;
 type Claim = z.infer<typeof profileClaim>;
+type Generation = z.infer<typeof profileGenerationOutput>;
 const groups = {
   Business: ["business", "segment", "growth"],
   Financials: [],
@@ -49,7 +50,7 @@ function Financials({ profile }: { profile: Profile }) {
 }
 
 function Claims({ claims, documents }: { claims: Claim[]; documents: Profile["documents"] }) {
-  if (!claims.length) return <p className="empty">No reviewed claims in this section.</p>;
+  if (!claims.length) return <p className="empty">No claims in this section.</p>;
   return <ul className="profile-claims">{claims.map(claim => {
     const source = documents.find(document => document.accession === claim.accession);
     return <li key={claim.id}>
@@ -63,12 +64,65 @@ function Claims({ claims, documents }: { claims: Claim[]; documents: Profile["do
   })}</ul>;
 }
 
+function useProfileGeneration(id: string, enabled: boolean) {
+  const [job, setJob] = useState<Generation | null>(null);
+  const [error, setError] = useState("");
+  const [sending, setSending] = useState(false);
+  const [check, setCheck] = useState(0);
+  const active = job?.status === "queued" || job?.status === "running";
+  const url = "/api/company-profile-generation?" + new URLSearchParams({ instrumentId: id });
+
+  useEffect(() => {
+    if (!enabled || sending) return;
+    const controller = new AbortController();
+    let timer: number | undefined;
+    async function read() {
+      try {
+        const response = await fetch(url, { signal: controller.signal });
+        if (!response.ok) throw new Error("Generation state unavailable");
+        const data: Generation = await response.json();
+        if (controller.signal.aborted) return;
+        setJob(data);
+        if (data.status === "queued" || data.status === "running") timer = window.setTimeout(read, 5000);
+      } catch {
+        if (controller.signal.aborted) return;
+        setError("Could not check the profile generation status.");
+        if (active) timer = window.setTimeout(read, 10_000);
+      }
+    }
+    if (active) timer = window.setTimeout(read, 5000);
+    else void read();
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [active, check, enabled, sending, url]);
+
+  async function start(token: string) {
+    setSending(true);
+    setError("");
+    try {
+      const response = await fetch(url, {
+        method: "POST", headers: token ? { Authorization: "Bearer " + token } : {},
+      });
+      if (response.status === 401) throw new Error("The research token was not accepted.");
+      if (!response.ok) throw new Error("Profile generation is unavailable.");
+      setJob(await response.json());
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Profile generation could not be queued.");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return { job, error, sending, start, recheck: () => { setError(""); setCheck(value => value + 1); } };
+}
+
 export function CompanyProfile({ id, name, onClose }: { id: string; name: string; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const [section, setSection] = useState<Section>("Business");
   const [result, setResult] = useState<Result | null>(null);
   const [failed, setFailed] = useState(false);
+  const [token, setToken] = useState("");
+  const generation = useProfileGeneration(id, result?.reason === "no_published_profile");
   useLayoutEffect(() => {
     const modal = dialog.current;
     modal?.showModal();
@@ -85,7 +139,16 @@ export function CompanyProfile({ id, name, onClose }: { id: string; name: string
       .catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
   }, [id]);
-  const profile = result?.profile;
+  const job = generation.job;
+  const draft = job?.draft;
+  const profile = result?.profile ?? draft;
+  const status = job?.status === "queued" ? "Profile generation queued." :
+    job?.status === "running" ? "Reading and classifying SEC filings…" :
+    job?.status === "failed" && !job.canStart ? "Profile generation stopped. Review the job before trying again." :
+    job?.status === "failed" ? "Profile generation stopped before a draft was available." :
+    job?.reason === "generation_disabled" ? "Profile generation is unavailable here." :
+    job?.reason === "storage_unavailable" ? "The profile queue could not be reached." :
+    "A reviewed profile has not been published for this company.";
   return <dialog ref={dialog} className="company-profile" aria-labelledby="profile-heading"
     onCancel={event => { event.preventDefault(); onClose(); }}
     onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
@@ -95,9 +158,27 @@ export function CompanyProfile({ id, name, onClose }: { id: string; name: string
         <div><h2 id="profile-heading" ref={heading} tabIndex={-1}>{name}</h2><span>{id} · Company profile</span></div>
         <button type="button" className="glass-control" onClick={onClose}>Close</button>
       </header>
-      {!profile && <p className="empty" role="status">{failed ? "The company profile could not be loaded." :
-        result ? "A reviewed profile has not been published for this company." : "Loading company profile…"}</p>}
+      {!profile && <section className="profile-generation" aria-label="Profile generation">
+        <p role="status">{failed ? "The company profile could not be loaded." : result ? status : "Loading company profile…"}</p>
+        {generation.error && <p role="alert">{generation.error}</p>}
+        {job?.canStart && <form onSubmit={event => {
+          event.preventDefault();
+          void generation.start(token.trim());
+          setToken("");
+        }}>
+          {job.authorization === "token" && <label>Research token
+            <input type="password" autoComplete="off" required value={token} onChange={event => setToken(event.target.value)}/>
+          </label>}
+          <button type="submit" className="glass-control" disabled={generation.sending}>
+            {generation.sending ? "Requesting…" : job.status === "failed" ? "Retry generation" : "Generate profile"}
+          </button>
+        </form>}
+        {(generation.error || job?.reason === "storage_unavailable") && !job?.canStart && <button type="button" className="glass-control" onClick={generation.recheck}>
+          Check status
+        </button>}
+      </section>}
       {profile && <>
+        {draft && <div className="profile-draft" role="status">Generated draft · Claims awaiting review</div>}
         <nav className="profile-nav" aria-label="Company profile sections">
           {(Object.keys(groups) as Section[]).map(item => <button type="button" key={item} className="glass-control"
             aria-pressed={section === item} onClick={() => setSection(item)}>{item}</button>)}
@@ -111,7 +192,7 @@ export function CompanyProfile({ id, name, onClose }: { id: string; name: string
           </>}
         </section>
         <footer className="profile-footer">
-          Reviewed {date.format(profile.sealedAt)}{result.isStale ? " · Review due" : ""}
+          {draft ? "Generated" : "Reviewed"} {date.format(profile.sealedAt)}{result?.isStale ? " · Review due" : ""}
           {profile.gaps.length > 0 && <details><summary>Partial coverage</summary>
             <ul>{profile.gaps.map(gap => <li key={gap}>{gap}</li>)}</ul></details>}
         </footer>

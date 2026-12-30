@@ -58,6 +58,8 @@ export default defineConfig(({ command, isPreview }) => ({
     config(config) {
       if (command !== "serve" || isPreview || !config.worker) return config;
       return { ...config, worker: { ...config.worker, env: { ...config.worker.env,
+        OPENAI_API_KEY: { type: "secret" },
+        SEC_USER_AGENT: { type: "secret" },
         ALPACA_API_KEY_ID: { type: "secret" },
         ALPACA_API_SECRET_KEY: { type: "secret" },
         PAPER_EXECUTOR_ACCOUNTS: { type: "secret" },

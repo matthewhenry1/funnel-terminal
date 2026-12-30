@@ -1,3 +1,4 @@
+import { handleProfileGeneration, handleProfileGenerationMcp } from "./research/profile-generation-route.js";
 import * as profileSchemas from "./research/profile-contract.js";
 import { companyProfiles } from "./research/profiles.js";
 import { alpacaConfigured, alpacaEquityIds, queryAlpacaNews, unavailableAlpacaNews } from "./market/alpaca.js";
@@ -34,6 +35,7 @@ import { queryCompanyValuationHistory, queryCompanyValuations, queryFreshCompany
 import { collectHistory, equityProvider, marketCollectorName, shouldRetainHistory } from "./events/market-collector.js";
 import { loadSpotCandles, spotCandleSeries, spotInterval, spotProvider } from "./market/spot-candles.js";
 import { listedInterval, listedIntervals, listedPilotIds, listedSeriesId } from "./market/listed-history.js";
+export { ProfileGeneration } from "./events/profile-generation.js";
 export { MarketCollector } from "./events/market-collector.js";
 export { NewsDiscoveryLog } from "./events/news-discovery-log.js";
 export { FilingLog } from "./events/filing-log.js";
@@ -520,6 +522,8 @@ function serve(request, env = {}, context) {
   if (pathname === "/api/token-lookup") return handleTokenLookup(request);
   if (pathname === "/api/portfolio") return handlePortfolio(request);
   if (pathname === "/api/trade/auth/challenge" || pathname === "/api/trade/auth/exchange") return handleWalletAuth(request, env);
+  if (pathname === "/api/company-profile-generation") return handleProfileGeneration(request, env);
+  if (pathname === "/mcp/research") return handleProfileGenerationMcp(request, env);
   if (pathname === "/mcp/trade") return handleOnchainMcp(request, env);
   if (pathname === "/api/trade/paper" || pathname === "/mcp/execution") return handlePaperExecution(request, env);
   if (pathname === "/api/trade/paper-runs") return handlePaperReplay(request, env);

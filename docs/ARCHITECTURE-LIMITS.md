@@ -9,6 +9,12 @@
 - Treat Workers, Durable Objects, D1, logs and providers as separate cost meters. The $20 total budget includes the subscription and external costs. The two account stops cover only eligible Workers and Durable Objects overages.
 - Verify health through actual data, including a browser and MCP read at the same revision. Carry the production D1 binding into routine deployments and verify a scheduled publication after release.
 
+## First company profile generation
+
+The profile queue uses one Durable Object with at most one retained job row per eligible issuer. It processes one issuer at a time and wakes on demand. A published-profile read uses the bundled snapshot. Draft status checks use one primary-key lookup, and the browser polls at five-second intervals while an open dialog follows an active job. The paid-request marker prevents the alarm retry from replaying a request with an uncertain outcome.
+
+A local Workerd measurement used all nine eligible issuer rows with seven retained sample draft payloads and two queued entries. The status lookup read one row and wrote zero. Finding the next queued job read one row and wrote zero. With no interrupted jobs, the recovery check read two rows and wrote zero. Claiming a job read one row and wrote two, including its queue index entry. Storing a finished draft read one row and wrote one. There is no scheduled expansion of the Cloudflare request budget or backfill beyond explicit first-profile requests. [SQLite cursor counters](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/)
+
 ## December 29, 2026 incident
 
 Cloudflare reported that the account had reached its daily free allowance of 5 million Durable Object SQLite rows read. Hosted NVDA history returned HTTP 500. The Alpha browser endpoint and research MCP both reported unavailable chain activity. Cloudflare can block SQLite-backed Durable Objects from starting until its daily reset at 00:00 UTC. For this incident the reset was December 29 at 7:00 p.m. EST. A Worker deploy leaves the account counter in place. [Durable Objects pricing and limits](https://developers.cloudflare.com/durable-objects/platform/pricing/)
