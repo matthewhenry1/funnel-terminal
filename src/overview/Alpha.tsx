@@ -1,4 +1,6 @@
 import { AlphaTraders } from "./AlphaTraders.js";
+import { assetIdForAddress } from "../research/asset-identity.js";
+import { InlineAssetProfile } from "./AssetProfile.js";
 import type { listProfilesOutput } from "../research/profile-contract.js";
 import { QueryClient, QueryClientProvider, skipToken, useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
@@ -163,13 +165,14 @@ function EquityCoverage({ active, onProfile }: {
   </DataTablePanel>;
 }
 
-function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect, inspectToken, inspectPool, onProfile }: {
+function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect, inspectToken, inspectPool, onProfile, onAssetProfile }: {
   onProfile: (id: string, trigger: HTMLButtonElement) => void;
   active: boolean; board: Board | null; error: boolean; tokenId?: string | null; poolId?: string | null;
   pools: ReturnType<typeof useAlphaData<z.infer<typeof curatedMarketDirectorySchema>>>;
   inspect: (event: MouseEvent<HTMLAnchorElement>, candidate: Candidate) => void;
   inspectToken: (event: MouseEvent<HTMLAnchorElement>, id: string) => void;
   inspectPool: (event: MouseEvent<HTMLAnchorElement>, market: CuratedMarket) => void;
+  onAssetProfile: (id: string, trigger: HTMLElement) => void;
 }) {
   const [view, setView] = useState<"discover" | "wallets" | "traders" | "paper" | "equities">("discover");
   const [network, setNetwork] = useState<DiscoveryNetwork>("");
@@ -234,7 +237,7 @@ function DiscoveryBoard({ active, board, error, tokenId, poolId, pools, inspect,
     <div hidden={view !== "discover"}>
       <AlphaDiscovery robinhood={launchDiscovery} recent={recent} trending={trending} pools={pools}
         network={network} label={label} onNetwork={setNetwork} onLabel={setLabel} board={board} boardError={error}
-        tokenId={tokenId} poolId={poolId} inspect={inspect} inspectToken={inspectToken} inspectPool={inspectPool}
+        tokenId={tokenId} poolId={poolId} inspect={inspect} inspectToken={inspectToken} inspectPool={inspectPool} onAssetProfile={onAssetProfile}
         inspectPublication={openPaper} discoverActive={discovering} sourcesId={sourcesId + "-discover"}/>
     </div>
     {view === "wallets" && !inspecting && <AlphaTopWallets network={walletNetwork} onNetwork={setWalletNetwork}
@@ -261,7 +264,7 @@ function PaperHistoryPanel({ initialCursor, sourcesId }: { initialCursor?: numbe
     next={nextBefore ? () => changePage([...pages, nextBefore]) : undefined}/>;
 }
 
-type AlphaProps = { active: boolean; dark: boolean; tokenId?: string | null; onSelectToken?: (id: string | null) => void; references?: UsdReference[]; onProfile: (id: string, trigger: HTMLButtonElement) => void };
+type AlphaProps = { active: boolean; dark: boolean; tokenId?: string | null; onSelectToken?: (id: string | null) => void; references?: UsdReference[]; onProfile: (id: string, trigger: HTMLButtonElement) => void; onAssetProfile: (id: string, trigger: HTMLElement) => void };
 
 export function Alpha(props: AlphaProps) {
   const [client] = useState(() => new QueryClient({
@@ -271,7 +274,7 @@ export function Alpha(props: AlphaProps) {
   return <QueryClientProvider client={client}><AlphaWorkspace {...props}/></QueryClientProvider>;
 }
 
-function AlphaWorkspace({ active, dark, tokenId, onSelectToken, onProfile, references }: AlphaProps) {
+function AlphaWorkspace({ active, dark, tokenId, onSelectToken, onProfile, onAssetProfile, references }: AlphaProps) {
   const workspaceRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -303,6 +306,7 @@ function AlphaWorkspace({ active, dark, tokenId, onSelectToken, onProfile, refer
   const poolTape = useAlphaData<PoolTape>(active && poolId && !tokenId ?
     "/api/alpha/pool-tape-live?" + new URLSearchParams({ id: poolId }) : null, 10_000, Boolean(frozen));
   const market = activePool.data?.markets[0] ?? pool.data?.markets.find(item => item.id === poolId);
+  const curatedProfileId = market ? assetIdForAddress(market.chain, market.token) : null;
   const boardCandidate = board.data?.candidates.find(row => row.id === tokenId);
   const candidate = boardCandidate ?? (pinned?.id === tokenId ? pinned : null);
   const paused = pausedTape?.id === tokenId ? pausedTape : null;
@@ -366,13 +370,14 @@ function AlphaWorkspace({ active, dark, tokenId, onSelectToken, onProfile, refer
       data-list-closed={list.closed} data-list-compact={list.compact} style={list.style}>
       {(tokenId || poolId) && list.handle}
       <DiscoveryBoard active={active} board={board.data} error={board.error} tokenId={tokenId} poolId={poolId}
-        pools={pool} inspect={inspect} inspectToken={inspectToken} inspectPool={inspectPool} onProfile={onProfile}/>
+        pools={pool} inspect={inspect} inspectToken={inspectToken} inspectPool={inspectPool} onProfile={onProfile} onAssetProfile={onAssetProfile}/>
       {(tokenId || poolId) && <aside className="alpha-detail-view" aria-label="Token evidence">
         {poolId ? <>
           <div className="alpha-detail-nav"><a id="alpha-detail-back" href="/alpha" onClick={closeDetail}>← Discover</a></div>
-          {market ? <CuratedMarketDetail key={market.id} market={market} dark={dark} delayed={poolTape.error} tape={frozen ? frozen.snapshot : poolTape.data}
+          {market ? <><CuratedMarketDetail key={market.id} market={market} dark={dark} delayed={poolTape.error} tape={frozen ? frozen.snapshot : poolTape.data}
             reference={references?.find(item => item.symbol === (market.quoteUnit === "SOL" ? "SOL" : market.chain === "eip155:1" ? "ETH" : null))}
-            paused={Boolean(frozen)} onToggle={() => setPausedPool(frozen ? null : { id: market.id, snapshot: poolTape.data })}/> :
+            paused={Boolean(frozen)} onToggle={() => setPausedPool(frozen ? null : { id: market.id, snapshot: poolTape.data })}/>
+            {curatedProfileId && <InlineAssetProfile key={curatedProfileId} id={curatedProfileId}/>}</> :
             !pool.error && !pool.data ? <RowSkeleton label="Loading pool evidence" rows={3}/> : <p className="alpha-empty" role="status">
               {pool.error ? "Pool research is unavailable." : "This pool is outside the retained catalog."}</p>}
         </> : <AlphaResearchDetail key={tokenId} token={detail.data} candidate={candidate ?? undefined} dark={dark}

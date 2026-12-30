@@ -21,6 +21,8 @@ The browser polish pass covers all four views. Follow the [design guide](DESIGN.
 
 Alpha is expanding to persistent research coverage for listed companies in the Markets watchlist. Start with the Markets overlay and the Apple rare-earth exposure case, then reuse the same evidence in Alpha and MCP. Eligible issuers can queue a one-time first draft from the profile overlay or authenticated research MCP. See the [equity profile plan](EQUITY-PROFILES.md).
 
+Markets and Alpha share source-backed digital asset profiles with MCP. The pilot covers established assets and one bounded recent Solana mint. See the [digital asset profile contract](DIGITAL-ASSET-PROFILES.md).
+
 ## Shared contract
 
 - Use `Instrument`, `Quote`, `Candle`, `NewsItem`, `ChainEvent` and `Watchlist` as the domain primitives. Derive rankings and dashboards from source records. One registry maps instruments to venues and feeds. Browser and MCP queries share services and return matching IDs, values, timestamps, units and coverage.
@@ -49,6 +51,7 @@ For parity, compare a browser snapshot and MCP at the same revision. Replay a du
 | [Interface plan](INTERFACE-PLAN.md) | Shared Markets components and rollout across Alpha, Trade and Portfolio |
 | [Design](DESIGN.md) | Shared visual language, tab layouts, interaction and accessibility |
 | [Alpha](ALPHA.md) | Research scope, onchain discovery, collection order, attribution and evaluation |
+| [Digital asset profiles](DIGITAL-ASSET-PROFILES.md) | Dossiers, source provenance, bounded collection, and revision replay |
 | [Equity profiles](EQUITY-PROFILES.md) | Watchlist company coverage, sourcing, exposure evidence and event replay |
 | [Alpha strategies](ALPHA-STRATEGIES.md) | Research hypotheses, coin identification, source choices and the proposed strategy read model |
 | [Alpha review loop](ALPHA-REVIEW.md) | User intent, reference products, paper-profitability criteria and milestone release checks |

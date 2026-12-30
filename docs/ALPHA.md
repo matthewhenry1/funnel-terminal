@@ -149,3 +149,7 @@ The **Traders** view sits beside Wallets. Wallets describes covered pool activit
 ### Paper evaluation
 
 Treat current overlap as an observation. The hypothesis is that same-side buys by wallets with evidence of profitability precede a better executable price outcome than comparable launches without observed overlap. For the first Robinhood experiment, freeze the eligible provider, exact contract and Pons pool, distinct receipt references, prior positive snapshot count and actual decision time. Start a pair only when the provider coverage is usable and both the observation and an eligible [launch-recency control](ALPHA-REVIEW.md) have a verified exact pool. Reuse the existing fixed-size ETH paper quote workflow for entry and 5-minute, 15-minute, 1-hour, 6-hour and 24-hour exits. Report elapsed time, priced pairs, no-quotes, failed execution criteria, net quote return, gas assumptions and sample size. Compare matched outcomes within the ETH cohort. Record abstentions. Keep the experiment in research until genuine matching quote pairs survive the checks. No matched-pair results have been recorded for this signal.
+
+## Digital asset dossiers
+
+Covered pool details open an asset profile beside their venue observations. Recent Solana rows link to the mint profile. The pilot selects one recent mint for bounded research and reports pending coverage for other mints. Token and exact-pool scopes stay explicit. The same profile revision and evidence are available from Markets search and MCP. [Profile contract](DIGITAL-ASSET-PROFILES.md)

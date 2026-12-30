@@ -74,3 +74,12 @@
 .profile-generation label { display: grid; gap: 4px; }
 .profile-generation input { width: min(220px, 100%); }
 .profile-draft { margin: 0 16px 10px; font-size: 12px; }
+
+.asset-profile-meta { padding: 0 16px 12px; }
+.asset-profile-meta :is(code, small) { display: block; overflow-wrap: anywhere; color: var(--muted); }
+.asset-profile-content { overflow-wrap: anywhere; }
+.asset-profile-content .profile-claims p { margin: 4px 0; }
+.asset-profile-content .profile-claims small + small { margin-left: 8px; }
+.asset-profile-content .profile-claims code { overflow-wrap: anywhere; }
+.asset-profile-inline { margin-block: 12px; }
+.asset-profile-inline > summary { cursor: pointer; margin-bottom: 12px; }

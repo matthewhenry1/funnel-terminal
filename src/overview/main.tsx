@@ -1,3 +1,5 @@
+import { instrumentProfileId, normalizeAssetId } from "../research/asset-identity.js";
+import { AssetProfileDialog } from "./AssetProfile.js";
 import { type BookLevel } from "./ActivityPanel.js";
 import { LiveOrderBook } from "./LiveOrderBook.js";
 import { usePanel } from "./PanelHandle.js";
@@ -868,20 +870,21 @@ function readRoute() {
   const alphaSelection = view === "alpha" ? symbol : history.state?.alphaToken;
   const alphaToken: string | null = /^4663:0x[0-9a-f]{40}$/.test(alphaSelection ?? "") ? alphaSelection : null;
   const company = profileIssuer(params.get("company")?.toUpperCase()) ?? null;
-  return { company, view, instrument, tradeInstrument, paperTrade, fixture, marketMode, alphaToken };
+  const assetProfile = normalizeAssetId(params.get("asset"));
+  return { company, assetProfile, view, instrument, tradeInstrument, paperTrade, fixture, marketMode, alphaToken };
 }
 
 function App() {
   const [route, setRoute] = useState(readRoute);
   const profileTrigger = useRef<HTMLElement | null>(null);
   useEffect(() => {
-    if (route.company || !profileTrigger.current) return;
+    if (route.company || route.assetProfile || !profileTrigger.current) return;
     const trigger = profileTrigger.current;
     profileTrigger.current = null;
     const frame = requestAnimationFrame(() => (trigger.isConnected ? trigger : document.getElementById("open-search"))
       ?.focus({ preventScroll: true }));
     return () => cancelAnimationFrame(frame);
-  }, [route.company]);
+  }, [route.company, route.assetProfile]);
   const { view, instrument, tradeInstrument, paperTrade, fixture, marketMode, alphaToken } = route;
   const [openedAlpha, setOpenedAlpha] = useState(view === "alpha");
   const [openedTrade, setOpenedTrade] = useState(view === "trade");
@@ -904,7 +907,7 @@ function App() {
     if (path !== location.pathname + location.search) history.pushState(next, "", path);
     if (next.view === "alpha") setOpenedAlpha(true);
     if (next.view === "trade") setOpenedTrade(true);
-    setRoute({ ...next, company: null });
+    setRoute({ ...next, company: null, assetProfile: null });
   }
 
   function setInstrument(id: string, mode = perpetualMarket(id) ? marketMode : null) {
@@ -1125,9 +1128,10 @@ function App() {
     requestAnimationFrame(() => document.getElementById("open-search")?.focus({ preventScroll: true }));
   }
 
-  function profileUrl(id: string) {
+  function profileUrl(id: string, key = "company") {
     const url = new URL(location.href);
-    url.searchParams.set("company", id);
+    url.searchParams.delete(key === "company" ? "asset" : "company");
+    url.searchParams.set(key, id);
     return url.pathname + url.search + url.hash;
   }
 
@@ -1139,13 +1143,20 @@ function App() {
     window.dispatchEvent(new PopStateEvent("popstate"));
   }
 
+  function openAssetProfile(id: string, trigger?: HTMLElement) {
+    profileTrigger.current = trigger ?? document.getElementById("open-search");
+    setSearchOpen(false);
+    history.pushState({ ...history.state, companyOverlay: true }, "", profileUrl(id, "asset"));
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }
+
   function closeProfile() {
     if (history.state?.companyOverlay === true) {
       history.back();
       return;
     }
     const url = new URL(location.href);
-    url.searchParams.delete("company");
+    url.searchParams.delete(route.assetProfile ? "asset" : "company");
     history.replaceState(history.state, "", url);
     window.dispatchEvent(new PopStateEvent("popstate"));
     requestAnimationFrame(() => document.getElementById("open-search")?.focus({ preventScroll: true }));
@@ -1163,6 +1174,7 @@ function App() {
     (id === "ETH" || id === "SOL") && unit === "USD" && state === "available" && value !== null && value > 0 &&
       Number.isFinite(value) && observation?.observedAt != null && !observation.isStale ?
       [{ symbol: id, priceUsd: value, source: observation.source, observedAt: observation.observedAt }] : []);
+  const digitalProfileId = instrumentProfileId(quote.id);
   return <>
     <header className="bar" data-view={view}><div className="bar-inner">
       <div className="terminal-navigation-group">
@@ -1192,12 +1204,13 @@ function App() {
       </div>
     </div></header>
     {searchOpen && <TickerSearch instruments={quotes.filter(item => item.state !== "unconnected" || item.disclosure || benchmarks[item.id] || externalSymbols[item.id] || profileIssuer(item.id))}
-      onClose={closeSearch} onProfile={openProfile} onNavigate={openSearchDestination} onSelect={id => { setSearchOpen(false); focusInstrument(id); }}/> }
-    {route.company && <CompanyProfile key={route.company.instrumentId} id={route.company.instrumentId}
+      onClose={closeSearch} onProfile={openProfile} onAssetProfile={openAssetProfile} onNavigate={openSearchDestination} onSelect={id => { setSearchOpen(false); focusInstrument(id); }}/> }
+    {route.assetProfile && <AssetProfileDialog key={route.assetProfile} id={route.assetProfile} name="Asset profile" onClose={closeProfile}/>}
+    {!route.assetProfile && route.company && <CompanyProfile key={route.company.instrumentId} id={route.company.instrumentId}
       name={route.company.name} onClose={closeProfile}/>}
     {openedAlpha && <div style={{ display: "contents" }} hidden={view !== "alpha"}>
       <Suspense fallback={<ViewSkeleton view="alpha"/>}>
-        <AlphaResearch active={view === "alpha"} dark={dark} tokenId={alphaToken} references={usdReferences} onProfile={openProfile} onSelectToken={id => navigate({ ...route, view: "alpha", alphaToken: id })}/>
+        <AlphaResearch active={view === "alpha"} dark={dark} tokenId={alphaToken} references={usdReferences} onProfile={openProfile} onAssetProfile={openAssetProfile} onSelectToken={id => navigate({ ...route, view: "alpha", alphaToken: id })}/>
       </Suspense>
     </div>}
     {openedTrade && <div style={{ display: "contents" }} hidden={view !== "trade"}>
@@ -1267,12 +1280,18 @@ function App() {
             <div className="instrument-heading">
               <InstrumentTitle id={quote.id} eyebrow={disclosure ? "Private" : quote.id}
                 title={quote.name} headingId="instrument-name" focusable/>
-              {(profileIssuer(quote.id) || instrumentTradeMarket) && <div className="instrument-actions">
+              {(profileIssuer(quote.id) || digitalProfileId || instrumentTradeMarket) && <div className="instrument-actions">
                 {profileIssuer(quote.id) && <a className="instrument-action" href={profileUrl(quote.id)}
                   aria-haspopup="dialog" onClick={event => {
                     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                     event.preventDefault();
                     openProfile(quote.id, event.currentTarget);
+                  }}>Research</a>}
+                {digitalProfileId && <a className="instrument-action" href={profileUrl(digitalProfileId, "asset")}
+                  aria-haspopup="dialog" onClick={event => {
+                    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                    event.preventDefault();
+                    openAssetProfile(digitalProfileId, event.currentTarget);
                   }}>Research</a>}
                 {instrumentTradeMarket && <a className="instrument-action" href={"/trade/" + instrumentTradeMarket.ticker}
                   aria-label={"Trade " + quote.id} onClick={event => {

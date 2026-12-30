@@ -111,3 +111,17 @@ The read-only trader tools use the same D1 projections as the Traders view in Al
 Network keys are `robinhood`, `solana`, `eth` and `hyperliquid`. A wallet ID uses the network key and exact address separated by a colon. EVM addresses are lowercase. Market IDs qualify the native venue instrument or contract, for example `hyperliquid:perp:BTC`. Each response gives a D1 revision and coverage including cold, disabled, stale, quota and outage states. Use `retrievedAt` for the recorded collection time when the source does not supply `observedAt`.
 
 Opt in with `includeTraders: true` in `get_alpha_events` or `includeTraders=true` on `/api/alpha/events`. The existing cursor and 30-day retention apply. Keep the same opt-in flags across reconnects. `trader.activity` publishes the provider event once. `trader.activity_verified` updates receipt evidence under the same stable evidence ID when a later sample verifies it. Venue fills without a chain block carry a null block. A cursor gap requires a fresh snapshot. A reader can compare the event receipt with the corresponding stored portfolio snapshot using the stable evidence ID and timestamps.
+
+## Digital asset profiles
+
+| Tool | HTTP GET equivalent | Input |
+| --- | --- | --- |
+| `get_asset_profile` | `/api/research/asset-profile` | `id`, optional `sections` and UTC millisecond `asOf` |
+| `get_asset_evidence` | `/api/research/asset-evidence` | `id`, optional `revision`, `claimId`, `page` and `limit` |
+| `get_asset_profile_events` | `/api/research/asset-events` | `id`, optional `after` and `limit` |
+
+Use native instrument IDs for BTC, ETH, SOL and HYPE. Use `4663:<contract>` for Robinhood Chain contracts, `eip155:1:<contract>` for Ethereum contracts, and `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp:<mint>` for Solana mints. EVM contracts are case-normalized. Solana mints retain exact case. The HTTP section filter is comma separated. MCP uses an array. Unknown or cold IDs return structured coverage states.
+
+Snapshot `nextCursor` is the latest accepted event in that revision. Replay starts exclusively after the supplied cursor in ascending order, at most 50 events per page. Use `nextCursor` for the next page. A `cursor_expired` or `invalid_cursor` result requires resnapshot. Use the snapshot revision to pin evidence pagination (20 default, 50 maximum). A thin read service serves both surfaces without calling providers. Existing Alpha token and market routes retain their contracts. [Profile contract](DIGITAL-ASSET-PROFILES.md)
+
+The read-only `market://research/assets/{id}` resource returns the current shared profile. Use the event tool for durable replay. Live profile wake-ups remain outside the pilot.

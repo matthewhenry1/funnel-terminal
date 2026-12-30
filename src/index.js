@@ -1,5 +1,6 @@
 import { traderQueries } from "./research/traders/contract.js";
 import { readTraders, scheduledTraderLane } from "./research/traders/readings.js";
+import { assetRoutes, readAsset, serveAssetRead } from "./research/asset-profiles.js";
 import { handleProfileGeneration, handleProfileGenerationMcp } from "./research/profile-generation-route.js";
 import * as profileSchemas from "./research/profile-contract.js";
 import { companyProfiles } from "./research/profiles.js";
@@ -42,6 +43,7 @@ export { ProfileGeneration } from "./events/profile-generation.js";
 export { MarketCollector } from "./events/market-collector.js";
 export { NewsDiscoveryLog } from "./events/news-discovery-log.js";
 export { FilingLog } from "./events/filing-log.js";
+export { AssetProfileLog } from "./events/asset-profile-log.js";
 export { AlphaCollector } from "./events/alpha-collector.js";
 export { PaperExecutor } from "./events/paper-executor.js";
 export { OnchainTradeIntents } from "./trade/onchain-execution.js";
@@ -482,6 +484,8 @@ export default {
       alphaTraders: traderLane ? env.ALPHA_COLLECTOR.getByName("robinhood:launches:v1")
         .fetch("https://alpha/collect-traders?lane=" + traderLane, { method: "POST" }) : null,
       discovery: env.NEWS_DISCOVERY ? articleDiscovery(env, true, true) : null,
+      assetProfiles: env.ASSET_PROFILE_LOG && scheduledMinute % 30 === 11 ?
+        env.ASSET_PROFILE_LOG.getByName("digital-assets:v1").fetch("https://asset-profiles/collect", { method: "POST" }) : null,
       alpha: env.ALPHA_COLLECTOR ? env.ALPHA_COLLECTOR.getByName("robinhood:launches:v1")
         .fetch("https://alpha/collect", { method: "POST" }) : null,
       alphaWalletLeaders: env.ALPHA_COLLECTOR && scheduledMinute % 30 === 5 ? env.ALPHA_COLLECTOR.getByName("robinhood:launches:v1")
@@ -528,6 +532,8 @@ export default {
 function serve(request, env = {}, context) {
   const url = new URL(request.url);
   const { pathname, searchParams } = url;
+  const assetRoute = Object.keys(assetRoutes).find(key => assetRoutes[key].path === pathname);
+  if (assetRoute) return serveAssetRead(request, assetRoute, env);
   if (pathname === "/api/trade/onchain") return handleOnchainTrade(request, env);
   if (pathname === "/api/token-lookup") return handleTokenLookup(request);
   if (pathname === "/api/portfolio") return handlePortfolio(request);
@@ -549,6 +555,7 @@ function serve(request, env = {}, context) {
       },
       alphaLaunches: args => alphaRead(env, "launches", args),
       alphaSentiment: () => readAlphaSentiment(env),
+      assetResearch: (kind, args) => readAsset(kind, args, env),
       alphaDiscovery: args => readAlphaDiscovery(env, args),
       alphaActivity: env.ALPHA_COLLECTOR ? () => alphaRead(env, "activity") : undefined,
       alphaCandidates: args => alphaRead(env, "candidates", args),

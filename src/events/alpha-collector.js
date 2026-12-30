@@ -1187,6 +1187,16 @@ export class AlphaCollector {
       await this.collectPoolSnapshots();
       return Response.json({ ok: true });
     }
+    if (pathname === "/asset-profile-anchors" && request.method === "POST") {
+      return Response.json(curatedMarkets.flatMap(market => {
+        const row = this.rows("SELECT payload FROM alpha_curated_markets WHERE id = ?", market.id)[0];
+        if (!row) return [];
+        const { id, token, pool, chain, source, state, reason, identity, anchor, receivedAt } = JSON.parse(row.payload);
+        const overdue = anchor && Date.now() - anchor.at > marketMaxFinalityLagMs;
+        return [{ id, token, pool, chain, source, state: overdue ? "stale" : state,
+          reason: overdue ? "market_snapshot_overdue" : reason, identity, anchor, receivedAt }];
+      }));
+    }
     if (pathname === "/markets") return Response.json(this.markets(await request.json()));
     if (pathname === "/market-live") {
       const { id } = await request.json();

@@ -1,3 +1,5 @@
+import { assetIdForAddress, assetProfilePath } from "../research/asset-identity.js";
+import { solanaMainnetId } from "../onchain/network-ids.js";
 import { useId, useState } from "react";
 import type { ChangeEvent, MouseEvent, ReactNode } from "react";
 import type { z } from "zod";
@@ -111,7 +113,7 @@ function metric(reading: Reading, isPercent = false, reason?: string) {
 }
 
 export function AlphaDiscovery({ robinhood, recent, trending, pools, board, boardError, network, label, onNetwork, onLabel,
-  tokenId, poolId, inspect, inspectToken, inspectPool, inspectPublication, discoverActive, sourcesId }: {
+  tokenId, poolId, inspect, inspectToken, inspectPool, onAssetProfile, inspectPublication, discoverActive, sourcesId }: {
   robinhood: Feed<Launches>; recent: Feed<Discovery>; trending: Feed<Discovery>; pools: Feed<Markets>;
   board: Board | null; boardError: boolean; network: DiscoveryNetwork; label: DiscoveryLabel;
   onNetwork: (value: DiscoveryNetwork) => void; onLabel: (value: DiscoveryLabel) => void;
@@ -119,6 +121,7 @@ export function AlphaDiscovery({ robinhood, recent, trending, pools, board, boar
   inspect: (event: MouseEvent<HTMLAnchorElement>, candidate: Candidate) => void;
   inspectToken: (event: MouseEvent<HTMLAnchorElement>, id: string) => void;
   inspectPool: (event: MouseEvent<HTMLAnchorElement>, market: Market) => void;
+  onAssetProfile: (id: string, trigger: HTMLElement) => void;
   inspectPublication: (cursor: number) => void;
   discoverActive: boolean; sourcesId: string;
 }) {
@@ -335,8 +338,9 @@ export function AlphaDiscovery({ robinhood, recent, trending, pools, board, boar
       </th>)}</tr></thead>
       <tbody>{visible.map(row => {
         const robinhoodId = "4663:" + row.address.toLowerCase();
+        const mintProfile = !row.market && row.network === "solana" ? assetIdForAddress(solanaMainnetId, row.address) : null;
         const primaryLink = row.market ? `/alpha?pool=${encodeURIComponent(row.market.id)}` : row.network === "robinhood" ?
-          `/alpha/${robinhoodId}` : `https://jup.ag/tokens/${row.address}`;
+          `/alpha/${robinhoodId}` : mintProfile ? assetProfilePath(mintProfile) : `https://jup.ag/tokens/${row.address}`;
         const selected = (!!poolId && row.market?.id === poolId) || (row.network === "robinhood" && robinhoodId === tokenId);
         const rowLabels = [...row.labels].filter(key => key in labels).map(key => labels[key as keyof typeof labels]);
         const candidate = label === "earlier" ? undefined : row.candidate;
@@ -346,7 +350,7 @@ export function AlphaDiscovery({ robinhood, recent, trending, pools, board, boar
         const launchAt = row.launch?.launchedAt ?? row.jupiter?.token.firstPoolAt ?? row.candidate?.launchedAt;
         const changeReason = row.metrics.change.scope === "Pool" && row.market?.snapshot?.baseAssetMetrics === "provider_pair_reversed" ?
           `CoinMarketCap reports the 24-hour change for ${row.market.quoteUnit} on this pair.` : undefined;
-        const inspectable = Boolean(row.market) || row.network === "robinhood";
+        const inspectable = Boolean(row.market || mintProfile) || row.network === "robinhood";
         return <tr key={row.key} data-selected={selected || undefined} data-inspectable={inspectable || undefined} onClick={inspectable ?
           event => {
             if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -357,9 +361,13 @@ export function AlphaDiscovery({ robinhood, recent, trending, pools, board, boar
           <th scope="row" data-col="symbol">
             <a className="alpha-discovery-identity" id={row.market ? `pool-row-${row.market.id}` : `alpha-row-${row.network === "robinhood" ? robinhoodId : row.key}`}
               href={primaryLink} title={row.address} aria-current={selected || undefined}
-              target={!row.market && row.network === "solana" ? "_blank" : undefined} rel="noreferrer"
+              aria-haspopup={mintProfile ? "dialog" : undefined} rel="noreferrer"
               onClick={row.market ? event => inspectPool(event, row.market!) :
-                row.network === "robinhood" ? event => inspectToken(event, robinhoodId) : undefined}>
+                row.network === "robinhood" ? event => inspectToken(event, robinhoodId) : mintProfile ? event => {
+                  if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                  event.preventDefault();
+                  onAssetProfile(mintProfile, event.currentTarget);
+                } : undefined}>
               {row.market ? <TokenArtwork chain={row.market.chain} address={row.address} symbol={row.symbol}/> :
                 <TokenGlyph identity={{ symbol: row.symbol, name: row.name }} contract={row.address} imageUrl={row.icon}/>}
               <span><strong>{row.symbol}</strong><small>{row.name || short(row.address)}</small>

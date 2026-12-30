@@ -1,4 +1,5 @@
 import { traderQueries } from "../research/traders/contract.js";
+import { assetRoutes } from "../research/asset-profiles.js";
 import * as profileSchemas from "../research/profile-contract.js";
 import { companyProfiles } from "../research/profiles.js";
 import { alphaDiscoveryInput, alphaDiscoveryOutput } from "../onchain/alpha-discovery.js";
@@ -67,6 +68,26 @@ function buildServer(services, era) {
     profileSchemas.profileHistoryInput, profileSchemas.profileHistoryOutput, companyProfiles.history);
   register("search_company_exposures", "Search published exposure subjects and terms, including suppliers, materials and geographies. Results include filing evidence and retained coverage.",
     profileSchemas.searchExposuresInput, profileSchemas.searchExposuresOutput, companyProfiles.search);
+
+  if (services.assetResearch) {
+    const descriptions = {
+      profile: ["get_asset_profile", "Read an accepted digital-asset profile by native instrument ID or exact chain-qualified token identity. Use asOf for a retained UTC millisecond revision."],
+      evidence: ["get_asset_evidence", "Page through accepted source metadata for a digital asset. Pin revision and optionally select a claim ID."],
+      events: ["get_asset_profile_events", "Replay retained digital-asset publications and corrections after a per-asset cursor. Resnapshot on cursor_expired."],
+    };
+    for (const [kind, [name, description]] of Object.entries(descriptions)) {
+      const { input, output } = assetRoutes[kind];
+      register(name, description, input, output, args => services.assetResearch(kind, args));
+    }
+    server.registerResource("asset-profile", new ResourceTemplate("market://research/assets/{id}", { list: undefined }),
+      resourceMetadata("Accepted asset profile and source evidence"),
+      async (uri, { id }) => {
+        const args = resourceArgument(uri, assetRoutes.profile.input, { id });
+        const result = await services.assetResearch("profile", args);
+        if (result.reason === "unsupported_asset") throw new ResourceNotFoundError(uri.href);
+        return resource(uri, result);
+      });
+  }
 
   const sharePrice = z.strictObject({
     companyId: z.string(), shareClass: z.string(), shares: z.number().positive(),
